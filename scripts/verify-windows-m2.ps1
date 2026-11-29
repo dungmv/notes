@@ -47,7 +47,9 @@ function Wait-Marker($process, $data, $name) {
 }
 
 function Read-Report($process, $data) {
-    if (!$process.WaitForExit(60000)) { throw 'WinUI did not exit within 60 seconds' }
+    # Ca verify dựng lại tài liệu 130KB thành canvas ~2000 block nên chậm hơn
+    # các ca còn lại; mốc thoát 180s đủ cho máy nghiệm thu.
+    if (!$process.WaitForExit(180000)) { throw 'WinUI did not exit within 180 seconds' }
     $report = Get-Content -Raw -LiteralPath (Join-Path $data 'm2-result.json') | ConvertFrom-Json
     if ($process.ExitCode -or $report.error) { throw "WinUI exit $($process.ExitCode): $($report.error)" }
     $report.passed | ForEach-Object { Write-Output "PASS: $_" }

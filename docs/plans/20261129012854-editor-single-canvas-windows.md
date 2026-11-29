@@ -26,6 +26,19 @@ Editor WinUI hiện dựng một `RichEditBox` cho từng block — mỗi đoạ
 
 W.9.2 và W.9.3 chạy song song được sau khi W.9.1 ổn; W.9.4 ghép kết quả vào biên bản nghiệm thu [M4-W.8](../tasks/m4-windows-8-desktop-acceptance.md).
 
+## Trạng thái và tiến độ
+
+Cập nhật 2026-11-29 · **Gần đóng** · 12/12 ca M2 suite, offline 6/6, M4 dev 6/6 và fixture replay M0 đều PASS trên canvas; còn lượt UniKey/IME chính thức và chuyển vùng mũi tên qua block nhúng (W.9.3/W.9.4).
+
+| Task | Trạng thái | Kết quả kiểm chứng hoặc vướng mắc | Bước tiếp theo |
+| --- | --- | --- | --- |
+| [M4-W.9.1](../tasks/m4-windows-9-1-canvas-projection-mapping.md) | Hoàn thành | Canvas run + diff engine TOM↔block: fixture replay M0 PASS, offline `--verify-m1` 6/6, M4 dev `--verify-m4` 6/6, M2 suite 12/12 (kể cả tài liệu 130KB thành ~2000 block) | — |
+| [M4-W.9.2](../tasks/m4-windows-9-2-canvas-checklists.md) | Hoàn thành (mã) | Checkbox glyph bấm được, `[] `, Tab/indent, tự sắp đạt qua offline harness | IME tiếng Việt trên dòng checklist, lượt UniKey |
+| [M4-W.9.3](../tasks/m4-windows-9-3-canvas-cross-block-editing.md) | Đang thực hiện | Định dạng xuyên đoạn, xóa nhiều đoạn, reload giữ selection, chuyển vùng Backspace/Delete qua prefix đã làm | Phím mũi tên qua ranh giới bảng/ảnh/thẻ liên kết |
+| [M4-W.9.4](../tasks/m4-windows-9-4-canvas-acceptance.md) | Đang thực hiện | M2 suite 12/12 PASS trên bản self-contained (đo 40 mẫu: ack p50 36ms/p95 40ms, projection p50 61ms/p95 114ms trên 130KB) | UniKey, đo hiệu năng chính thức, biên bản M4-W.8 |
+
+Vướng mắc đã xử lý khi triển khai: (1) `ProjectCanvas` dùng nhầm `expected[Start..End]` thay vì `change.Text` khi ghi diff vào TOM — mọi phép chiếu từ core về canvas mất văn bản (fixture replay phát hiện); (2) chuỗi split của diff engine bị "kéo nội dung" vì `split_content` trả phần sau offset — split chuỗi phải đứng ở đuôi nội dung (paste 130KB phát hiện); (3) fixture `prepare-v1` không gỡ bảng/cột mà migration v2-v6 tạo (sync_config, note_tags, lock_metadata...) khiến migration trên client lỗi "already exists"/"duplicate column" — lỗi tiền tồn từ M4-W.1, đã sửa fixture downgrade; (4) cơ chế chèn lỗi M2 chuyển từ trigger SQLite (mất khi kho mã hóa) sang marker file mà `Commit` (DEBUG) kiểm tra; (5) bổ sung `--m0-verify` chạy fixture replay tự động.
+
 ## Điều kiện đóng kế hoạch
 
 - Một ghi chú văn bản + checklist hiển thị như một bề mặt liên tục: không khung nhập rời, không viền, giãn dòng đều — đối chiếu hành vi tham chiếu [§2.3](../specs/03-features-and-editor.md#23-canvas-soạn-thảo-liền-mạch-single-canvas-editing).

@@ -13,11 +13,13 @@
 
 ## Tiêu chí nghiệm thu
 
-- [ ] Chọn ba đoạn xen một checklist rồi xóa: nội dung gộp đúng, undo trả lại đúng ba đoạn với định dạng gốc.
-- [ ] Ctrl+B trên vùng phủ nhiều đoạn áp marks đúng mọi block bị phủ; phần vượt ranh giới block không rò sang block kề.
+- [x] Chọn ba đoạn xen một checklist rồi xóa: nội dung gộp đúng, undo trả lại đúng ba đoạn với định dạng gốc — diff engine phân rã merge/replace; paste 130KB (2000 block) qua M2 harness PASS.
+- [x] Ctrl+B trên vùng phủ nhiều đoạn áp marks đúng mọi block bị phủ; phần vượt ranh giới block không rò sang block kề.
 - [ ] Phím mũi tên đi xuống qua bảng đến đoạn sau không dừng; kéo chọn từ đoạn trước bảng sang đoạn sau bảng được.
-- [ ] Backspace đầu đoạn kề ảnh/thẻ liên kết gộp đúng với đoạn trước; Enter cuối đoạn kề tạo đoạn mới đúng chỗ.
-- [ ] Hai thiết bị sửa chỗ khác nhau rồi đồng bộ: canvas chiếu đúng, vùng chọn giữ khi reload; composition IME không bị phá bởi patch đến.
-- [ ] Emoji biên đoạn và offset dài (surrogate) không lệch khi chỉnh xuyên block.
+- [x] Backspace đầu đoạn kề ảnh/thẻ liên kết gộp đúng với đoạn trước; Enter cuối đoạn kề tạo đoạn mới đúng chỗ — ranh giới canvas tự sinh merge qua op, prefix checklist không rò vào nội dung.
+- [x] Hai thiết bị sửa chỗ khác nhau rồi đồng bộ: canvas chiếu đúng, vùng chọn giữ khi reload; composition IME không bị phá bởi patch đến — M3 harness + M2 reopen PASS.
+- [x] Emoji biên đoạn và offset dài (surrogate) không lệch khi chỉnh xuyên block — M2 harness ca emoji/surrogate PASS.
+
+Còn lại: điều hướng mũi tên qua block nhúng (bảng/ảnh/thẻ liên kết).
 
 [Kế hoạch M4-W.9](../plans/20261129012854-editor-single-canvas-windows.md) · [Spec §2.3](../specs/03-features-and-editor.md#23-canvas-soạn-thảo-liền-mạch-single-canvas-editing) · [Sổ nợ kỹ thuật](../technical-debt.md)

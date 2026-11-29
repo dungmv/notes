@@ -38,7 +38,8 @@ public sealed partial class MainPage
     private const int AutoLockMinutes = 5;
 
     private bool ReadOnlyNote => !prototypeMode && (currentNote?.Deleted != false || pending is not null);
-    private bool IsComposing => views.Values.SelectMany(view => view.Fields).Any(item => item.Composing);
+    private bool IsComposing => canvasList.Any(canvas => canvas.Composing) ||
+        views.Values.SelectMany(view => view.Fields).Any(item => item.Composing);
 
     private async void InitializeEditor()
     {
@@ -49,6 +50,10 @@ public sealed partial class MainPage
             FolderPane.Visibility = NotePane.Visibility = NoteActions.Visibility = Visibility.Collapsed;
             PrototypeActions.Visibility = Visibility.Visible;
             Run(Reset);
+#if DEBUG
+            if (Environment.GetCommandLineArgs().Contains("--m0-verify"))
+                DispatcherQueue.TryEnqueue(() => _ = VerifyM0Replay());
+#endif
             return;
         }
         if (offline is not null || opening) return;
@@ -56,7 +61,15 @@ public sealed partial class MainPage
         lifetime = cancellation;
         opening = true;
         try { await OpenOffline(cancellation.Token); }
-        catch (Exception error) when (!cancellation.IsCancellationRequested) { Report(error.Message); }
+        catch (Exception error) when (!cancellation.IsCancellationRequested)
+        {
+            Report(error.Message);
+#if DEBUG
+            try { File.AppendAllText(Path.Combine(AppContext.BaseDirectory, "startup-error.log"),
+                $"{DateTime.Now:HH:mm:ss.fff} {error}\n"); }
+            catch { }
+#endif
+        }
         catch (Exception) when (cancellation.IsCancellationRequested) { }
         finally
         {
@@ -106,8 +119,7 @@ public sealed partial class MainPage
         InitializeSync(root);
         GlobalSearch.Focus(FocusState.Programmatic);
 #if DEBUG
-        if (verify) File.AppendAllText(Path.Combine(root, "verify-trace.log"),
-            $"{DateTime.Now:HH:mm:ss.fff} open-offline-done\n");
+        File.AppendAllText(Path.Combine(AppContext.BaseDirectory, "startup-error.log"), $"{DateTime.Now:HH:mm:ss.fff} open-offline-done\n");
         if (verify) DispatcherQueue.TryEnqueue(() => _ = VerifyOffline(root));
         if (verifyM3) DispatcherQueue.TryEnqueue(() => _ = VerifyM3(root));
         if (verifyM4) DispatcherQueue.TryEnqueue(() => _ = VerifyM4(root));
@@ -203,14 +215,10 @@ public sealed partial class MainPage
             : offline!.Call<EditorSnapshot>(new { type = "open_note", id = note.Id });
         ShowSnapshot(snapshot);
         if (note is not null && savedSelections.TryGetValue(note.Id, out var selection) &&
-            views.TryGetValue(selection.Block, out var selectedView))
+            FieldFor(selection.Block, selection.Cell) is { } restored)
         {
-            active = selectedView.Fields.FirstOrDefault(field => field.Cell == selection.Cell);
-            if (active is not null)
-            {
-                var text = active.Content.Text;
-                active.Control.Document.Selection.SetRange(ClampCaret(text, selection.Start), ClampCaret(text, selection.End));
-            }
+            active = restored;
+            RestoreSelection(restored, selection.Start, selection.End);
         }
         SetEditLock();
         MoveButton.IsEnabled = note?.Deleted == false;
@@ -305,7 +313,7 @@ public sealed partial class MainPage
         GlobalSearch.Text = "";
         SetCurrent(GetNote(id));
         RefreshNotes();
-        views.Values.First().Fields[0].Control.Focus(FocusState.Programmatic);
+        if (blockOrder.Count > 0 && FieldFor(blockOrder[0]) is { } first) first.Control.Focus(FocusState.Programmatic);
     }
 
     private NoteItem GetNote(string id) => offline!.Call<NoteItem>(new { type = "note", id });
@@ -360,52 +368,19 @@ public sealed partial class MainPage
     private void ArrangeBlocks()
     {
         if (prototypeMode) return;
-        var ordered = blockOrder.Select(id => views[id]).ToArray();
-        if (ChecklistSort.IsChecked == true)
-        {
-            for (var start = 0; start < ordered.Length;)
-            {
-                if (ordered[start].Toggle is null)
-                {
-                    start++;
-                    continue;
-                }
-                var end = start + 1;
-                while (end < ordered.Length && ordered[end].Toggle is not null) end++;
-                var group = ordered[start..end].OrderBy(view => view.Toggle!.IsChecked == true);
-                group.ToArray().CopyTo(ordered, start);
-                start = end;
-            }
-        }
-        var focused = active?.Control.FocusState is null or FocusState.Unfocused ? null : active;
-        var selection = focused is null ? (0, 0) : Selection(focused);
-        var number = 0;
-        for (var index = 0; index < ordered.Length; index++)
-        {
-            var view = ordered[index];
-            if (view.Fields.FirstOrDefault() is { } field && field.ParagraphStyle == "numbered")
-                field.Control.Header = $"{++number}.";
-            else number = 0;
-            if (Blocks.Children[index] == view.Root) continue;
-            Blocks.Children.Remove(view.Root);
-            Blocks.Children.Insert(index, view.Root);
-        }
-        if (focused is not null && focused.Control.FocusState == FocusState.Unfocused)
-        {
-            focused.Control.Focus(FocusState.Programmatic);
-            focused.Control.Document.Selection.SetRange(selection.Item1, selection.Item2);
-        }
+        // Tự sắp checklist là thứ tự trình bày trong từng nhóm trên canvas
+        // (TD-013); thứ tự gốc vẫn nằm trong tài liệu.
+        foreach (var canvas in canvasList) ReorderChecklistLines(canvas);
+        foreach (var canvas in canvasList) ProjectCanvas(canvas);
     }
 
     private void SetEditLock()
     {
         foreach (var control in EditActions.Children.OfType<Control>())
             control.IsEnabled = !ReadOnlyNote;
+        foreach (var canvas in canvasList) canvas.Box.IsReadOnly = ReadOnlyNote;
         foreach (var view in views.Values)
-        {
-            if (view.Toggle is { } toggle) toggle.IsEnabled = !ReadOnlyNote;
             foreach (var field in view.Fields) field.Control.IsReadOnly = ReadOnlyNote;
-        }
         RetryButton.Visibility = pending is null ? Visibility.Collapsed : Visibility.Visible;
     }
 
@@ -417,6 +392,12 @@ public sealed partial class MainPage
         try
         {
 #if DEBUG
+            // Chèn lỗi nghiệm thu M2: từ M4-W.1 kho luôn mã hóa SQLCipher nên
+            // trigger chèn lỗi trong kho dạng rõ mất khi fixture chuyển đổi;
+            // marker file giữ nguyên ngữ nghĩa "ghi bị từ chối thật" cho ca
+            // retry mà không cần tool mở kho mã hóa.
+            if (dataRoot is not null && File.Exists(Path.Combine(dataRoot, "m2-hold-failures")))
+                throw new IOException("M2 fixture: writes held by marker file.");
             var started = System.Diagnostics.Stopwatch.GetTimestamp();
 #endif
             update = call();
@@ -454,6 +435,8 @@ public sealed partial class MainPage
         }
         try
         {
+            foreach (var canvas in canvasList)
+                if (ReadTom(canvas.Box) != canvas.Tom) SubmitCanvas(canvas);
             foreach (var field in views.Values.SelectMany(view => view.Fields).ToArray())
                 SubmitText(field);
             return pending is null;
@@ -471,13 +454,37 @@ public sealed partial class MainPage
     private void Format(string style)
     {
         if (active is not { } field || field.Composing || ReadOnlyNote) return;
-        var (start, end) = Selection(field);
-        if (start == end)
+        if (field.Line is { } && field.Canvas is { } canvas)
+        {
+            // Vùng chọn có thể phủ nhiều dòng trong cùng canvas: áp cho từng block.
+            var selection = canvas.Box.Document.Selection;
+            var from = Math.Min(selection.StartPosition, selection.EndPosition);
+            var to = Math.Max(selection.StartPosition, selection.EndPosition);
+            var operations = new List<object>();
+            foreach (var line in canvas.Lines)
+            {
+                var length = line.Field.Content.Text.Length;
+                var start = Math.Clamp(from - line.TomStart, 0, length);
+                var end = Math.Clamp(to - line.TomStart, 0, length);
+                if (end > start)
+                    operations.Add(new { type = "format", id = line.Id, cell = (object?)null, start, end, style });
+            }
+            if (operations.Count == 0)
+            {
+                Report("Bôi đen văn bản để định dạng.");
+                return;
+            }
+            ApplyBatch([.. operations]);
+            canvas.Box.Focus(FocusState.Programmatic);
+            return;
+        }
+        var (cellStart, cellEnd) = Selection(field);
+        if (cellStart == cellEnd)
         {
             Report("Bôi đen văn bản để định dạng.");
             return;
         }
-        Apply(new { type = "format", id = field.Id, cell = field.Cell, start, end, style });
+        Apply(new { type = "format", id = field.Id, cell = field.Cell, start = cellStart, end = cellEnd, style });
         field.Control.Focus(FocusState.Programmatic);
     }
 
@@ -494,28 +501,8 @@ public sealed partial class MainPage
             if (await Dialog("Định dạng đoạn", list, "Áp dụng").ShowAsync() != ContentDialogResult.Primary) return;
             Apply(new { type = "paragraph_style", id = field.Id, style = styles[list.SelectedIndex],
                 checklist = list.SelectedIndex == styles.Length - 1 });
-            views[field.Id].Fields[0].Control.Focus(FocusState.Programmatic);
+            field.Control.Focus(FocusState.Programmatic);
         });
-    }
-
-    private static void SetParagraphAppearance(Field field, string? style)
-    {
-        if (field.Cell is not null) return;
-        if (field.ParagraphStyle == style) return;
-        field.ParagraphStyle = style;
-        var box = field.Control;
-        box.FontSize = style switch { "title" => 28, "heading" => 22, "subheading" => 18, _ => 15 };
-        box.FontWeight = style is "title" or "heading" or "subheading"
-            ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal;
-        box.FontFamily = new FontFamily(style == "monospaced" ? "Consolas" : "Segoe UI");
-        box.Header = style switch
-        {
-            "quote" => "❝",
-            "bullet" => "•",
-            "dashed" => "–",
-            "numbered" => "1.",
-            _ => null,
-        };
     }
 
     private bool HandleOfflineKeys(KeyRoutedEventArgs args)
@@ -578,11 +565,13 @@ public sealed partial class MainPage
     {
         var query = FindQuery.Text.Trim();
         if (offline is null || query.Length == 0) return;
-        var fields = Blocks.Children.OfType<FrameworkElement>()
-            .SelectMany(root => views.Values.First(view => view.Root == root).Fields);
-        var matches = fields.SelectMany(field => offline.Call<TextMatch[]>(new
-            { type = "find_in_text", text = ReadText(field), query })
-            .Select(match => (Field: field, Match: match))).ToArray();
+        var targets = canvasList.SelectMany(canvas => canvas.Lines, (canvas, line) => (Field: line.Field, Line: line))
+            .Concat(views.Values.SelectMany(view => view.Fields)
+                .Where(field => field.Cell is not null).Select(field => (Field: field, Line: (CanvasLine?)null)))
+            .ToArray();
+        var matches = targets.SelectMany(target => offline.Call<TextMatch[]>(new
+            { type = "find_in_text", text = target.Field.Content.Text, query })
+            .Select(match => (target.Field, target.Line, Match: match))).ToArray();
         if (matches.Length == 0)
         {
             Report("Không tìm thấy trong ghi chú.");
@@ -590,10 +579,15 @@ public sealed partial class MainPage
         }
         var index = Array.FindIndex(matches, item =>
             lastMatch == (item.Field.Id, item.Field.Cell, item.Match.Start, item.Match.End, query));
-        var (field, match) = matches[(index + 1) % matches.Length];
+        var (field, line, match) = matches[(index + 1) % matches.Length];
         lastMatch = (field.Id, field.Cell, match.Start, match.End, query);
         field.Control.Focus(FocusState.Programmatic);
-        field.Control.Document.Selection.SetRange(match.Start, match.End);
+        if (line is { } canvasLine)
+        {
+            var from = canvasLine.TomStart + match.Start;
+            field.Control.Document.Selection.SetRange(from, from + match.End - match.Start);
+        }
+        else field.Control.Document.Selection.SetRange(match.Start, match.End);
     }
 
     private async void LinkClick(object sender, RoutedEventArgs args)
@@ -657,7 +651,7 @@ public sealed partial class MainPage
         Apply(new { type = "insert_at", id = field.Id, start, end,
             tail_id = tail, block = new { id, kind = "note_link", note_id = target.Id,
                 label = string.IsNullOrWhiteSpace(label) ? null : label.Trim() } });
-        views[tail].Fields[0].Control.Focus(FocusState.Programmatic);
+        if (FieldFor(tail) is { } tailField) RestoreSelection(tailField, 0, 0);
     }
 
     private void OpenLinkedNote(string id)
@@ -1080,7 +1074,7 @@ public sealed partial class MainPage
             try
             {
                 var path = offline!.Call<string>(new { type = "image_path", id = block.AttachmentId });
-                _ = LoadImage(image, message, path);
+                LoadImage(image, message, path);
             }
             catch (Exception error) { message.Text = error.Message; }
         }
@@ -1118,15 +1112,13 @@ public sealed partial class MainPage
         catch (Exception) { message.Text = "Không đọc được ảnh đính kèm."; }
     }
 
-    private static async Task LoadImage(Image image, TextBlock message, string path)
+    private static void LoadImage(Image image, TextBlock message, string path)
     {
+        // BitmapImage theo URI decode nội bộ: không await WinRT op từ UI thread
+        // (continuation của WinRT async trên .NET 11 từng bị mất, ảnh treo vĩnh viễn).
         try
         {
-            var file = await Windows.Storage.StorageFile.GetFileFromPathAsync(path);
-            using var stream = await file.OpenAsync(Windows.Storage.FileAccessMode.Read);
-            var bitmap = new BitmapImage { DecodePixelWidth = 960 };
-            await bitmap.SetSourceAsync(stream);
-            image.Source = bitmap;
+            image.Source = new BitmapImage { DecodePixelWidth = 960, UriSource = new Uri(path) };
             message.Visibility = Visibility.Collapsed;
         }
         catch (Exception) { message.Text = "Không đọc được ảnh đính kèm."; }
@@ -1141,6 +1133,20 @@ public sealed partial class MainPage
             if (!clipboard.Contains(StandardDataFormats.Bitmap)) return;
             args.Handled = true;
             await InsertClipboardImage(field, clipboard);
+        }
+        catch (Exception error) { Report(error.Message); }
+    }
+
+    private void PasteCanvas(Canvas canvas, TextControlPasteEventArgs args)
+    {
+        var field = LineAtCaret(canvas);
+        if (field is null || ReadOnlyNote || loadingImage || canvas.Composing) return;
+        try
+        {
+            var clipboard = Clipboard.GetContent();
+            if (!clipboard.Contains(StandardDataFormats.Bitmap)) return;
+            args.Handled = true;
+            _ = InsertClipboardImage(field, clipboard);
         }
         catch (Exception error) { Report(error.Message); }
     }
@@ -1176,20 +1182,28 @@ public sealed partial class MainPage
                 type = "paste_image", revision = expected, id = field.Id, start, end, png,
             }));
             var index = blockOrder.IndexOf(field.Id);
-            if (index + 2 < blockOrder.Count)
-            {
-                var tail = views[blockOrder[index + 2]];
-                tail.Fields.FirstOrDefault()?.Control.Focus(FocusState.Programmatic);
-            }
+            if (index + 2 < blockOrder.Count && FieldFor(blockOrder[index + 2]) is { } tail)
+                tail.Control.Focus(FocusState.Programmatic);
         }
         finally { loadingImage = false; }
     }
 
-    private static (int Start, int End) Selection(Field field)
+    private (int Start, int End) Selection(Field field)
     {
         var selection = field.Control.Document.Selection;
-        var length = field.Content.Text.Length;
-        return (Math.Clamp(selection.StartPosition, 0, length), Math.Clamp(selection.EndPosition, 0, length));
+        if (field.Line is { } line)
+        {
+            // Đưa vùng chọn TOM về tọa độ nội dung của dòng chứa nó.
+            var length = field.Content.Text.Length;
+            int Map(int offset)
+            {
+                offset = Math.Clamp(offset, line.TomStart - line.PrefixLen, line.TomEnd);
+                return Math.Clamp(offset - line.TomStart, 0, length);
+            }
+            return (Map(selection.StartPosition), Map(selection.EndPosition));
+        }
+        var cellLength = field.Content.Text.Length;
+        return (Math.Clamp(selection.StartPosition, 0, cellLength), Math.Clamp(selection.EndPosition, 0, cellLength));
     }
 
     private ContentDialog Dialog(string title, FrameworkElement content, string primary) => new()

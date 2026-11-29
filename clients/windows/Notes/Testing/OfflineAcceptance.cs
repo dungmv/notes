@@ -22,13 +22,15 @@ public sealed partial class MainPage
             RefreshFolders(folder);
             CreateNote();
             var target = currentNote ?? throw new InvalidOperationException("CreateNote did not open an editor.");
-            var field = views[blockOrder[0]].Fields[0];
+            var field = TextField(blockOrder[0]);
             const string title = "Đề xuất Tiếng Việt 😀";
             await EnterAcceptanceText(field, title);
             Require(GetNote(target.Id).Title == title && Status.Text == "Đã lưu", "Native edit and commit");
             GlobalSearch.Text = "de xuat tieng viet";
             RefreshNotes();
-            Require(NoteList.Items.Cast<NoteItem>().Single().Id == target.Id, "FTS5 search from WinUI");
+            var found = NoteList.Items.Cast<NoteItem>().ToArray();
+            Require(found.Length == 1 && found[0].Id == target.Id,
+                $"FTS5 search from WinUI (found={found.Length} titles=[{string.Join(" | ", found.Select(item => item.Title))}])");
             FindQuery.Text = "tieng viet";
             FindNext();
             var expectedStart = title.IndexOf("Tiếng", StringComparison.Ordinal);
@@ -63,15 +65,15 @@ public sealed partial class MainPage
 
             CreateNote();
             var source = currentNote ?? throw new InvalidOperationException("Source note missing.");
-            field = views[blockOrder[0]].Fields[0];
+            field = TextField(blockOrder[0]);
             await EnterAcceptanceText(field, "Nguồn");
             field.Control.Document.Selection.SetRange(5, 5);
             InsertNoteLink(field, 5, 5, target, null);
-            var tail = views[blockOrder[^1]].Fields[0];
+            var tail = TextField(blockOrder[^1]);
             InsertNoteLink(tail, 0, 0, target, "Nhãn riêng");
             OpenLinkedNote(target.Id);
             Require(currentNote?.Id == target.Id, "Open a link by stable note ID");
-            await EnterAcceptanceText(views[blockOrder[0]].Fields[0], "Đích đã đổi tên");
+            await EnterAcceptanceText(TextField(blockOrder[0]), "Đích đã đổi tên");
             offline.Call(new { type = "move_note", id = target.Id, folder = "inbox" });
             SetCurrent(GetNote(source.Id));
             Require(LinkLabels().SequenceEqual(new[] { "Đích đã đổi tên", "Nhãn riêng" }),
@@ -81,26 +83,30 @@ public sealed partial class MainPage
 
             CreateNote();
             var checklist = currentNote ?? throw new InvalidOperationException("Checklist note missing.");
-            await EnterAcceptanceText(views[blockOrder[0]].Fields[0], "[] ");
+            await EnterAcceptanceText(TextField(blockOrder[0]), "[] ");
             var firstId = blockOrder[0];
-            Require(views[firstId].Toggle is not null, "Automatic checklist conversion");
-            await EnterAcceptanceText(views[firstId].Fields[0], "Mục đầu");
+            Require(FieldFor(firstId)?.Checklist == true, "Automatic checklist conversion");
+            await EnterAcceptanceText(TextField(firstId), "Mục đầu");
             Apply(new { type = "split_checklist", id = firstId, offset = "Mục đầu".Length, new_id = "acceptance-tail" });
             Apply(new { type = "indent", id = "acceptance-tail", delta = 1 });
-            await EnterAcceptanceText(views["acceptance-tail"].Fields[0], "Mục sau");
+            await EnterAcceptanceText(TextField("acceptance-tail"), "Mục sau");
+            Require(FieldFor("acceptance-tail")?.Line?.Depth == 1, "Checklist indent preserved");
             ChecklistSort.IsChecked = true;
             ChecklistSortClick(ChecklistSort, new RoutedEventArgs());
             Apply(new { type = "toggle", id = firstId });
-            Require(Blocks.Children[1] == views[firstId].Root &&
-                views["acceptance-tail"].Root.Margin.Left > 0, "Checklist sorts checked items and preserves depth");
+            Require(canvasOf[firstId].Lines.Select(line => line.Id).Take(2)
+                    .SequenceEqual(new[] { "acceptance-tail", firstId }),
+                "Checklist sorts checked items to the end of its group");
             Apply(new { type = "toggle", id = firstId });
-            Require(Blocks.Children[0] == views[firstId].Root, "Unchecked checklist item returns to its group");
+            Require(canvasOf[firstId].Lines.Select(line => line.Id).Take(2)
+                    .SequenceEqual(new[] { firstId, "acceptance-tail" }),
+                "Unchecked checklist item returns to its group");
             passed.Add("Checklist conversion, split, indent, sort and toggle");
             Trace(root, "step4-checklist");
 
             CreateNote();
             var photo = currentNote ?? throw new InvalidOperationException("Photo note missing.");
-            field = views[blockOrder[0]].Fields[0];
+            field = TextField(blockOrder[0]);
             await EnterAcceptanceText(field, "Tiếng Việt 😀");
             field.Control.Document.Selection.SetRange(5, 5);
             Trace(root, "img-before-storagefile");
@@ -121,11 +127,11 @@ public sealed partial class MainPage
             SetCurrent(GetNote(photo.Id));
             var image = ((Panel)views[blockOrder[1]].Root).Children.OfType<Image>().Single();
             for (var attempt = 0; image.Source is null && attempt < 100; attempt++) await Task.Delay(25);
-            Require(image.Source is not null && ReadText(views[blockOrder[0]].Fields[0]) == "Tiếng" &&
-                ReadText(views[blockOrder[2]].Fields[0]) == " Việt 😀", "Reload bitmap from SQLite metadata and blob");
+            Require(image.Source is not null && ReadText(TextField(blockOrder[0])) == "Tiếng" &&
+                ReadText(TextField(blockOrder[2])) == " Việt 😀", "Reload bitmap from SQLite metadata and blob");
             SetCurrent(GetNote(checklist.Id));
-            Require(views[firstId].Toggle?.IsChecked == false &&
-                views["acceptance-tail"].Root.Margin.Left > 0 &&
+            Require(FieldFor(firstId)?.Line is { Checked: false } &&
+                FieldFor("acceptance-tail")?.Line?.Depth == 1 &&
                 offline.Call<bool>(new { type = "checklist_sort" }), "Reload persisted checklist items and setting");
             passed.Add("Bitmap DataPackage, PNG encoding, caret position, blob rendering and reopen");
             Trace(root, "step5-image");
@@ -160,7 +166,13 @@ public sealed partial class MainPage
         Require(field.Control.IsLoaded, "RichEditBox loaded");
         var previous = revision;
         field.Control.Focus(FocusState.Programmatic);
-        field.Control.Document.SetText(TextSetOptions.None, text);
+        if (field.Line is { } line)
+        {
+            // Ghi vào đúng span nội dung của dòng trong canvas dùng chung.
+            field.Control.Document.GetRange(line.TomStart, line.TomEnd)
+                .SetText(TextSetOptions.None, text);
+        }
+        else field.Control.Document.SetText(TextSetOptions.None, text);
         // RichEditBox raises TextChanged through the XAML dispatcher.
         for (var attempt = 0; revision == previous && pending is null && attempt < 100; attempt++) await Task.Delay(25);
         Require(expectFailure ? pending is not null && revision == previous : revision > previous,
@@ -168,7 +180,7 @@ public sealed partial class MainPage
     }
 
     private IEnumerable<string> LinkLabels() => blockOrder
-        .Where(id => views[id].Kind == "note_link")
+        .Where(id => views.TryGetValue(id, out var view) && view.Kind == "note_link")
         .Select(id => (string)((Panel)views[id].Root).Children.OfType<Button>().First().Content);
 
     private static void Require(bool condition, string expectation)

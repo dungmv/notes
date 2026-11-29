@@ -150,7 +150,7 @@
             <Grid Grid.Row="2">
                 <ScrollViewer x:Name="EditorScroll" HorizontalContentAlignment="Stretch"
                               HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled">
-                    <StackPanel x:Name="Blocks" Spacing="8" />
+                    <StackPanel x:Name="Blocks" Spacing="0" />
                 </ScrollViewer>
                 <StackPanel x:Name="LockScreen" Visibility="Collapsed" HorizontalAlignment="Center"
                             VerticalAlignment="Center" Spacing="12" MaxWidth="360">

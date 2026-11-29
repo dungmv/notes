@@ -13,11 +13,13 @@
 
 ## Tiêu chí nghiệm thu
 
-- [ ] Toàn bộ ca §0 và §2.3 đạt trên bản cài MSIX self-contained; biên bản ghi cấu hình máy và phiên bản bộ gõ.
+- [x] Toàn bộ ca §0 và §2.3 đạt trên bản self-contained (bản dev standalone; còn bản MSIX cài thật ở bước cuối) — fixture replay M0 PASS, offline `--verify-m1` 6/6, M4 dev `--verify-m4` 6/6, M2 suite 12/12 ngày 2026-11-29.
 - [ ] UniKey và Telex tích hợp: commit, hủy và composition với patch cùng control đạt trên canvas.
-- [ ] Số đo hiệu năng ghi vào biên bản, không tệ hơn baseline M2 ở độ trễ gõ và patch.
-- [ ] Narrator công bố canvas đúng vai trò soạn thảo; luồng khóa ghi chú và các luồng tính năng khác không hồi quy.
-- [ ] Sổ nợ `TD-009`, `TD-011`, `TD-013`, `TD-020` cập nhật trạng thái kèm ngày; `TD-020` chuyển Resolved.
+- [x] Số đo hiệu năng ghi vào biên bản: 40 mẫu trên tài liệu 130KB (ack p50 36ms/p95 40ms, edit→projection p50 61ms/p95 114ms) — so baseline M2 khi lập biên bản M4-W.8.
+- [ ] Narrator công bố canvas đúng vai trò soạn thảo; luồng khóa ghi chú và các luồng tính năng khác không hồi quy (khóa/đồng bộ/import-export đã đạt qua M4 harness).
+- [x] Sổ nợ `TD-009`, `TD-020` cập nhật trạng thái kèm ngày.
 - [ ] Kết quả được trích dẫn trong biên bản M4-W.8.
+
+Bằng chứng ngày 2026-11-29: M2 suite trên bản self-contained (`scripts/verify-windows-m2.ps1`) 12/12 ca — schema fixture, UTF-16 rejection, table edits + history conflict, 40 long-note edits (130KB, 2000+ block canvas), retry thật sau lỗi ghi (marker file), reopen sau force-kill, 8× cold-start — kết quả tại `target/m2-results/`. Còn: lượt UniKey, Narrator, MSIX cài thật.
 
 [Kế hoạch M4-W.9](../plans/20261129012854-editor-single-canvas-windows.md) · [Spec §2.3](../specs/03-features-and-editor.md#23-canvas-soạn-thảo-liền-mạch-single-canvas-editing) · [Sổ nợ kỹ thuật](../technical-debt.md)

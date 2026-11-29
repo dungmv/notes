@@ -19,23 +19,15 @@ fn main() -> Result<(), Box<dyn Error>> {
     match command.to_str() {
         Some("prepare") => prepare(root, false),
         Some("prepare-v1") => prepare(root, true),
-        Some(command @ ("hold-failures" | "release-text" | "release-image")) => {
-            let db = Connection::open_with_flags(
-                root.join("notes.sqlite3"),
-                rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE,
-            )?;
-            if command == "hold-failures" {
-                db.execute_batch(
-                    "CREATE TRIGGER m2_fail_note BEFORE UPDATE OF crdt_state ON notes
-                     BEGIN SELECT RAISE(ABORT, 'M2 fixture note write error'); END;
-                     CREATE TRIGGER m2_fail_image BEFORE INSERT ON attachments
-                     BEGIN SELECT RAISE(ABORT, 'M2 fixture attachment write error'); END;",
-                )?;
-            } else if command == "release-text" {
-                db.execute_batch("DROP TRIGGER m2_fail_note;")?;
-            } else {
-                db.execute_batch("DROP TRIGGER m2_fail_image;")?;
-            }
+        // Kho từ M4-W.1 luôn mã hóa SQLCipher nên client không chèn lỗi SQLite
+        // qua trigger được nữa; cơ chế chèn lỗi chuyển sang marker file mà
+        // Commit phía client (DEBUG) kiểm tra trước mỗi lần ghi.
+        Some("hold-failures") => {
+            fs::write(root.join("m2-hold-failures"), "held")?;
+            Ok(())
+        }
+        Some("release-text" | "release-image") => {
+            let _ = fs::remove_file(root.join("m2-hold-failures"));
             Ok(())
         }
         _ => Err("unknown fixture command".into()),
@@ -92,9 +84,24 @@ fn prepare(root: &Path, schema_v1: bool) -> Result<(), Box<dyn Error>> {
     drop(store);
     if schema_v1 {
         // Recreate the schema-1 layout around the same CRDT state, references and blobs.
+        // Mọi bảng và cột mà các bước migration v2-v6 tạo ra phải bị gỡ bỏ, nếu
+        // không bước migration trên client sẽ đụng bảng/cột đã tồn tại
+        // (sync_config, lock_metadata...).
         let db = Connection::open(db_path)?;
         db.execute_batch(
-            "BEGIN; DROP TABLE notes_fts; DROP TABLE preferences; PRAGMA user_version=1; COMMIT;",
+            "BEGIN;
+             DROP TABLE notes_fts;
+             DROP TABLE note_tags;
+             DROP TABLE preferences;
+             DROP TABLE sync_lww;
+             DROP TABLE sync_blobs;
+             DROP TABLE sync_outbox;
+             DROP TABLE sync_config;
+             ALTER TABLE notes DROP COLUMN lock_metadata;
+             ALTER TABLE notes DROP COLUMN lock_manifest;
+             ALTER TABLE folders DROP COLUMN smart_query_json;
+             PRAGMA user_version=1;
+             COMMIT;",
         )?;
     }
     Ok(())

@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text;
 using System.Text.Json;
 using Microsoft.UI.Input;
 using Microsoft.UI.Text;
@@ -12,22 +13,61 @@ namespace Notes;
 
 public sealed partial class MainPage : Page
 {
-    private sealed record View(FrameworkElement Root, CheckBox? Toggle, Field[] Fields, string Kind);
+    // Bảng và block nhúng giữ control riêng; paragraph/checklist nằm chung canvas.
+    private sealed record View(FrameworkElement Root, Field[] Fields, string Kind);
 
     private sealed class Field(string id, Cell? cell)
     {
         internal string Id { get; } = id;
         internal Cell? Cell { get; } = cell;
-        internal RichEditBox Control { get; } = new() { MinHeight = 42, AcceptsReturn = true };
+        internal RichEditBox Control { get; set; } = null!;
         internal RichText Content { get; set; } = new("", []);
         internal bool Composing { get; set; }
         internal int CompositionStart { get; set; }
-        internal bool Checklist { get; init; }
+        internal bool Checklist { get; set; }
         internal string? ParagraphStyle { get; set; }
         internal long Started { get; set; }
+        internal Canvas? Canvas { get; set; }
+        internal CanvasLine? Line { get; set; }
+    }
+
+    // Một dòng canvas = một block paragraph/checklist; prefix glyph (☐, •, 1., …)
+    // chỉ mang tính trình bày, không thuộc nội dung CRDT.
+    private sealed class CanvasLine
+    {
+        internal required string Id { get; init; }
+        internal required Field Field { get; init; }
+        internal string Kind { get; set; } = "paragraph";
+        internal string? Style { get; set; }
+        internal int Depth { get; set; }
+        internal bool Checked { get; set; }
+        internal string PrefixText { get; set; } = "";
+        internal int PrefixLen => PrefixText.Length;
+        internal int TomStart { get; set; }   // đầu nội dung trong TOM (sau prefix)
+        internal int TomEnd { get; set; }
+        // Trạng thái định dạng đã áp lần trước để bỏ qua khi không đổi.
+        internal string AppliedKind { get; set; } = "";
+        internal string? AppliedStyle { get; set; }
+        internal int AppliedDepth { get; set; } = -1;
+        internal bool AppliedChecked { get; set; }
+        internal string AppliedPrefix { get; set; } = "";
+        internal Mark[] AppliedMarks { get; set; } = [];
+    }
+
+    // Canvas = một RichEditBox cho cả chuỗi paragraph/checklist liên tiếp.
+    private sealed class Canvas
+    {
+        internal required RichEditBox Box { get; init; }
+        internal List<CanvasLine> Lines { get; } = [];
+        internal string Tom { get; set; } = "";
+        internal bool Composing { get; set; }
+        internal int CompositionStart { get; set; }
     }
 
     private readonly Dictionary<string, View> views = [];
+    private readonly List<Canvas> canvasList = [];
+    private readonly Dictionary<string, Canvas> canvasOf = [];
+    private readonly Dictionary<string, Block> blockData = [];
     private readonly List<string> blockOrder = [];
     private readonly Queue<(Field Field, int Offset)> deferred = [];
     private readonly List<double> typing = [];
@@ -56,6 +96,8 @@ public sealed partial class MainPage : Page
         Report();
     }
 
+    // ---- Dựng bố cục từ blockData/blockOrder ----
+
     private void ShowSnapshot(EditorSnapshot snapshot)
     {
         revision = snapshot.Revision;
@@ -67,43 +109,258 @@ public sealed partial class MainPage : Page
             typing.Clear();
             patches.Clear();
             views.Clear();
+            canvasList.Clear();
+            canvasOf.Clear();
+            blockData.Clear();
             blockOrder.Clear();
             Blocks.Children.Clear();
             foreach (var block in snapshot.Blocks)
             {
+                blockData[block.Id] = block;
                 blockOrder.Add(block.Id);
-                Upsert(Blocks.Children.Count, block);
             }
-            ArrangeBlocks();
+            SyncLayout();
         }
         finally { projecting = false; }
+        Report();
     }
 
-    private void Upsert(int index, Block block, bool redo = false)
+    private void SyncLayout(bool redo = false)
+    {
+        var desired = new List<FrameworkElement>();
+        var groups = new List<(Canvas Canvas, List<string> Ids)>();
+        Canvas? current = null;
+        foreach (var id in blockOrder)
+        {
+            var block = blockData[id];
+            if (block.Kind is "paragraph" or "checklist")
+            {
+                if (current is null)
+                {
+                    current = GetOrCreateCanvas(id);
+                    groups.Add((current, []));
+                    desired.Add(current.Box);
+                }
+                groups[^1].Ids.Add(id);
+            }
+            else
+            {
+                current = null;
+                if (block.Kind == "table") EnsureTable(id, block, redo);
+                else EnsureEmbed(id, block);
+                desired.Add(views[id].Root);
+            }
+        }
+        canvasList.RemoveAll(canvas => groups.All(group => group.Canvas != canvas));
+        foreach (var (canvas, ids) in groups) AssignLines(canvas, ids);
+        canvasOf.Clear();
+        foreach (var canvas in canvasList)
+            foreach (var line in canvas.Lines)
+                canvasOf[line.Id] = canvas;
+        foreach (var canvas in canvasList) ReorderChecklistLines(canvas);
+        AssembleChildren(desired);
+        foreach (var canvas in canvasList) ProjectCanvas(canvas, redo);
+    }
+
+    private Canvas GetOrCreateCanvas(string headId)
+    {
+        var canvas = canvasList.FirstOrDefault(item =>
+            item.Lines.Count > 0 && item.Lines[0].Id == headId);
+        if (canvas is null)
+        {
+            canvas = NewCanvas();
+            canvasList.Add(canvas);
+        }
+        return canvas;
+    }
+
+    private void AssignLines(Canvas canvas, List<string> ids)
+    {
+        var oldLines = canvas.Lines.ToArray();
+        canvas.Lines.Clear();
+        foreach (var id in ids)
+        {
+            var line = oldLines.FirstOrDefault(item => item.Id == id);
+            if (line is null)
+            {
+                var field = new Field(id, null) { Control = canvas.Box, Canvas = canvas };
+                line = new CanvasLine { Id = id, Field = field };
+                field.Line = line;
+            }
+            var block = blockData[id];
+            line.Kind = block.Kind;
+            line.Style = block.Style;
+            line.Depth = block.Depth;
+            line.Checked = block.Checked;
+            line.Field.Content = block.Content ?? line.Field.Content;
+            line.Field.Checklist = block.Kind == "checklist";
+            line.Field.ParagraphStyle = block.Style;
+            canvas.Lines.Add(line);
+        }
+    }
+
+    private void ReorderChecklistLines(Canvas canvas)
+    {
+        if (prototypeMode)
+        {
+            // Prototype giữ thứ tự tài liệu để telemetry đối chiếu fixture.
+            return;
+        }
+        List<CanvasLine> desired;
+        if (ChecklistSort.IsChecked == true)
+        {
+            desired = new List<CanvasLine>(canvas.Lines);
+            for (var start = 0; start < desired.Count;)
+            {
+                if (desired[start].Kind != "checklist")
+                {
+                    start++;
+                    continue;
+                }
+                var end = start + 1;
+                while (end < desired.Count && desired[end].Kind == "checklist") end++;
+                var sorted = desired.GetRange(start, end - start).OrderBy(line => line.Checked).ToList();
+                for (var index = 0; index < sorted.Count; index++) desired[start + index] = sorted[index];
+                start = end;
+            }
+        }
+        else
+        {
+            desired = blockOrder.Where(id => canvasOf.TryGetValue(id, out var owner) && owner == canvas)
+                .Select(id => canvas.Lines.First(line => line.Id == id)).ToList();
+        }
+        if (desired.SequenceEqual(canvas.Lines)) return;
+        canvas.Lines.Clear();
+        canvas.Lines.AddRange(desired);
+        // Ép tính lại prefix (đánh số) và định dạng sau khi đổi thứ tự.
+        foreach (var line in canvas.Lines) line.AppliedPrefix = "\uFFFF";
+    }
+
+    private void AssembleChildren(IReadOnlyList<FrameworkElement> target)
+    {
+        var same = Blocks.Children.Count == target.Count;
+        for (var index = 0; same && index < target.Count; index++)
+            same = ReferenceEquals(Blocks.Children[index], target[index]);
+        if (same) return;
+        var focused = active?.Control;
+        var hadFocus = focused is not null && focused.FocusState != FocusState.Unfocused;
+        var raw = (0, 0);
+        if (hadFocus && focused is not null)
+        {
+            var selection = focused.Document.Selection;
+            raw = (selection.StartPosition, selection.EndPosition);
+        }
+        Blocks.Children.Clear();
+        foreach (var element in target) Blocks.Children.Add(element);
+        if (hadFocus && focused is not null)
+        {
+            focused.Focus(FocusState.Programmatic);
+            focused.Document.Selection.SetRange(raw.Item1, raw.Item2);
+        }
+    }
+
+    private Canvas NewCanvas()
+    {
+        var box = new RichEditBox
+        {
+            AcceptsReturn = true,
+            MinHeight = 36,
+        };
+        var canvas = new Canvas { Box = box };
+        box.GotFocus += (_, _) => active = LineAtCaret(canvas) ?? active;
+        box.SelectionChanged += (_, _) =>
+        {
+            if (!projecting && LineAtCaret(canvas) is { } field) active = field;
+        };
+        box.TextChanging += (_, _) =>
+        {
+            if (projecting) return;
+            if (LineAtCaret(canvas) is { Started: 0 } field) field.Started = Stopwatch.GetTimestamp();
+        };
+        box.TextChanged += (_, _) =>
+        {
+            if (!projecting && !canvas.Composing) Run(() => SubmitCanvas(canvas));
+        };
+        box.TextCompositionStarted += (_, _) =>
+        {
+            canvas.Composing = true;
+            canvas.CompositionStart = box.Document.Selection.StartPosition;
+            if (LineAtCaret(canvas) is { } field)
+            {
+                field.Composing = true;
+                field.CompositionStart = Math.Clamp(
+                    canvas.CompositionStart - (field.Line?.TomStart ?? 0), 0, field.Content.Text.Length);
+            }
+            Report();
+        };
+        box.TextCompositionChanged += (_, args) => canvas.CompositionStart = args.StartIndex;
+        box.TextCompositionEnded += (_, _) =>
+        {
+            canvas.Composing = false;
+            if (LineAtCaret(canvas) is { } field)
+            {
+                field.Composing = false;
+                field.Started = Stopwatch.GetTimestamp();
+            }
+            Run(() =>
+            {
+                SubmitCanvas(canvas);
+                Report();
+            });
+            // Phím kết thúc composition có thể chèn thêm dấu ngắt; đợi RichEditBox
+            // xử lý xong phím đó rồi mới chiếu các patch đã xếp hàng.
+            if (deferred.Count != 0)
+            {
+                DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low,
+                    () => Run(FlushDeferred));
+            }
+            if (pendingSyncReload && !IsComposing)
+            {
+                DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low,
+                    () => Run(ReloadCurrentNotePreservingSelection));
+            }
+        };
+        box.Paste += (_, args) => PasteCanvas(canvas, args);
+        // Bấm vào ô checkbox đầu dòng checklist để tick/bỏ tick.
+        box.PointerReleased += (_, args) =>
+        {
+            if (ReadOnlyNote) return;
+            DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+            {
+                if (LineAtCaret(canvas) is not { Line: { } line } field) return;
+                var offset = box.Document.Selection.StartPosition;
+                if (line.Kind != "checklist" ||
+                    offset < line.TomStart - line.PrefixLen || offset >= line.TomStart) return;
+                box.Document.Selection.SetRange(line.TomStart, line.TomStart);
+                Run(() => Apply(new { type = "toggle", id = line.Id }));
+            });
+        };
+        return canvas;
+    }
+
+    private void EnsureEmbed(string id, Block block)
+    {
+        if (views.ContainsKey(id)) return;
+        var embed = CreateEmbed(block);
+        embed.Margin = new Thickness(0, 6, 0, 6);
+        views.Add(id, new View(embed, [], block.Kind));
+    }
+
+    private void EnsureTable(string id, Block block, bool redo)
     {
         Field? previous = null;
         // Bảng đổi cấu trúc (thêm/xóa hàng-cột) phải dựng lại lưới ô, không
         // chỉ chiếu nội dung vào các ô cũ.
-        var rebuild = views.TryGetValue(block.Id, out var existing) &&
+        if (views.TryGetValue(id, out var existing) &&
             (existing.Kind != block.Kind ||
-             (block.Rows is { } dims && existing.Fields.Length != dims.Sum(row => row.Length)));
-        if (rebuild && existing is not null)
+             (block.Rows is { } dims && existing.Fields.Length != dims.Sum(row => row.Length))))
         {
             if (existing.Fields.Contains(active)) previous = active;
-            Blocks.Children.Remove(existing.Root);
-            views.Remove(block.Id);
+            views.Remove(id);
         }
-        if (!views.TryGetValue(block.Id, out var view))
+        if (!views.TryGetValue(id, out var view))
         {
-            if (block.Kind is "image" or "note_link")
-            {
-                var embed = CreateEmbed(block);
-                views.Add(block.Id, new(embed, null, [], block.Kind));
-                Blocks.Children.Insert(index, embed);
-                return;
-            }
-            var grid = new Grid { ColumnSpacing = 6, RowSpacing = 6 };
-            CheckBox? toggle = null;
+            var grid = new Grid { ColumnSpacing = 6, RowSpacing = 6, Margin = new Thickness(0, 6, 0, 6) };
             var fields = new List<Field>();
             if (block.Rows is { } rows)
             {
@@ -113,7 +370,7 @@ public sealed partial class MainPage : Page
                     grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
                     for (var column = 0; column < rows[row].Length; column++)
                     {
-                        var field = NewField(block.Id, new(row, column), false);
+                        var field = NewCellField(id, new(row, column));
                         field.Control.Header = $"R{row + 1} C{column + 1}";
                         Grid.SetRow(field.Control, row);
                         Grid.SetColumn(field.Control, column);
@@ -122,60 +379,35 @@ public sealed partial class MainPage : Page
                     }
                 }
             }
-            else
-            {
-                var checklist = block.Kind == "checklist";
-                var field = NewField(block.Id, null, checklist);
-                if (checklist)
-                {
-                    toggle = new CheckBox { MinWidth = 0, IsEnabled = !ReadOnlyNote };
-                    Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(toggle, $"Toggle {block.Id}");
-                    toggle.Click += (_, _) => Run(() => Apply(new { type = "toggle", id = block.Id }));
-                    grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-                    grid.ColumnDefinitions.Add(new ColumnDefinition());
-                    grid.Children.Add(toggle);
-                    Grid.SetColumn(field.Control, 1);
-                }
-                grid.Children.Add(field.Control);
-                fields.Add(field);
-            }
-            view = new(grid, toggle, [.. fields], block.Kind);
-            views.Add(block.Id, view);
-            Blocks.Children.Insert(index, grid);
+            view = new View(grid, [.. fields], block.Kind);
+            views.Add(id, view);
         }
-
-        view.Root.Margin = new Thickness(block.Depth * 24, 0, 0, 0);
-        if (view.Toggle is { } box) box.IsChecked = block.Checked;
         foreach (var field in view.Fields)
         {
-            SetParagraphAppearance(field, block.Style);
-            var content = field.Cell is { } cell ? block.Rows![cell.Row][cell.Column] : block.Content!;
+            var content = block.Rows![field.Cell!.Row][field.Cell.Column];
             if (field.Content.Text != content.Text || !field.Content.Marks.SequenceEqual(content.Marks))
                 Project(field, content, redo && field == active);
         }
         if (previous is not null)
         {
             var old = previous.Control.Document.Selection;
-            active = view.Fields[0];
-            active.Control.Focus(FocusState.Programmatic);
-            active.Control.Document.Selection.SetRange(
-                Math.Min(old.StartPosition, active.Content.Text.Length),
-                Math.Min(old.EndPosition, active.Content.Text.Length));
+            var target = view.Fields[0];
+            active = target;
+            target.Control.Focus(FocusState.Programmatic);
+            target.Control.Document.Selection.SetRange(
+                Math.Min(old.StartPosition, target.Content.Text.Length),
+                Math.Min(old.EndPosition, target.Content.Text.Length));
         }
     }
 
-    private Field NewField(string id, Cell? cell, bool checklist)
+    private Field NewCellField(string id, Cell cell)
     {
-        var field = new Field(id, cell) { Checklist = checklist };
+        var field = new Field(id, cell) { Control = new RichEditBox { MinHeight = 36, AcceptsReturn = true } };
         var box = field.Control;
         box.IsReadOnly = ReadOnlyNote;
-        if (!prototypeMode)
-        {
-            box.Paste += (_, args) => Paste(field, args);
-            box.MinHeight = 36;
-        }
-        var automationName = prototypeMode ? (cell is null ? id : $"{id} {cell.Row} {cell.Column}")
-            : cell is null ? "Nội dung ghi chú" : $"Ô hàng {cell.Row + 1}, cột {cell.Column + 1}";
+        if (!prototypeMode) box.Paste += (_, args) => Paste(field, args);
+        var automationName = prototypeMode ? $"{id} {cell.Row} {cell.Column}"
+            : $"Ô hàng {cell.Row + 1}, cột {cell.Column + 1}";
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(box, automationName);
         box.GotFocus += (_, _) => active = field;
         box.TextChanging += (_, _) =>
@@ -202,8 +434,8 @@ public sealed partial class MainPage : Page
                 SubmitText(field);
                 Report();
             });
-            // The key that committed the composition can still insert a delimiter.
-            // Project queued patches after RichEditBox finishes handling that key.
+            // Phím kết thúc composition có thể chèn thêm dấu ngắt; đợi RichEditBox
+            // xử lý xong phím đó rồi mới chiếu các patch đã xếp hàng.
             if (deferred.Count != 0)
             {
                 DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low,
@@ -218,34 +450,78 @@ public sealed partial class MainPage : Page
         return field;
     }
 
-    private void SubmitText(Field field)
+    private Field? LineAtCaret(Canvas canvas)
     {
-        var started = field.Started;
-        field.Started = 0;
-        var current = ReadText(field);
-        var old = field.Content.Text;
-        if (current == old || (editor is null && offline is null) || ReadOnlyNote) return;
-        var change = Difference(old, current);
-        if (!prototypeMode && field.Cell is null && !field.Checklist && current == "[] ")
+        var offset = canvas.Box.Document.Selection.StartPosition;
+        foreach (var line in canvas.Lines)
         {
-            ApplyBatch([Replace(field, 0, old.Length, ""), new { type = "paragraph_style",
-                id = field.Id, style = (string?)null, checklist = true }]);
-            return;
+            if (offset >= line.TomStart - line.PrefixLen && offset <= line.TomEnd) return line.Field;
         }
-        Apply(Replace(field, change.Start, change.End, change.Text));
-#if DEBUG
-        if (started != 0) acceptanceProjections?.Add(Stopwatch.GetElapsedTime(started).TotalMilliseconds);
-#endif
-        if (!prototypeMode && change.Text.EndsWith('>'))
-            SuggestAfterTrigger(field, change.Start + change.Text.Length);
-        if (prototypeMode && started != 0) typing.Add(Stopwatch.GetElapsedTime(started).TotalMilliseconds);
-        Report();
+        return canvas.Lines.Count > 0 ? canvas.Lines[^1].Field : null;
     }
 
-    private static string ReadText(Field field)
+    // ---- Ánh xạ TOM ↔ nội dung block ----
+
+    private static string PrefixFor(CanvasLine line, int numbered) => line.Kind == "checklist"
+        ? line.Checked ? "\u2611 " : "\u2610 "
+        : line.Style switch
+        {
+            "bullet" => "• ",
+            "dashed" => "– ",
+            "numbered" => $"{numbered}. ",
+            "quote" => "❝ ",
+            _ => "",
+        };
+
+    private string BuildTom(Canvas canvas)
     {
+        var sb = new StringBuilder();
+        var numbered = 0;
+        for (var index = 0; index < canvas.Lines.Count; index++)
+        {
+            var line = canvas.Lines[index];
+            numbered = line.Style == "numbered" ? numbered + 1 : 0;
+            var prefix = PrefixFor(line, numbered);
+            line.PrefixText = prefix;
+            if (index > 0) sb.Append('\r');
+            sb.Append(prefix);
+            line.TomStart = sb.Length;
+            sb.Append(line.Field.Content.Text.Replace('\n', '\v'));
+            line.TomEnd = sb.Length;
+        }
+        return sb.ToString();
+    }
+
+    // Đọc nội dung block từ một đoạn TOM: bỏ prefix hiện có và đổi ngắt
+    // dòng mềm '\v' về '\n'. Prefix bị móp một phần được hấp thụ.
+    private static string LineContent(CanvasLine line, string paragraph)
+    {
+        var prefix = line.PrefixText;
+        var length = 0;
+        while (length < prefix.Length && length < paragraph.Length && paragraph[length] == prefix[length]) length++;
+        return paragraph[length..].Replace('\v', '\n');
+    }
+
+    private static string TomToContent(string paragraph) => paragraph.Replace('\v', '\n');
+
+    private static string ReadTom(RichEditBox box)
+    {
+        box.Document.GetText(TextGetOptions.None, out var text);
+        // TOM kết thúc bằng một paragraph ẩn.
+        return text.EndsWith('\r') ? text[..^1] : text;
+    }
+
+    private string ReadLineText(Canvas canvas, CanvasLine line)
+    {
+        var index = canvas.Lines.IndexOf(line);
+        var paragraphs = ReadTom(canvas.Box).Split('\r');
+        return index >= 0 && index < paragraphs.Length ? LineContent(line, paragraphs[index]) : "";
+    }
+
+    private string ReadText(Field field)
+    {
+        if (field.Line is { } line && field.Canvas is { } canvas) return ReadLineText(canvas, line);
         field.Control.Document.GetText(TextGetOptions.None, out var current);
-        // TOM includes an implicit end-of-document paragraph.
         return (current.EndsWith('\r') ? current[..^1] : current).Replace('\r', '\n');
     }
 
@@ -270,9 +546,315 @@ public sealed partial class MainPage : Page
         return (start, end, current[start..nextEnd]);
     }
 
-    private static void Project(Field field, RichText content, bool advanceCaret)
+    // ---- Gửi thao tác từ canvas về core ----
+
+    private void SubmitCanvas(Canvas canvas)
     {
-        // RichEditBox blocks programmatic document writes while it is read-only.
+        var current = ReadTom(canvas.Box);
+        if (current == canvas.Tom) return;
+        if (editor is null && offline is null) return;
+        if (ReadOnlyNote)
+        {
+            ProjectCanvas(canvas);
+            return;
+        }
+        var touched = canvas.Lines.Select(line => line.Field).Where(field => field.Started != 0).ToArray();
+        var ops = CanvasOps(canvas, current, out var trigger);
+        if (ops.Length == 0)
+        {
+            // Chỉ hư prefix cục bộ: chiếu lại để khôi phục, không sinh thao tác.
+            ProjectCanvas(canvas);
+            return;
+        }
+        ApplyBatch(ops);
+        foreach (var field in touched)
+        {
+            var elapsed = Stopwatch.GetElapsedTime(field.Started);
+            field.Started = 0;
+#if DEBUG
+            if (!prototypeMode) acceptanceProjections?.Add(elapsed.TotalMilliseconds);
+#endif
+            if (prototypeMode) typing.Add(elapsed.TotalMilliseconds);
+        }
+        if (trigger is not null) SuggestAfterTrigger(trigger.Value.Field, trigger.Value.End);
+        Report();
+    }
+
+    private object[] CanvasOps(Canvas canvas, string current, out (Field Field, int End)? trigger)
+    {
+        trigger = null;
+        var lines = canvas.Lines;
+        var oldParas = canvas.Tom.Split('\r');
+        var newParas = current.Split('\r');
+        if (oldParas.Length != lines.Count) return [];
+        var ops = new List<object>();
+        var start = 0;
+        while (start < oldParas.Length && start < newParas.Length && oldParas[start] == newParas[start]) start++;
+        var oldEnd = oldParas.Length;
+        var newEnd = newParas.Length;
+        while (oldEnd > start && newEnd > start && oldParas[oldEnd - 1] == newParas[newEnd - 1]) { oldEnd--; newEnd--; }
+        var oldCount = oldEnd - start;
+        var newCount = newEnd - start;
+
+        if (oldCount == newCount)
+        {
+            for (var index = 0; index < oldCount; index++)
+                EmitLineReplace(ops, lines[start + index], newParas[start + index], ref trigger);
+            return [.. ops];
+        }
+
+        if (newCount < oldCount)
+        {
+            // Xóa dấu đoạn: gộp chuỗi từ cuối vùng lên trước, rồi sửa nội dung
+            // từng dòng sống sót theo nội dung TOM hiện tại.
+            for (var index = oldEnd - 1; index >= newEnd; index--)
+                ops.Add(new { type = "merge_previous", id = lines[index].Id });
+            var merged = new string[newCount];
+            for (var index = 0; index < newCount - 1; index++) merged[index] = lines[start + index].Field.Content.Text;
+            var tail = new StringBuilder();
+            for (var index = newCount - 1; index < oldCount; index++) tail.Append(lines[start + index].Field.Content.Text);
+            merged[newCount - 1] = tail.ToString();
+            for (var index = 0; index < newCount; index++)
+            {
+                var line = lines[start + index];
+                EmitTextOp(ops, line.Id, merged[index], LineContent(line, newParas[start + index]));
+            }
+            return [.. ops];
+        }
+
+        // Tách đoạn: native Enter đã chèn '\r' trong TOM; chuyển thành split op.
+        var extra = newCount - oldCount;
+        if (oldCount == 0 && start == 0)
+        {
+            // Chèn trước dòng đầu: split(offset 0) chuyển nội dung của dòng đầu
+            // sang khối mới; các khối mới rỗng chen giữa nhận đoạn mới chèn,
+            // dòng đầu trở thành đoạn đầu tiên.
+            var head = lines[start];
+            var content = head.Field.Content.Text;
+            var newIds = Enumerable.Range(0, extra).Select(_ => Guid.NewGuid().ToString("N")).ToArray();
+            for (var index = extra - 1; index >= 0; index--) ops.Add(SplitFrom(head, 0, newIds[index]));
+            EmitTextOp(ops, head.Id, "", LineContent(head, newParas[start]));
+            for (var index = 1; index < extra; index++)
+                EmitTextOp(ops, newIds[index - 1], "", TomToContent(newParas[start + index]));
+            // Khối cuối giữ nguyên nội dung cũ của dòng đầu (đoạn suffix khớp).
+            return [.. ops];
+        }
+        if (oldCount == 0)
+        {
+            // Chèn sau dòng cuối của phần prefix khớp: split tại cuối dòng trước,
+            // rồi split chuỗi trên các khối mới rỗng.
+            var previous = lines[start - 1];
+            var newIds = Enumerable.Range(0, extra).Select(_ => Guid.NewGuid().ToString("N")).ToArray();
+            ops.Add(SplitFrom(previous, previous.Field.Content.Text.Length, newIds[0]));
+            for (var index = 1; index < extra; index++)
+                ops.Add(SplitFromId(newIds[index - 1], 0, newIds[index], previous));
+            for (var index = 0; index < extra; index++)
+                EmitTextOp(ops, newIds[index], "", TomToContent(newParas[start + index]));
+            return [.. ops];
+        }
+        var last = lines[oldEnd - 1];
+        var simLast = last.Field.Content.Text;
+        var firstExtra = TomToContent(newParas[start + oldCount]);
+        var boundary = CommonPrefixLen(simLast, firstExtra);
+        var ids = Enumerable.Range(0, extra).Select(_ => Guid.NewGuid().ToString("N")).ToArray();
+        ops.Add(SplitFromId(last.Id, boundary, ids[0], last));
+        // Split ở offset 0 đẩy toàn bộ nội dung xuống khối mới (split_content
+        // trả phần sau end), nên split chuỗi phải đứng ở ĐUÔI nội dung khối
+        // nguồn để khối đầu giữ phần đuôi đó.
+        var carried = simLast.Length - boundary;
+        for (var index = 1; index < extra; index++)
+        {
+            ops.Add(SplitFromId(ids[index - 1], carried, ids[index], last));
+            carried = 0;
+        }
+        for (var index = 0; index < oldCount; index++)
+        {
+            var line = lines[start + index];
+            var sim = index == oldCount - 1 ? simLast[..boundary] : line.Field.Content.Text;
+            EmitTextOp(ops, line.Id, sim, LineContent(line, newParas[start + index]));
+        }
+        EmitTextOp(ops, ids[0], simLast[boundary..], firstExtra);
+        for (var index = 1; index < extra; index++)
+            EmitTextOp(ops, ids[index], "", TomToContent(newParas[start + oldCount + index]));
+        return [.. ops];
+    }
+
+    // Split xuất phát từ một dòng canvas; khối mới kế thừa kiểu (checklist
+    // tiếp checklist, bullet/numbered/quote/mono tiếp nguyên, title/heading
+    // về body theo core).
+    private static object SplitFrom(CanvasLine source, int offset, string newId) =>
+        SplitFromId(source.Id, offset, newId, source);
+
+    private static object SplitFromId(string sourceId, int offset, string newId, CanvasLine exemplar) =>
+        exemplar.Kind == "checklist"
+            ? new { type = "split_checklist", id = sourceId, offset, new_id = newId }
+            : new { type = "split_paragraph", id = sourceId, offset, new_id = newId };
+
+    private void EmitLineReplace(List<object> ops, CanvasLine line, string paragraph,
+        ref (Field Field, int End)? trigger)
+    {
+        var text = LineContent(line, paragraph);
+        var before = line.Field.Content.Text;
+        if (text == before) return;
+        if (!prototypeMode && text == "[] " && line.Kind != "checklist")
+        {
+            ops.Add(Replace(line.Field, 0, before.Length, ""));
+            ops.Add(new { type = "paragraph_style", id = line.Id, style = (string?)null, checklist = true });
+            return;
+        }
+        var change = Difference(before, text);
+        ops.Add(Replace(line.Field, change.Start, change.End, change.Text));
+        if (change.Text.EndsWith('>')) trigger = (line.Field, change.Start + change.Text.Length);
+    }
+
+    private static void EmitTextOp(List<object> ops, string id, string sim, string target)
+    {
+        if (sim == target) return;
+        var change = Difference(sim, target);
+        if (change.Start == change.End && change.Text.Length == 0) return;
+        ops.Add(new { type = "replace", id, cell = (object?)null, start = change.Start, end = change.End,
+            text = change.Text });
+    }
+
+    private static int CommonPrefixLen(string left, string right)
+    {
+        var length = 0;
+        while (length < left.Length && length < right.Length && left[length] == right[length]) length++;
+        if (length > 0 && length < left.Length && char.IsLowSurrogate(left[length])) length--;
+        return length;
+    }
+
+    // ---- Chiếu core ra canvas ----
+
+    private void ProjectCanvas(Canvas canvas, bool advanceCaret = false)
+    {
+        var previous = projecting;
+        projecting = true;
+        try
+        {
+            var expected = BuildTom(canvas);
+            var box = canvas.Box;
+            var readOnly = box.IsReadOnly;
+            // RichEditBox chặn ghi document khi đang read-only.
+            if (readOnly) box.IsReadOnly = false;
+            try
+            {
+                var doc = box.Document;
+                var selection = doc.Selection;
+                var anchor = selection.StartPosition;
+                var end = selection.EndPosition;
+                var current = ReadTom(box);
+                var changeStart = 0;
+                var changeEnd = 0;
+                if (current != expected)
+                {
+                    var change = Difference(current, expected);
+                    doc.GetRange(change.Start, change.End).SetText(TextSetOptions.None, change.Text);
+                    changeStart = change.Start;
+                    changeEnd = change.End;
+                    // Caret rơi đúng chỗ chèn prefix mới (Enter trong checklist,
+                    // đánh số) hoặc bản vá redo được đi theo điểm chèn.
+                    var followInsertion = (advanceCaret || PrefixFollowsCaret(canvas, change)) &&
+                        anchor == end && anchor == change.Start && change.Start == change.End;
+                    int Translate(int offset) => followInsertion ? offset + change.Text.Length :
+                        offset <= change.Start ? offset :
+                        offset >= change.End ? offset + change.Text.Length - (change.End - change.Start) :
+                        change.Start + change.Text.Length;
+                    anchor = Translate(anchor);
+                    end = Translate(end);
+                }
+                foreach (var line in canvas.Lines)
+                {
+                    var overlaps = changeStart < changeEnd && line.TomStart < changeEnd && changeStart <= line.TomEnd;
+                    var dirty = overlaps || line.AppliedKind != line.Kind || line.AppliedStyle != line.Style ||
+                        line.AppliedDepth != line.Depth || line.AppliedChecked != line.Checked ||
+                        line.AppliedPrefix != line.PrefixText ||
+                        !line.AppliedMarks.SequenceEqual(line.Field.Content.Marks);
+                    if (!dirty) continue;
+                    ApplyLineAppearance(box, line);
+                    line.AppliedKind = line.Kind;
+                    line.AppliedStyle = line.Style;
+                    line.AppliedDepth = line.Depth;
+                    line.AppliedChecked = line.Checked;
+                    line.AppliedPrefix = line.PrefixText;
+                    line.AppliedMarks = line.Field.Content.Marks;
+                }
+                selection.SetRange(Math.Clamp(anchor, 0, expected.Length), Math.Clamp(end, 0, expected.Length));
+            }
+            finally
+            {
+                if (readOnly) box.IsReadOnly = true;
+            }
+            canvas.Tom = expected;
+        }
+        finally { projecting = previous; }
+    }
+
+    // Text chèn tại caret là prefix của dòng chứa nó (☐, •, "1. ", …).
+    private static bool PrefixFollowsCaret(Canvas canvas, (int Start, int End, string Text) change)
+    {
+        if (change.Start != change.End || change.Text.Length == 0) return false;
+        foreach (var line in canvas.Lines)
+        {
+            if (line.TomStart - line.PrefixLen == change.Start && change.Text == line.PrefixText) return true;
+        }
+        return false;
+    }
+
+    private void ApplyLineAppearance(RichEditBox box, CanvasLine line)
+    {
+        var range = box.Document.GetRange(line.TomStart, line.TomEnd);
+        var format = range.CharacterFormat;
+        format.Size = line.Style switch { "title" => 28, "heading" => 22, "subheading" => 18, _ => 15 };
+        format.Weight = line.Style is "title" or "heading" or "subheading" ? 600 : 400;
+        format.Name = line.Style == "monospaced" ? "Consolas" : "Segoe UI";
+        format.Bold = FormatEffect.Off;
+        format.Italic = FormatEffect.Off;
+        format.Underline = UnderlineType.None;
+        format.Strikethrough = FormatEffect.Off;
+        if (line.PrefixLen > 0)
+        {
+            var glyph = box.Document.GetRange(line.TomStart - line.PrefixLen, line.TomStart).CharacterFormat;
+            if (line.Kind == "checklist")
+            {
+                glyph.Name = "Segoe UI Symbol";
+                glyph.Size = 14;
+            }
+        }
+        var paragraph = range.ParagraphFormat;
+        paragraph.SetIndents(0, (line.Style == "quote" ? 24 : 0) + line.Depth * 24, 0);
+        foreach (var mark in line.Field.Content.Marks)
+        {
+            var marked = box.Document.GetRange(line.TomStart + mark.Start, line.TomStart + mark.End).CharacterFormat;
+            if (mark.Style == "bold") marked.Bold = FormatEffect.On;
+            if (mark.Style == "italic") marked.Italic = FormatEffect.On;
+            if (mark.Style == "underline") marked.Underline = UnderlineType.Single;
+            if (mark.Style == "strikethrough") marked.Strikethrough = FormatEffect.On;
+        }
+        line.Field.ParagraphStyle = line.Style;
+        line.Field.Checklist = line.Kind == "checklist";
+    }
+
+    // Đường ô bảng: một RichEditBox cho mỗi ô, văn bản '\r' phẳng thành '\n'.
+    private void SubmitText(Field field)
+    {
+        var started = field.Started;
+        field.Started = 0;
+        var current = ReadText(field);
+        var old = field.Content.Text;
+        if (current == old || (editor is null && offline is null) || ReadOnlyNote) return;
+        var change = Difference(old, current);
+        Apply(Replace(field, change.Start, change.End, change.Text));
+#if DEBUG
+        if (started != 0 && !prototypeMode) acceptanceProjections?.Add(Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+#endif
+        if (prototypeMode && started != 0) typing.Add(Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+        Report();
+    }
+
+    private void Project(Field field, RichText content, bool advanceCaret)
+    {
+        // RichEditBox chặn ghi document khi đang read-only.
         var readOnly = field.Control.IsReadOnly;
         if (readOnly) field.Control.IsReadOnly = false;
         try
@@ -286,7 +868,7 @@ public sealed partial class MainPage : Page
             {
                 var change = Difference(before, content.Text);
                 doc.GetRange(change.Start, change.End).SetText(TextSetOptions.None, change.Text.Replace('\n', '\r'));
-                // A collapsed caret follows text restored by redo at its insertion point.
+                // Caret thu gọn đi theo văn bản được redo khôi phục tại điểm chèn.
                 var followInsertion = advanceCaret && anchor == end && anchor == change.Start && change.Start == change.End;
                 int Translate(int offset) => followInsertion ? offset + change.Text.Length :
                     offset <= change.Start ? offset :
@@ -295,7 +877,6 @@ public sealed partial class MainPage : Page
                 anchor = Translate(anchor);
                 end = Translate(end);
             }
-
             var format = doc.GetRange(0, content.Text.Length).CharacterFormat;
             format.Bold = FormatEffect.Off;
             format.Italic = FormatEffect.Off;
@@ -329,20 +910,23 @@ public sealed partial class MainPage : Page
             {
                 if (patch.Type == "delete")
                 {
-                    if (!views.TryGetValue(patch.Id!, out var view)) continue;
-                    if (view.Fields.Contains(active)) active = null;
-                    Blocks.Children.Remove(view.Root);
-                    views.Remove(patch.Id!);
+                    blockData.Remove(patch.Id!);
                     blockOrder.Remove(patch.Id!);
+                    if (views.TryGetValue(patch.Id!, out var view))
+                    {
+                        if (view.Fields.Contains(active)) active = null;
+                        views.Remove(patch.Id!);
+                    }
                 }
                 else
                 {
                     var block = patch.Block!;
-                    if (!views.ContainsKey(block.Id)) blockOrder.Insert(patch.Index, block.Id);
-                    Upsert(patch.Index, block, redo);
+                    blockData[block.Id] = block;
+                    if (!blockOrder.Contains(block.Id))
+                        blockOrder.Insert(Math.Min(patch.Index, blockOrder.Count), block.Id);
                 }
             }
-            ArrangeBlocks();
+            SyncLayout(redo);
             revision = update.Revision;
         }
         finally { projecting = false; }
@@ -364,6 +948,17 @@ public sealed partial class MainPage : Page
 
     private void ApplyBatch(object[] operations, bool external = false)
     {
+#if DEBUG
+        if (Environment.GetEnvironmentVariable("NOTES_OPLOG") is "1")
+        {
+            try
+            {
+                File.AppendAllText(Path.Combine(AppContext.BaseDirectory, "oplog.txt"),
+                    $"{DateTime.Now:HH:mm:ss.fff} rev={revision} ext={external} ops={JsonSerializer.Serialize(operations)}\n");
+            }
+            catch { }
+        }
+#endif
         var expected = revision;
         if (editor is not null) Project(editor.Apply(expected, operations, external));
         else if (offline is not null) Commit(() => offline.Apply(expected, operations, external));
@@ -387,7 +982,8 @@ public sealed partial class MainPage : Page
 
     private void SendPatch(VirtualKey key)
     {
-        var fields = views.Values.SelectMany(view => view.Fields);
+        var fields = canvasList.SelectMany(canvas => canvas.Lines, (canvas, line) => line.Field)
+            .Concat(views.Values.SelectMany(view => view.Fields));
         var target = key switch
         {
             VirtualKey.F7 => active,
@@ -413,7 +1009,8 @@ public sealed partial class MainPage : Page
 
     private void Replay()
     {
-        if (views.Values.SelectMany(view => view.Fields).Any(field => field.Composing)) return;
+        if (canvasList.Any(canvas => canvas.Composing) ||
+            views.Values.SelectMany(view => view.Fields).Any(field => field.Composing)) return;
         Reset();
         var operations = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "M0", "operations-v1.json"));
         var expected = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "M0", "expected-v1.json"));
@@ -422,10 +1019,32 @@ public sealed partial class MainPage : Page
             Project(editor!.ApplyJson($$"""{"revision":{{revision}},"operations":[{{operation.GetRawText()}}]}"""));
         using var snapshot = JsonDocument.Parse(editor!.SnapshotJson());
         using var expectedSnapshot = JsonDocument.Parse(expected);
-        var projected = views.Values.SelectMany(view => view.Fields)
-            .All(field => ReadText(field) == field.Content.Text);
+        var projected = canvasList.All(canvas => canvas.Lines.All(line => ReadLineText(canvas, line) == line.Field.Content.Text))
+            && views.Values.SelectMany(view => view.Fields).All(field => ReadText(field) == field.Content.Text);
         Report(projected && JsonElement.DeepEquals(snapshot.RootElement, expectedSnapshot.RootElement)
             ? "Fixture replay PASS." : "Fixture replay FAIL.");
+    }
+
+    // Chạy fixture replay tự động cho --m0-verify: kết quả ghi JSON rồi thoát.
+    private async Task VerifyM0Replay()
+    {
+        Replay();
+        var pass = Status.Text.Contains("Fixture replay PASS", StringComparison.Ordinal);
+        // Bằng chứng chiếu đúng: nội dung core khớp văn bản đọc lại trên UI.
+        var lines = canvasList.Select(canvas => new
+        {
+            lines = canvas.Lines.Select(line => new
+            {
+                id = line.Id,
+                ok = ReadLineText(canvas, line) == line.Field.Content.Text,
+            }).ToArray(),
+        }).ToArray();
+        var cells = views.Values.SelectMany(view => view.Fields)
+            .Select(field => new { id = field.Id, ok = ReadText(field) == field.Content.Text }).ToArray();
+        File.WriteAllText(Path.Combine(AppContext.BaseDirectory, "m0-replay-result.json"),
+            JsonSerializer.Serialize(new { pass, status = Status.Text, lines, cells },
+                new JsonSerializerOptions { WriteIndented = true }));
+        Application.Current.Exit();
     }
 
     private void History(bool redo)
@@ -467,50 +1086,63 @@ public sealed partial class MainPage : Page
             args.Handled = true;
             Run(() => Apply(new { type = "indent", id = field.Id, delta = shift ? -1 : 1 }));
         }
-        else if (field.Checklist && key == VirtualKey.Enter && shift)
+        else if (field.Line is { } line && field.Canvas is { } canvas && key == VirtualKey.Enter && shift)
         {
+            // Ngắt dòng mềm: chèn '\n' qua op, chiếu thành '\v' trong TOM.
             args.Handled = true;
             Run(() =>
             {
                 var (start, end) = Selection(field);
                 Apply(Replace(field, start, end, "\n"));
-                field.Control.Document.Selection.SetRange(start + 1, start + 1);
             });
         }
-        else if ((field.Checklist || (!prototypeMode && field.Cell is null)) && key == VirtualKey.Enter && !shift)
+        else if (field.Line is { } backLine && field.Canvas is { } backCanvas &&
+                 key is VirtualKey.Back or VirtualKey.Delete &&
+                 field.Control.Document.Selection.StartPosition == field.Control.Document.Selection.EndPosition)
         {
-            args.Handled = true;
-            Run(() =>
+            // Gộp dòng phải đi qua op để prefix của dòng checklist không rò vào
+            // nội dung: Backspace ở đầu dòng gộp vào dòng trước, Delete ở cuối
+            // dòng kéo dòng sau lên.
+            var caret = field.Control.Document.Selection.StartPosition;
+            var index = backCanvas.Lines.IndexOf(backLine);
+            var joining = key == VirtualKey.Back
+                ? index > 0 ? backCanvas.Lines[index - 1] : null
+                : index + 1 < backCanvas.Lines.Count ? backCanvas.Lines[index + 1] : null;
+            var atBoundary = key == VirtualKey.Back
+                ? caret == backLine.TomStart || caret == backLine.TomStart - backLine.PrefixLen
+                : caret == backLine.TomEnd;
+            if (!atBoundary) return;
+            if (ChecklistSort.IsChecked == true &&
+                (backLine.Kind == "checklist" || joining?.Kind == "checklist"))
             {
-                var selection = field.Control.Document.Selection;
-                var offset = Math.Min(selection.StartPosition, field.Content.Text.Length);
-                var end = Math.Min(selection.EndPosition, field.Content.Text.Length);
-                var newId = Guid.NewGuid().ToString("N");
-                object split = new { type = field.Checklist ? "split_checklist" : "split_paragraph",
-                    id = field.Id, offset, new_id = newId };
-                var operations = offset == end ? new[] { split } : new[] { Replace(field, offset, end, ""), split };
-                ApplyBatch(operations);
-                var next = views[newId].Fields[0].Control;
-                next.Focus(FocusState.Programmatic);
-                next.Document.Selection.SetRange(0, 0);
-            });
-        }
-        else if (!prototypeMode && key == VirtualKey.Back && field.Cell is null && Selection(field) == (0, 0))
-        {
-            var index = blockOrder.IndexOf(field.Id);
-            if (index <= 0) return;
-            var previous = views[blockOrder[index - 1]];
-            if (ChecklistSort.IsChecked == true && (field.Checklist || previous.Kind == "checklist")) return;
-            if (previous.Fields is not [{ Cell: null } target]) return;
-            args.Handled = true;
-            Run(() =>
+                // Thứ tự trình bày khác thứ tự tài liệu nên không gộp khi bật tự sắp.
+                args.Handled = true;
+            }
+            else if (joining is not null)
             {
-                var offset = target.Content.Text.Length;
-                Apply(new { type = "merge_previous", id = field.Id });
-                target.Control.Focus(FocusState.Programmatic);
-                target.Control.Document.Selection.SetRange(offset, offset);
-            });
+                args.Handled = true;
+                var mergeId = key == VirtualKey.Back ? backLine.Id : joining.Id;
+                var anchorLine = key == VirtualKey.Back ? joining : backLine;
+                var offset = anchorLine.Field.Content.Text.Length;
+                Run(() =>
+                {
+                    Apply(new { type = "merge_previous", id = mergeId });
+                    var merged = backCanvas.Lines.First(item => item.Id == anchorLine.Id);
+                    var position = key == VirtualKey.Back
+                        ? merged.TomStart + offset
+                        : merged.TomStart + Math.Min(offset, merged.Field.Content.Text.Length);
+                    backCanvas.Box.Focus(FocusState.Programmatic);
+                    backCanvas.Box.Document.Selection.SetRange(position, position);
+                });
+            }
+            else
+            {
+                // Đầu/cuối canvas không có gì để gộp — chặn để giữ prefix.
+                args.Handled = true;
+            }
         }
+        // Enter còn lại để RichEditBox xử lý gốc: '\r' sinh ra trong TOM được
+        // diff engine chuyển thành split đúng block.
     }
 
     private static bool IsDown(VirtualKey key) =>
@@ -534,8 +1166,7 @@ public sealed partial class MainPage : Page
                 : "Đã lưu";
             return;
         }
-        var composition = views.Values.SelectMany(view => view.Fields).Any(field => field.Composing)
-            ? " · IME composing" : "";
+        var composition = canvasList.Any(canvas => canvas.Composing) ? " · IME composing" : "";
         Status.Text = $"Revision {revision}{composition} · {message}\nEdit to projection: {Summary(typing)} · Patch: {Summary(patches)}";
     }
 
@@ -545,5 +1176,56 @@ public sealed partial class MainPage : Page
         var sorted = samples.Order().ToArray();
         return $"{sorted.Length} samples, p50 {sorted[(int)Math.Ceiling(sorted.Length * .5) - 1]:F3} ms, "
             + $"p95 {sorted[(int)Math.Ceiling(sorted.Length * .95) - 1]:F3} ms";
+    }
+
+    // ---- Trợ giúp dùng chung cho offline và nghiệm thu ----
+
+    private Field TextField(string blockId) =>
+        canvasOf.TryGetValue(blockId, out var canvas)
+            ? canvas.Lines.First(line => line.Id == blockId).Field
+            : views.TryGetValue(blockId, out var view) && view.Fields.Length > 0
+                ? view.Fields[0]
+                : throw new InvalidOperationException($"Không tìm thấy block {blockId}.");
+
+    private Field? FieldFor(string? blockId, Cell? cell = null)
+    {
+        if (blockId is null) return null;
+        if (cell is not null && views.TryGetValue(blockId, out var cellView))
+            return cellView.Fields.FirstOrDefault(field => field.Cell == cell);
+        return canvasOf.TryGetValue(blockId, out var canvas)
+            ? canvas.Lines.FirstOrDefault(line => line.Id == blockId)?.Field
+            : views.TryGetValue(blockId, out var view) ? view.Fields.FirstOrDefault() : null;
+    }
+
+    // Kiểm tra chiếu đúng theo canvas: đọc TOM mỗi canvas một lần thay vì
+    // từng dòng (O(n²) trên ghi chú dài).
+    internal bool CanvasProjectionMatchesCore()
+    {
+        foreach (var canvas in canvasList)
+        {
+            var paragraphs = ReadTom(canvas.Box).Split('\r');
+            if (paragraphs.Length != canvas.Lines.Count) return false;
+            for (var index = 0; index < canvas.Lines.Count; index++)
+            {
+                if (LineContent(canvas.Lines[index], paragraphs[index]) !=
+                    canvas.Lines[index].Field.Content.Text) return false;
+            }
+        }
+        return views.Values.SelectMany(view => view.Fields)
+            .All(field => field.Cell is null || ReadText(field) == field.Content.Text);
+    }
+
+    private void RestoreSelection(Field field, int start, int end)
+    {
+        field.Control.Focus(FocusState.Programmatic);
+        var text = field.Content.Text;
+        var from = ClampCaret(text, start);
+        var to = ClampCaret(text, end);
+        if (field.Line is { } line)
+        {
+            from += line.TomStart;
+            to += line.TomStart;
+        }
+        field.Control.Document.Selection.SetRange(from, to);
     }
 }

@@ -303,15 +303,10 @@ public sealed partial class MainPage
         var snapshot = offline.Call<EditorSnapshot>(new { type = "open_note", id = updatedNote.Id });
         currentNote = updatedNote;
         ShowSnapshot(snapshot);
-        if (!string.IsNullOrEmpty(savedBlock) && views.TryGetValue(savedBlock, out var selectedView))
+        if (!string.IsNullOrEmpty(savedBlock) && FieldFor(savedBlock, savedCell) is { } restored)
         {
-            active = selectedView.Fields.FirstOrDefault(field => field.Cell == savedCell);
-            if (active is not null)
-            {
-                var text = active.Content.Text;
-                active.Control.Focus(FocusState.Programmatic);
-                active.Control.Document.Selection.SetRange(ClampCaret(text, savedStart), ClampCaret(text, savedEnd));
-            }
+            active = restored;
+            RestoreSelection(restored, savedStart, savedEnd);
         }
         SetEditLock();
     }
@@ -746,7 +741,7 @@ public sealed partial class MainPage
             RefreshNotes();
             var noteItem = NoteList.Items.OfType<NoteItem>().First(n => n.Id == noteId);
             SetCurrent(noteItem);
-            var firstBlockId = views.Values.First().Fields[0].Id;
+            var firstBlockId = blockOrder[0];
             Apply(new { type = "replace", id = firstBlockId, start = 0, end = 0, text = "Ghi chú WinUI M3" });
 
             // 2. Register & DPAPI round-trip
@@ -815,7 +810,7 @@ public sealed partial class MainPage
             }
 
             await TriggerSyncAsync();
-            var renderedText = ReadText(views.Values.First().Fields[0]);
+            var renderedText = ReadText(TextField(blockOrder[0]));
             if (renderedText != "[Remote] Ghi chú WinUI M3")
                 throw new InvalidOperationException($"Live merge không cập nhật RichEditBox: '{renderedText}'");
             passed.Add("Two-device HTTP E2EE pull and live RichEditBox merge verified");

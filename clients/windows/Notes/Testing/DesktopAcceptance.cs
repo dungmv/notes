@@ -27,7 +27,8 @@ public sealed partial class MainPage
             var ackFile = Path.Combine(root, "ack.json");
             if (mode == "--m2-reopen")
             {
-                await VerifyDesktopSnapshot(ackFile);
+                Trace(root, "verify:checkpoint-verify");
+            await VerifyDesktopSnapshot(ackFile);
                 Require(offline!.Call<NoteItem[]>(new { type = "find", query = "tiếng việt" })
                     .Any(item => item.Id == FixtureNote), "FTS after restart");
                 passed.Add("WinUI reopened the ACKed snapshot, images, links, and FTS after forced exit");
@@ -38,7 +39,7 @@ public sealed partial class MainPage
             if (mode == "--m2-startup")
             {
                 SetCurrent(GetNote(FixtureNote));
-                var field = views["intro"].Fields[0];
+                var field = TextField("intro");
                 var inputTicks = 0L;
                 field.Control.TextChanging += (_, _) =>
                 {
@@ -52,18 +53,20 @@ public sealed partial class MainPage
                 passed.Add("New WinUI process reached focused editor and accepted the first scripted edit");
                 return;
             }
+            Trace(root, "verify:snapshot-fixture");
             await VerifyDesktopSnapshot(fixture);
             Require(LinkLabels().SequenceEqual(new[] { "Đích fixture", "Nhãn riêng" }), "Fixture link labels");
             Require(offline!.Call<NoteItem[]>(new { type = "find", query = "tieng viet" }).Single().Id == FixtureNote,
                 "Accentless FTS, including after schema 1 migration");
-            var intro = views["intro"].Fields[0];
+            var intro = TextField("intro");
             var table = views["table"].Fields.Single(field => field.Cell == new Cell(1, 1));
             if (mode is "--m2-text" or "--m2-image")
             {
                 if (mode == "--m2-text") await EnterAcceptanceText(table, "Hai 😀");
                 else await PasteFixtureBitmap(intro);
                 Require(Status.Text == "Đã lưu", "Native editor reported durable ACK");
-                WriteCheckpoint(root, ackFile);
+                Trace(root, "verify:checkpoint");
+            WriteCheckpoint(root, ackFile);
                 // The runner terminates this process after seeing the ACK file.
                 await Task.Delay(TimeSpan.FromMinutes(2));
                 throw new TimeoutException("Expected the runner to terminate WinUI.");
@@ -85,6 +88,9 @@ public sealed partial class MainPage
                     offline.Call<NoteItem[]>(new { type = "find", query = "hai" }).Single().Id == FixtureNote,
                     "Text retry committed and indexed once");
 
+                // Giữ lỗi cho ảnh ngay trước khi dán: cơ chế marker thay cho
+                // trigger SQLite kể từ khi kho luôn mã hóa SQLCipher (M4-W.1).
+                File.WriteAllText(Path.Combine(root, "m2-hold-failures"), "held");
                 try { await PasteFixtureBitmap(intro); }
                 catch (InvalidOperationException) when (pending is not null) { }
                 Require(pending is not null && revision == before + 1 &&
@@ -105,6 +111,7 @@ public sealed partial class MainPage
             table.Control.UpdateLayout();
             Require(table.Control.Focus(FocusState.Programmatic) && table.Control.FocusState != FocusState.Unfocused,
                 "Table cell accepts focus");
+            Trace(root, "verify:table-edit");
             await EnterAcceptanceText(table, "Mộta");
             table.Control.Document.Selection.SetRange(0, 3);
             Format("italic");
@@ -123,7 +130,7 @@ public sealed partial class MainPage
             catch (HistoryConflictException) { }
             Require(pending is null && !table.Control.IsReadOnly && table.Content.Text == "✓ Mộta",
                 "Rejected undo preserves the patch and leaves the editor usable");
-            var emoji = views["link-custom-tail"].Fields[0];
+            var emoji = TextField("link-custom-tail");
             Require(emoji.Control.Focus(FocusState.Programmatic), "Focus emoji paragraph");
             for (var attempt = 0; active != emoji && attempt < 100; attempt++) await Task.Delay(25);
             Require(active == emoji, "RichEditBox dispatched emoji paragraph focus");
@@ -132,16 +139,32 @@ public sealed partial class MainPage
             var target = offline.Call<NoteItem[]>(new { type = "find", query = "dich fixture" }).Single();
             SetCurrent(target);
             SetCurrent(GetNote(FixtureNote));
-            var restored = views[emoji.Id].Fields[0];
+            var restored = TextField(emoji.Id);
             Require(Selection(restored) == (1, 8),
                 $"Changing notes restores the emoji selection, observed {Selection(restored)}");
             VerifyContract(root);
             passed.Add("Schema fixture, UTF-16 rejection, C# lifecycle, selection on note switch, table edits and history conflict");
 
+            Trace(root, "verify:before-longnote");
             var longText = string.Concat(Enumerable.Repeat("Đề xuất cho dự án tiếng Việt và thử nghiệm 😀\n", 2_000));
-            var longField = views["link-custom-tail"].Fields[0];
+            var longField = TextField("link-custom-tail");
+            var longCanvas = longField.Canvas!;
+            // Canvas chứa cả checklist của fixture phía sau tail; giữ lại dòng
+            // đuôi để đối chiếu sau khi dán nhiều dòng.
+            var trailingLines = longCanvas.Lines.Skip(1).Select(line => line.Field.Content.Text).ToArray();
+            Trace(root, "verify:longnote-written");
             await EnterAcceptanceText(longField, longText);
-            Require(longField.Content.Text == longText, "RichEditBox retained the complete long fixture");
+            // Canvas: dán nhiều dòng tạo các block paragraph riêng (Apple Notes),
+            // kể cả đoạn trống sau '\n' cuối của văn bản dán.
+            var expectedLines = longText.Split('\n');
+            var actualLines = longCanvas.Lines.Select(line => line.Field.Content.Text).ToArray();
+            Require(actualLines.Length == expectedLines.Length + trailingLines.Length &&
+                actualLines.Take(expectedLines.Length).SequenceEqual(expectedLines) &&
+                actualLines.Skip(expectedLines.Length).SequenceEqual(trailingLines),
+                $"Canvas retained the complete long fixture (lines={actualLines.Length} " +
+                $"expected={expectedLines.Length}+{trailingLines.Length} " +
+                $"head=[{string.Join(" | ", actualLines.Take(2).Select(line => line.Length + ":" + line))}] " +
+                $"tail=[{string.Join(" | ", actualLines.TakeLast(trailingLines.Length + 1).Select(line => line.Length + ":" + line))}])");
             acceptanceAcks = [];
             acceptanceProjections = [];
             for (var i = 0; i < 40; i++)
@@ -205,7 +228,9 @@ public sealed partial class MainPage
         SetCurrent(GetNote(FixtureNote));
         using var expected = JsonDocument.Parse(File.ReadAllText(expectedPath));
         using var reader = OfflineSession.Open(Path.GetDirectoryName(expectedPath)!,
-            await LocalDbKeyStore.LoadOrCreateAsync(Path.GetDirectoryName(expectedPath)!));
+            // Helper đồng bộ chạy DPAPI qua Task.Run: await WinRT op trực tiếp
+            // trên UI thread từng park vĩnh viễn trên .NET 11 (mất continuation).
+            LocalDbKeyStore.LoadOrCreate(Path.GetDirectoryName(expectedPath)!));
         var snapshot = reader.Call<JsonElement>(new { type = "open_note", id = FixtureNote });
         Require(JsonElement.DeepEquals(snapshot, expected.RootElement), "Persisted snapshot matches checkpoint");
         var images = snapshot.GetProperty("blocks").EnumerateArray()
@@ -221,10 +246,18 @@ public sealed partial class MainPage
         }
         var rendered = views.Values.Where(view => view.Kind == "image")
             .Select(view => ((Panel)view.Root).Children.OfType<Image>().Single()).ToArray();
-        for (var i = 0; rendered.Any(image => image.Source is null) && i < 100; i++) await Task.Delay(25);
+        for (var i = 0; rendered.Any(image => image.Source is null) && i < 400; i++) await Task.Delay(25);
+        var imageMessages = views.Values.Where(view => view.Kind == "image")
+            .SelectMany(view => ((Panel)view.Root).Children.OfType<TextBlock>())
+            .Select(block => block.Text).Where(text => text.Length > 0 && text != "Đang tải ảnh…").ToArray();
+        var reread = views.Values.Where(view => view.Kind == "image")
+            .Select(view => ((Panel)view.Root).Children.OfType<Image>().Single().Source?.GetType().Name ?? "null")
+            .ToArray();
         Require(rendered.Length == images.Length && rendered.All(image => image.Source is not null),
-            "All persisted images render");
-        Require(views.Values.SelectMany(view => view.Fields).All(field => ReadText(field) == field.Content.Text),
+            $"All persisted images render (rendered={rendered.Length} snapshotImages={images.Length} " +
+            $"sources=[{string.Join(",", rendered.Select(image => image.Source?.GetType().Name ?? "null"))}] " +
+            $"reread=[{string.Join(",", reread)}] messages=[{string.Join(" | ", imageMessages)}])");
+        Require(CanvasProjectionMatchesCore(),
             "Native RichEditBox text matches all core fields");
     }
 

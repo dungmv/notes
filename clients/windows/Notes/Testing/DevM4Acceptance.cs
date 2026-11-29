@@ -21,7 +21,7 @@ public sealed partial class MainPage
             // 1. Bảng: chèn, thêm hàng, sửa ô, di chuyển, xóa hàng.
             CreateNote();
             var note = currentNote ?? throw new InvalidOperationException("note missing");
-            var field = views[blockOrder[0]].Fields[0];
+            var field = TextField(blockOrder[0]);
             await EnterAcceptanceText(field, "M4 table note #kiem-tra-m4");
             var table = new
             {

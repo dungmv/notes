@@ -4,7 +4,7 @@
 
 Editor WinUI hiện dựng một `RichEditBox` cho từng block — mỗi đoạn, mỗi mục checklist, mỗi ô bảng là một ô nhập rời trong `StackPanel` ([`MainPage.xaml.cs`](../../clients/windows/Notes/MainPage.xaml.cs)). Một ghi chú vì thế hiển thị thành nhiều ô nhập có viền và khoảng cách: không chọn/xóa/định dạng được xuyên đoạn, con trỏ và IME chịu ranh giới control — khác hẳn chuẩn Apple Notes. Kế hoạch này chuyển lớp projection sang **canvas liền mạch** theo [spec editor §2.3](../specs/03-features-and-editor.md#23-canvas-soạn-thảo-liền-mạch-single-canvas-editing): chuỗi đoạn và checklist nằm trong một `RichEditBox` duy nhất, bảng/ảnh/thẻ liên kết là block nhúng tách run, không viền input, chọn và định dạng xuyên đoạn.
 
-[Spec editor §2.3](../specs/03-features-and-editor.md#23-canvas-soạn-thảo-liền-mạch-single-canvas-editing) · [Kết quả chốt Windows: canvas phân khúc](../specs/03-features-and-editor.md#kết-quả-chốt-windows-canvas-phân-khúc-m4-w9) · [Kế hoạch M4](./20261128183931-m4-desktop-1.0-windows.md)
+[Spec editor §2.3](../specs/03-features-and-editor.md#23-canvas-soạn-thảo-liền-mạch-single-canvas-editing) · [Hiện trạng triển khai canvas phân khúc](../specs/03-features-and-editor.md#hiện-trạng-triển-khai-canvas-phân-khúc) · [Kế hoạch M4](./20261128183931-m4-desktop-1.0-windows.md)
 
 ## Điểm xuất phát và phụ thuộc
 

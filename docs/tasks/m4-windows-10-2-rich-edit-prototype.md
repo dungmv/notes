@@ -2,7 +2,7 @@
 
 [Kế hoạch M4-W.10](../plans/20261201010453-windows-single-canvas-and-note-list.md)
 
-**Trạng thái** — Đang thực hiện
+**Trạng thái** — Bị chặn
 
 ## Phạm vi
 
@@ -60,3 +60,14 @@ Trên cùng Windows x64, thử TOM/TOM2 bằng probe C++ và WinUI Debug. Dùng 
 4. Từ caret khởi tạo, giữ Shift và bấm Phải đến ô A1, rồi bấm Trái để thử chiều ngược. `F5` đặt lại vùng 2→15. Chọn bộ gõ Vietnamese Telex đang cài hoặc dùng `F6` để thử kích hoạt profile trong tiến trình. `F2` chuẩn bị ca Telex, sau đó gõ `tieengs` bằng bàn phím. `F3` yêu cầu bộ gõ hoàn tất và `F4` yêu cầu hủy. Giữ cửa sổ có focus và đọc log để xác nhận sự kiện IME, revision và vùng chọn. [Vietnamese Telex trên Windows](https://learn.microsoft.com/en-us/globalization/input/vietnamese-ime)
 
 Chưa chốt host. Adapter thử chỉ ánh xạ đoạn trước bảng và ô đầu trong fixture. Cần xác nhận phím và Telex thật, cùng chỉnh sửa nguyên khối ảnh/liên kết theo tiêu chí nghiệm thu, trước khi thay editor chính. [TD-026](../technical-debt.md)
+
+## Chạy lại trên desktop tương tác ngày 01/12/2026
+
+- Đã mở bản x64 trong chế độ `--interactive` với kho thử mới. Cây trợ năng báo focus ở `RichEdit Control`. Khi công cụ gửi Shift+Phải, tiêu đề vẫn ở trạng thái `Ready`. Log native ghi các lần lấy/mất focus mà chưa ghi `WM_KEYDOWN` hay thông báo IME. Ca bàn phím và Telex chờ thao tác trực tiếp khi cửa sổ giữ foreground. [Log desktop](../../target/w10-selection/focused-desktop.txt)
+- Chạy đối chứng cùng executable với kho thử riêng. Lưu, mở lại và undo vẫn đạt. Replay commit tạo revision 4 và hủy giữ revision 5 sau undo. [Log đối chứng](../../target/w10-selection/focused-control.txt)
+- Khi thao tác trực tiếp, host ghi nhận `WM_KEYDOWN` với Shift giữ ở trạng thái down và vùng chọn từ ô hiện tại qua hàng kế tiếp (32→37). Lượt này cũng làm lộ lỗi của probe. Các chỉnh sửa ngoài ca thử có thể làm lệch offset fixture trước khi chạy Telex. Đã chặn đường nhập ngoài ca thử, thêm `F7` để đặt lại caret về offset 2 và kiểm tra văn bản gốc trước batch Rust. [Log lượt đầu](../../target/w10-selection/focused-desktop.txt)
+- Bản đã sửa vẫn qua lưu, mở lại, undo và replay commit/hủy trên kho mới. [Log đối chứng sau sửa](../../target/w10-selection/focused-fixed-control.txt)
+- Bản đã sửa nhận `WM_KEYDOWN` Shift+Phải thật và chiếu đúng vùng 2→15 thành hai span 2–10 và 13–15. Lượt này diễn ra khi probe còn ở chế độ thử composition. Ca độc lập sau `F7` vẫn còn mở.
+- Sau `F6`, profile Windows Vietnamese Telex trả `0x80004005` và `Telex active=0`. Danh sách bộ gõ của tài khoản xác nhận chỉ có `en-US` với `0409:00000409`. Hai lượt gõ trực tiếp vào control ghi phím, nhưng thiếu thông báo IME. Sau `F3`, probe giữ revision 1 và khôi phục vùng 2→15. [Log desktop sau sửa](../../target/w10-selection/focused-retry.txt)
+
+Để gỡ vướng, cần một phiên có Vietnamese Telex của Windows đang hoạt động. Dùng `F4` để thoát ca composition đang mở trước khi dùng `F7` chạy riêng ca Shift+Phải. Sau đó xác nhận cả commit và hủy có thông báo composition thật. Cấu hình bộ gõ của tài khoản hiện giữ nguyên.

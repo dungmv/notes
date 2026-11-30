@@ -25,3 +25,5 @@ Thay projection phân khúc và editor riêng từng ô bằng host đã kiểm 
 Hai host trong [M4-W.10.2](./m4-windows-10-2-rich-edit-prototype.md) đều chỉnh điểm đầu hoặc cuối của vùng chọn xuyên ô về ranh giới hàng. Đường lưu ô và undo bảng qua Rust có bằng chứng ở prototype. Điều kiện mở tích hợp là chọn được host và cách ánh xạ vùng chọn đáp ứng spec, rồi kiểm chứng bằng chuột, bàn phím và IME.
 
 Lượt sau đã nối phép chiếu TOM2 với C ABI Rust trên cùng host thử. Gõ đè, mở lại, undo và replay composition đều đạt trên fixture. Phần tích hợp editor chính chờ bằng chứng Shift+mũi tên và Telex thật, đồng thời cần giữ hành vi ảnh và thẻ liên kết khi chỉnh sửa xuyên khối. [Kết quả và điều kiện còn mở](./m4-windows-10-2-rich-edit-prototype.md)
+
+Host tương tác đã ghi nhận Shift+mũi tên thật qua hàng bảng và từ đoạn văn vào giữa ô A1 trong ca đang thử composition. Ca chọn độc lập và commit/hủy qua Windows Telex vẫn mở. Phiên desktop hiện chỉ cấu hình bộ gõ US, nên chưa thay editor chính.

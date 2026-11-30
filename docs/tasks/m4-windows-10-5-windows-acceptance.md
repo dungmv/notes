@@ -29,3 +29,5 @@ Ma trận canvas, nhịp dòng, IME, Narrator và MSIX chờ M4-W.10.2 đến M4
 Lượt kiểm chứng tiếp theo build lại WinUI x64 và chạy các ca TOM2 trên fixture. Định tuyến kéo qua ô giữ đúng điểm cuối ở bốn hướng. Kiểm chứng Shift+mũi tên mới chạy logic trực tiếp trong probe. Gõ đè và undo còn phải xác minh cùng vùng chọn, phiên IME và host tích hợp. [Chi tiết prototype](./m4-windows-10-2-rich-edit-prototype.md)
 
 Lượt nối Rust trên cùng host đã qua gõ đè, mở lại, undo và replay commit/hủy với vùng chọn TOM2. Desktop có cây UI Automation, nhưng log chưa ghi nhận phím thật do mất foreground. Giữ ma trận MSIX, phím thật và IME mở. [Log probe](../../target/w10-selection/same-host-rust.txt)
+
+Lượt chạy lại xác nhận đối chứng Rust vẫn đạt. Ca trực tiếp có phím thật đến control. Windows Telex chưa hoạt động và không có thông báo composition để chốt commit/hủy. MSIX vẫn chờ nghiệm thu. [Log desktop sau sửa](../../target/w10-selection/focused-retry.txt) · [Log đối chứng](../../target/w10-selection/focused-fixed-control.txt)

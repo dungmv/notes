@@ -27,3 +27,4 @@ Cột ghi chú và luồng `RefreshNotes`/lọc hiện tại của WinUI. Độc
 - Còn xác nhận lặp lại focus sau `Ctrl+N` và `Ctrl+Shift+F` trong phiên desktop ổn định. UI Automation thực hiện được thao tác bằng nút. Lượt phím tắt chưa cho kết quả focus nhất quán.
 - Lượt kiểm chứng vùng chọn xuyên bảng tiếp theo chỉ dùng prototype editor. Ca focus của danh sách vẫn mở.
 - Lượt nối TOM2 với Rust dùng cửa sổ Win32 riêng. Focus sau `Ctrl+N` và `Ctrl+Shift+F` trong WinUI vẫn chờ một phiên desktop ổn định.
+- Lượt kiểm tra lại desktop tập trung vào prototype TOM2. Hai ca phím tắt của danh sách còn mở.

@@ -151,6 +151,7 @@ struct RustProbe
     const TextSpans& spans;
     const std::string& fixture;
     OfflineProbe& store;
+    const bool interactive;
     PointerProjection pointer;
     const std::wstring original;
     std::wstring note;
@@ -166,8 +167,9 @@ struct RustProbe
     bool failed = false;
 
     RustProbe(HWND window, HWND editor, ITextDocument* document, const TextSpans& spans,
-        const std::string& fixture, OfflineProbe& store)
+        const std::string& fixture, OfflineProbe& store, bool interactive)
         : window(window), editor(editor), document(document), spans(spans), fixture(fixture), store(store),
+          interactive(interactive),
           pointer{document, spans, -1, -1, false, false, {}}, original(ReadDocument(document)) {}
 
     void Report(const std::wstring& result)
@@ -244,6 +246,8 @@ struct RustProbe
     {
         if (undoAvailable || !HasCrossSelection())
             throw std::runtime_error("Select across the first paragraph and first cell before editing");
+        if (ReadDocument(document) != original)
+            throw std::runtime_error("Fixture text changed before the Rust batch");
         const auto low = (std::min)(pointer.anchor, pointer.active);
         const auto high = (std::max)(pointer.anchor, pointer.active);
         const auto head = TextAt(document, spans[0]);
@@ -373,13 +377,18 @@ static void ActivateTelex(RustProbe& state)
     const GUID profileClass{0xC2CB2CF0, 0xAF47, 0x413E, {0x97, 0x80, 0x8B, 0xC3, 0xA3, 0xC1, 0x60, 0x68}};
     const GUID profileId{0x5FB02EC5, 0x0A77, 0x4684, {0xB4, 0xFA, 0xDE, 0xF8, 0xA2, 0x19, 0x56, 0x28}};
     const GUID profilesManager{0x33C53A50, 0xF456, 0x4884, {0xB0, 0x49, 0x85, 0xFD, 0x64, 0x3E, 0xCF, 0xED}};
+    const GUID keyboardCategory{0x34745C63, 0xB2F0, 0x4784, {0x8B, 0x67, 0x5E, 0x12, 0xC8, 0x70, 0x1A, 0x31}};
     ComPtr<ITfInputProcessorProfileMgr> profiles;
     auto result = CoCreateInstance(profilesManager, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&profiles));
     if (SUCCEEDED(result))
         result = profiles->ActivateProfile(TF_PROFILETYPE_INPUTPROCESSOR, 0x042a, profileClass, profileId,
             nullptr, TF_IPPMF_FORPROCESS);
-    wchar_t status[64];
-    swprintf_s(status, L"Telex profile activation 0x%08lX", result);
+    TF_INPUTPROCESSORPROFILE active{};
+    const auto activeResult = profiles ? profiles->GetActiveProfile(keyboardCategory, &active) : E_FAIL;
+    const bool telexActive = activeResult == S_OK && IsEqualGUID(active.guidProfile, profileId);
+    wchar_t status[128];
+    swprintf_s(status, L"Telex profile activation 0x%08lX | active profile 0x%08lX | Telex active=%d",
+        result, activeResult, telexActive);
     state.Report(status);
 }
 
@@ -406,6 +415,14 @@ static LRESULT CALLBACK RustProbeKeys(HWND editor, UINT message, WPARAM keys, LP
                     state.Select(state.spans[0].cpMin + 2, state.spans[1].cpMin + 2);
                 return 0;
             case VK_F6: ActivateTelex(state); return 0;
+            case VK_F7: if (!state.composing && !state.undoAvailable)
+                {
+                    LoadFixture(editor, state.fixture);
+                    const auto caret = state.spans[0].cpMin + 2;
+                    state.Select(caret, caret);
+                    state.Report(L"Fixture reset | caret " + std::to_wstring(caret));
+                }
+                return 0;
             case 'Z': if (GetKeyState(VK_CONTROL) < 0 && !state.composing)
                 {
                     state.Undo();
@@ -417,12 +434,15 @@ static LRESULT CALLBACK RustProbeKeys(HWND editor, UINT message, WPARAM keys, LP
             {
                 state.cancelIme = keys == VK_F4;
                 const auto context = ImmGetContext(editor);
+                bool notified = false;
                 if (context)
                 {
-                    ImmNotifyIME(context, NI_COMPOSITIONSTR, keys == VK_F3 ? CPS_COMPLETE : CPS_CANCEL, 0);
+                    notified = ImmNotifyIME(context, NI_COMPOSITIONSTR, keys == VK_F3 ? CPS_COMPLETE : CPS_CANCEL, 0) != FALSE;
                     ImmReleaseContext(editor, context);
                 }
-                if (state.cancelIme)
+                state.Report(std::wstring(keys == VK_F3 ? L"IME complete requested" : L"IME cancel requested") +
+                    L" | IMM notified=" + std::to_wstring(notified));
+                if (state.cancelIme || !state.observedIme)
                     PostMessageW(state.window, SettleComposition, TRUE, 0);
                 return 0;
             }
@@ -437,10 +457,16 @@ static LRESULT CALLBACK RustProbeKeys(HWND editor, UINT message, WPARAM keys, LP
             }
             if (!state.composing && keys == VK_DELETE && state.HasCrossSelection())
             {
-                state.Commit(L"");
+                if (!state.interactive)
+                    state.Commit(L"");
                 return 0;
             }
+            if (state.interactive && !state.composing)
+                return 0;
         }
+        if (state.interactive && !state.composing &&
+            (message == WM_CHAR || message == WM_UNICHAR || message == WM_CUT || message == WM_PASTE || message == WM_CLEAR))
+            return 0;
         if (message == WM_CHAR && !state.composing && keys >= 32 && keys != 127)
         {
             if (!state.undoAvailable && state.HasCrossSelection())
@@ -554,7 +580,7 @@ static void RunRustProbe(const std::string& fixture, const std::filesystem::path
         const TextSpans spans{Find(editor, L"Trước bảng"), Find(editor, L"A1 Tiếng Việt 😀"),
             Find(editor, L"A2"), Find(editor, L"B1"), Find(editor, L"B2"), Find(editor, L"Sau bảng")};
         OfflineProbe store(dll, directory);
-        RustProbe state(window, editor, document.Get(), spans, fixture, store);
+        RustProbe state(window, editor, document.Get(), spans, fixture, store, interactive);
         state.Seed();
         const auto removeCallbacks = [editor](HWND parent) {
             RemoveWindowSubclass(editor, RustProbeKeys, 2);
@@ -571,7 +597,7 @@ static void RunRustProbe(const std::string& fixture, const std::filesystem::path
         state.Select(anchor, interactive ? anchor : active);
         if (interactive)
         {
-            state.Report(L"Ready | Shift+Right | F5 select | F6 Telex | F2 arm | F3 commit | F4 cancel");
+            state.Report(L"Ready | F7 reset caret | Shift+Right | F5 select | F6 Telex | F2 arm | F3 commit | F4 cancel");
             ShowWindow(window, SW_SHOW);
             SetForegroundWindow(window);
             SetFocus(editor);

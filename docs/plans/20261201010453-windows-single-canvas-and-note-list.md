@@ -32,12 +32,12 @@ M4-W.10.1 và M4-W.10.2 độc lập. Các ca còn mở của M4-W.9.3 và M4-W.
 
 ## Trạng thái và tiến độ
 
-Cập nhật 01/12/2026 · **Đang thực hiện prototype, tích hợp canvas đang chờ** · 0/5 task nghiệm thu đầy đủ. Prototype đã nối vùng chọn TOM2 với lưu, mở lại và undo Rust trên cùng host. Replay commit/hủy đạt. Kiểm chứng phím thật và Telex chưa ghi nhận đầu vào trong phiên desktop hiện tại.
+Cập nhật 01/12/2026 · **Bị chặn ở nghiệm thu prototype** · 0/5 task nghiệm thu đầy đủ. Đối chứng Rust vẫn đạt. Host đã nhận Shift+Phải thật vào giữa ô A1 trong lượt thử composition. Ca chọn độc lập còn mở và tài khoản thử hiện chỉ cấu hình bộ gõ US.
 
 | Task | Trạng thái | Kết quả kiểm chứng hoặc vướng mắc | Bước tiếp theo |
 | --- | --- | --- | --- |
 | M4-W.10.1 | Đang thực hiện | Đã bỏ Gallery. Build, harness và ba trạng thái qua WinApp CLI đạt. Lọc attachment sau khóa đạt ở Rust | Xác nhận lại focus của hai phím tắt |
-| M4-W.10.2 | Đang thực hiện | Cùng host TOM2 lưu một batch, mở lại chính xác và undo phục hồi cả hai đầu. Replay commit tạo một revision và hủy giữ nguyên revision | Kiểm chứng Shift+mũi tên và commit/hủy Telex trên desktop nhận được phím, rồi thử ảnh/liên kết nguyên khối |
+| M4-W.10.2 | Bị chặn | Lưu và undo qua Rust đạt. Shift+Phải thật đã chiếu vùng 2→15 khi đang thử composition. Windows Telex không hoạt động và ca gõ giữ revision 1 | Lặp lại Shift+Phải độc lập, rồi chạy commit/hủy khi Windows Telex hoạt động |
 | M4-W.10.3 | Bị chặn | Lưu và undo đạt trên fixture. Ca phím thật và Telex chưa đạt điều kiện chốt host | Tích hợp khi các ca prototype đạt |
 | M4-W.10.4 | Bị chặn | Cần đo nhịp trên host tích hợp | Áp và đo trên canvas tích hợp |
 | M4-W.10.5 | Bị chặn | Build Debug, Rust offline và hai harness M1/M4 dev có kết quả. MSIX và các ca canvas mới còn mở | Chạy ma trận MSIX sau khi các task triển khai đạt |

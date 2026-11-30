@@ -23,3 +23,5 @@
 Chờ [M4-W.10.3](./m4-windows-10-3-single-canvas-integration.md) tích hợp host. Bước đầu sau khi có host là đo dòng Body tự xuống hàng và đoạn trống ngay sau Title ở hai mức scale.
 
 Đường lưu và undo của host thử đã đạt trên fixture. Đo nhịp dòng vẫn chờ host được xác nhận qua kiểm tra phím và IME rồi tích hợp vào luồng ghi chú.
+
+Lượt desktop mới ghi nhận phím thật trong host thử. Nghiệm thu Telex còn bị chặn bởi cấu hình bộ gõ, nên chưa có host tích hợp để đo nhịp dòng.

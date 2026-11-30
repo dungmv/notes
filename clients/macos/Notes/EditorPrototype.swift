@@ -17,7 +17,7 @@ struct RichText: Decodable, Equatable {
     }
 }
 
-struct Block: Decodable, Identifiable {
+struct Block: Decodable, Equatable, Identifiable {
     let id: String
     let kind: String
     let content: RichText?
@@ -46,6 +46,22 @@ struct Update: Decodable {
     let base_revision: UInt64
     let revision: UInt64
     let patches: [Patch]
+
+    func applying(to snapshot: Snapshot) throws -> Snapshot {
+        guard base_revision == snapshot.revision else {
+            throw NoteError(message: "Phiên bản trình soạn thảo đã thay đổi.")
+        }
+        var blocks = snapshot.blocks
+        for patch in patches {
+            if patch.type == "delete", let id = patch.id {
+                blocks.removeAll { $0.id == id }
+            } else if let block = patch.block, let index = patch.index {
+                blocks.removeAll { $0.id == block.id }
+                blocks.insert(block, at: min(index, blocks.count))
+            }
+        }
+        return Snapshot(revision: revision, blocks: blocks)
+    }
 }
 
 struct Field: Hashable {

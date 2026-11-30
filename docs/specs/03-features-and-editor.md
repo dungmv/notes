@@ -74,18 +74,26 @@ Mỗi ghi chú có **một canvas và một vùng nhập văn bản duy nhất**
 
 ### Bộ máy soạn thảo theo nền tảng
 
-- **macOS** dùng một `NSTextView` cho toàn bộ ghi chú, bọc trong `NSViewRepresentable` cho SwiftUI. TextKit 2 là bộ máy hiện tại. Khả năng sửa bảng trong cùng vùng nhập là ca bắt buộc khi kiểm chứng bộ máy.
+- **macOS** dùng một `NSTextView` TextKit 1 cho toàn bộ ghi chú, đặt trong `NSScrollView` và bọc bằng `NSViewRepresentable` cho SwiftUI. Lớp tích hợp ánh xạ vị trí con trỏ và vùng chọn trong `NSTextView` về ID block hoặc tọa độ ô bảng. Rust giữ mô hình block và tiếp nhận các thao tác chỉnh sửa. [Editor Simplenote macOS](https://github.com/Automattic/simplenote-macos/blob/d1d7d59863ccb6cc32c5f15ff19645f56c5b5d83/Simplenote/NoteEditorViewController.m#L71-L84)
 - **Windows** dùng bộ máy Rich Edit native, với `RichEditBox` (WinUI 3) là điểm xuất phát. Một tài liệu soạn thảo quản lý toàn bộ ghi chú theo [§2.3](#23-canvas-soạn-thảo-liền-mạch-single-canvas-editing).
 - **Rust Core** giữ trạng thái CRDT và cung cấp API diff/patch gia tăng cho các client.
 
 ### Hợp đồng và nghiệm thu chung
 
 - Mọi API giữa editor và `notes-crdt` quy định rõ hệ quy chiếu offset. Swift `NSString` và C# `string` dùng đơn vị UTF-16. Rust và GTK4 dùng offset byte UTF-8. `notes-ffi` cung cấp hàm chuyển đổi để giữ đúng vị trí con trỏ với tiếng Việt và emoji.
-- Các client chạy cùng tài liệu thử qua hợp đồng `EditorOp`/patch để kiểm tra IME, emoji, vùng chọn, undo/redo, checklist và bảng cơ bản. Trên macOS, xác minh các luồng dùng TextKit 2.
+- Các client chạy cùng tài liệu thử qua hợp đồng `EditorOp`/patch để kiểm tra IME, emoji, vùng chọn, undo/redo, checklist và bảng cơ bản.
+
+### Kiểm chứng TextKit 1 trên macOS
+
+Editor thư viện macOS dùng TextKit 1 sau khi các ca prototype đạt. Bảng dùng `NSTextTable`/`NSTextTableBlock`, ảnh dùng `NSTextAttachment` và liên kết ghi chú dùng hyperlink có nhãn văn bản trong cùng tài liệu. Liên kết vẫn là một block khi lưu và chỉnh sửa. [Kết quả tích hợp](../tasks/macos-single-canvas-editor.md)
+
+- Dùng ghi chú thử có đoạn văn trước và sau một bảng hai cột. Đặt con trỏ và gõ tiếng Việt trong ô bảng. Xác minh thay đổi đi qua `EditorOp`/patch và mở lại vẫn đúng ô, đúng nội dung.
+- Dùng chuột và Shift với phím mũi tên để chọn từ đoạn văn vào giữa một ô và từ ô ra đoạn văn bên kia bảng. Vùng chọn phải thuộc cùng `NSTextView`.
+- Xóa vùng chọn xuyên bảng rồi undo một lần. Nội dung, cấu trúc bảng, định dạng và vùng chọn phải trở lại trạng thái trước thao tác.
 
 ### Hiện trạng triển khai canvas phân khúc
 
-Các bản hiện tại trên macOS và Windows dùng một vùng nhập cho mỗi nhóm đoạn văn và checklist liền nhau. Ảnh, bảng và thẻ liên kết tách các nhóm. Các ca xuyên khối trong [§2.3](#23-canvas-soạn-thảo-liền-mạch-single-canvas-editing) là tiêu chí nghiệm thu cho việc chuyển sang một vùng nhập trên mỗi ghi chú. [TD-021 trên macOS](../technical-debt.md) · [M4-W.9 trên Windows](../plans/20261129012854-editor-single-canvas-windows.md)
+Bản Windows hiện dùng một vùng nhập cho mỗi nhóm đoạn văn và checklist liền nhau. Ảnh, bảng và thẻ liên kết tách các nhóm. Các ca xuyên khối trong [§2.3](#23-canvas-soạn-thảo-liền-mạch-single-canvas-editing) là tiêu chí nghiệm thu của việc chuyển Windows sang một vùng nhập trên mỗi ghi chú. [M4-W.9 trên Windows](../plans/20261129012854-editor-single-canvas-windows.md)
 
 ---
 

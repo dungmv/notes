@@ -7,9 +7,28 @@ import SwiftUI
 struct NotesApp: App {
     @StateObject private var model: LibraryModel
     @NSApplicationDelegateAdaptor(NotesDelegate.self) private var delegate
+    private let textKit1Prototype = ProcessInfo.processInfo.arguments.contains("--textkit1-prototype")
 
     init() {
         let arguments = ProcessInfo.processInfo.arguments
+        if arguments.contains("--verify-long-note") {
+            do {
+                try DesktopVerification.verifyLongNote()
+                exit(EXIT_SUCCESS)
+            } catch {
+                FileHandle.standardError.write(Data("FAIL: \(error.localizedDescription)\n".utf8))
+                exit(EXIT_FAILURE)
+            }
+        }
+        if arguments.contains("--verify-textkit1-prototype") {
+            do {
+                try TextKit1Verification.run()
+                exit(EXIT_SUCCESS)
+            } catch {
+                FileHandle.standardError.write(Data("FAIL: \(error.localizedDescription)\n".utf8))
+                exit(EXIT_FAILURE)
+            }
+        }
         if let index = arguments.firstIndex(of: "--verify-desktop"), arguments.indices.contains(index + 1) {
             do {
                 try DesktopVerification.run(fixture: URL(fileURLWithPath: arguments[index + 1]))
@@ -28,8 +47,10 @@ struct NotesApp: App {
     }
 
     var body: some Scene {
-        Window("Notes", id: "library") {
-            if ProcessInfo.processInfo.arguments.contains("--editor-prototype") {
+        Window(textKit1Prototype ? "Notes — Prototype TextKit 1" : "Notes", id: "library") {
+            if textKit1Prototype {
+                TextKit1Prototype().frame(minWidth: 600, minHeight: 420)
+            } else if ProcessInfo.processInfo.arguments.contains("--editor-prototype") {
                 EditorPrototype(version: coreVersion())
                     .frame(minWidth: 600, minHeight: 420)
             } else {
@@ -41,14 +62,21 @@ struct NotesApp: App {
         .defaultSize(width: 1100, height: 700)
         .commands {
             CommandGroup(after: .newItem) {
-                Button("Quick Note") { model.newNote(inInbox: true) }
-                    .keyboardShortcut("n", modifiers: [.command, .shift])
+                if !textKit1Prototype {
+                    Button("Quick Note") { model.newNote(inInbox: true) }
+                        .keyboardShortcut("n", modifiers: [.command, .shift])
+                }
             }
             CommandGroup(replacing: .undoRedo) {
-                Button("Hoàn tác") { model.history(redo: false) }.keyboardShortcut("z", modifiers: .command)
-                Button("Làm lại") { model.history(redo: true) }.keyboardShortcut("z", modifiers: [.command, .shift])
+                Button("Hoàn tác") { history(redo: false) }.keyboardShortcut("z", modifiers: .command)
+                Button("Làm lại") { history(redo: true) }.keyboardShortcut("z", modifiers: [.command, .shift])
             }
         }
+    }
+
+    private func history(redo: Bool) {
+        if textKit1Prototype { TextKit1Prototype.undo(redo: redo) }
+        else { model.history(redo: redo) }
     }
 }
 
@@ -61,6 +89,7 @@ private final class NotesDelegate: NSObject, NSApplicationDelegate {
     private var quickNoteKey: EventHotKeyRef?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        guard !ProcessInfo.processInfo.arguments.contains("--textkit1-prototype") else { return }
         var event = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
         let context = Unmanaged.passUnretained(self).toOpaque()
         let target = GetApplicationEventTarget()

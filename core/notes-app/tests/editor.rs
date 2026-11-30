@@ -186,6 +186,24 @@ fn table_rows(editor: &Editor) -> Vec<Vec<RichText>> {
 }
 
 #[test]
+fn removing_a_lone_table_leaves_an_editable_paragraph_and_can_be_undone() {
+    let mut editor = Editor::open(&table_document()).unwrap();
+    let original = editor.snapshot().blocks.clone();
+    let removed = apply(
+        &mut editor,
+        vec![Operation::RemoveEmbed { id: "tbl".into() }],
+        false,
+    )
+    .unwrap();
+    assert!(matches!(
+        &editor.snapshot().blocks[0].kind,
+        BlockKind::Paragraph { content } if content.text.is_empty()
+    ));
+    editor.history(removed.revision, false).unwrap();
+    assert_eq!(editor.snapshot().blocks, original);
+}
+
+#[test]
 fn table_structure_operations_keep_cells_and_history() {
     let mut editor = Editor::open(&table_document()).unwrap();
     apply(&mut editor, vec![table_op(serde_json::json!({

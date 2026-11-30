@@ -3,6 +3,76 @@ import NotesCore
 
 enum DesktopVerification {
     @MainActor
+    static func verifyLongNote() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("notes-macos-long-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let fixture = root.appendingPathComponent("fixture", isDirectory: true)
+        try FileManager.default.createDirectory(at: fixture, withIntermediateDirectories: true)
+        let text = (0..<2_000).map { "Đoạn \($0) · tiếng Việt 😀 · dữ liệu ghi chú dài." }.joined(separator: "\n\n")
+        try text.write(to: fixture.appendingPathComponent("long.md"), atomically: true, encoding: .utf8)
+
+        let session = try DesktopSession.open(path: root.appendingPathComponent("store").path, key: nil)
+        let imported: [String] = try request(session, "import_folder", ["path": fixture.path, "format": "markdown"])
+        let note = try required(imported.first, "fixture ghi chú dài")
+        let model = LibraryModel(root: root, session: session)
+        let clock = ContinuousClock()
+        let openedAt = clock.now
+        model.open(note)
+        let view = NoteCanvas.makeTextView(model: model)
+        view.frame = CGRect(x: 0, y: 0, width: 720, height: 500)
+        model.activeCanvas = view
+        view.refresh()
+        let open = openedAt.duration(to: clock.now)
+        let manager = try required(view.layoutManager, "layout TextKit 1")
+        let container = try required(view.textContainer, "container TextKit 1")
+        let layoutAt = clock.now
+        manager.ensureLayout(for: container)
+        let layout = layoutAt.duration(to: clock.now)
+        let baseline = model.blocks
+        try check(baseline.count == 2_000, "Fixture có đủ 2.000 block.")
+        let middle = baseline.count / 2
+        let original = try required(baseline[middle].content?.text, "đoạn giữa fixture")
+        var inputSamples: [Double] = []
+        var layoutSamples: [Double] = []
+        func ms(_ duration: Duration) -> Double {
+            let (seconds, attoseconds) = duration.components
+            return Double(seconds) * 1_000 + Double(attoseconds) / 1e15
+        }
+
+        for index in 0..<45 {
+            let line = view.projection.lines[middle]
+            let range = NSRange(location: line.end - (index % 2 == 0 ? 0 : 1), length: index % 2)
+            view.setSelectedRange(range)
+            let before = clock.now
+            if index % 2 == 0 { view.insertText("!", replacementRange: range) }
+            else { view.deleteBackward(nil) }
+            let saved = clock.now
+            manager.ensureLayout(for: container)
+            let laidOut = clock.now
+            try check(!model.pending && model.blocks[middle].content?.text == (index % 2 == 0 ? original + "!" : original),
+                      "Chỉnh sửa ghi chú dài qua đường lưu thư viện.")
+            if index >= 5 {
+                inputSamples.append(ms(before.duration(to: saved)))
+                layoutSamples.append(ms(saved.duration(to: laidOut)))
+            }
+        }
+        try check(view.string.utf16.elementsEqual(view.projection.display.string.utf16),
+                  "TextKit và vị trí UTF-16 khớp sau các sửa đổi gia tăng.")
+        let persisted: Snapshot = try request(session, "open_note", fields(note))
+        try check(persisted.blocks == model.blocks, "Mở lại giữ đủ dữ liệu của ghi chú dài.")
+        func summary(_ values: [Double]) -> String {
+            let sorted = values.sorted()
+            func percentile(_ p: Double) -> Double { sorted[Int(ceil(p * Double(sorted.count))) - 1] }
+            return String(format: "p50=%.2f ms p95=%.2f ms (n=%d)", percentile(0.5), percentile(0.95), sorted.count)
+        }
+        print("Fixture: \(text.utf8.count) UTF-8 bytes, \(baseline.count) blocks")
+        print(String(format: "Open and project: %.2f ms; initial full layout: %.2f ms", ms(open), ms(layout)))
+        print("Edit through synchronous save and projection: \(summary(inputSamples))")
+        print("Additional full layout after edit: \(summary(layoutSamples))")
+    }
+
+    @MainActor
     static func run(fixture: URL) throws {
         try verifyCanvasSpacing()
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("notes-macos-" + UUID().uuidString)
@@ -12,6 +82,7 @@ enum DesktopVerification {
         let png = try Data(contentsOf: fixture)
         let note = try write(root: root, png: png)
         let reopened = try DesktopSession.open(path: root.path, key: key)
+        try verifyLibraryCanvas(root: root, session: reopened, note: note)
         var snapshot: Snapshot = try ask(reopened, "open_note", ["id": note])
         let image = try required(snapshot.blocks.first(where: { $0.kind == "image" })?.attachment_id, "ảnh sau khi mở lại")
         struct ImageData: Decodable { let data: String }
@@ -87,21 +158,81 @@ enum DesktopVerification {
                       "nhịp dòng của \(line.field.id)")
         }
 
-        let view = NSTextView(usingTextLayoutManager: true)
-        let manager = try required(view.textLayoutManager, "TextKit 2")
-        view.textContainer?.size = CGSize(width: 220, height: CGFloat.greatestFiniteMagnitude)
-        view.textContentStorage?.textStorage?.setAttributedString(projection.display)
-        var rows: [NSTextLineFragment] = []
-        manager.enumerateTextLayoutFragments(from: manager.documentRange.location,
-                                             options: [.ensuresLayout, .ensuresExtraLineFragment]) { fragment in
-            rows.append(contentsOf: fragment.textLineFragments)
-            return true
+        let view = NSTextView(usingTextLayoutManager: false)
+        view.frame = CGRect(x: 0, y: 0, width: 220, height: 500)
+        view.font = .systemFont(ofSize: CanvasProjection.bodyFontSize)
+        let manager = try required(view.layoutManager, "TextKit 1")
+        let container = try required(view.textContainer, "container TextKit 1")
+        container.widthTracksTextView = false
+        container.size = CGSize(width: 220, height: 500)
+        view.textStorage?.setAttributedString(projection.display)
+        manager.ensureLayout(for: container)
+        var rows: [CGRect] = []
+        manager.enumerateLineFragments(forGlyphRange: NSRange(location: 0, length: manager.numberOfGlyphs)) {
+            _, used, _, _, _ in rows.append(used)
         }
         try check(rows.count > projection.lines.count, "Body tự xuống hàng ở chiều rộng 220 pt")
-        let bodyHeight = rows.first?.typographicBounds.height ?? 0
-        try check(bodyHeight > 0 && rows.last?.typographicBounds.height == bodyHeight,
+        let bodyHeight = rows.first?.height ?? 0
+        try check(bodyHeight > 0 && abs(manager.extraLineFragmentUsedRect.height - bodyHeight) <= 1,
                   "dòng trống sau Title dùng chiều cao Body")
-        print("PASS TextKit 2 spacing, wrapped body, blank lines, numbered list, checklist, title")
+        print("PASS TextKit 1 spacing, wrapped body, blank lines, numbered list, checklist, title")
+    }
+
+    @MainActor
+    private static func verifyLibraryCanvas(root: URL, session: DesktopSession, note: String) throws {
+        let model = LibraryModel(root: root, session: session)
+        model.open(note)
+        let view = NoteCanvas.makeTextView(model: model)
+        model.activeCanvas = view
+        view.refresh()
+        let original = model.blocks
+        try check(view.textLayoutManager == nil && view.layoutManager != nil, "Editor thư viện dùng TextKit 1.")
+        let table = try required(original.first { $0.kind == "table" }, "bảng trong editor thư viện")
+        let left = try required(view.projection.lines.first { $0.field == Field(id: table.id, row: 0, column: 0) }, "ô trái")
+        let right = try required(view.projection.lines.first { $0.field == Field(id: table.id, row: 0, column: 1) }, "ô phải")
+        let manager = try required(view.layoutManager, "layout của editor")
+        let container = try required(view.textContainer, "container của editor")
+        manager.ensureLayout(for: container)
+        let locations = [left, right].map {
+            manager.lineFragmentRect(forGlyphAt: manager.glyphIndexForCharacter(at: $0.start), effectiveRange: nil).origin
+        }
+        try check(locations[0].y == locations[1].y && locations[0].x < locations[1].x,
+                  "Hai ô bảng thật nằm trên cùng hàng.")
+        let embeds = view.projection.lines.filter(\.isEmbed)
+        try check(embeds.map(\.kind) == ["image", "note_link"], "Ảnh và liên kết cùng tài liệu.")
+        let image = try required(embeds.first, "ảnh trong tài liệu")
+        try check(view.textStorage?.attribute(.attachment, at: image.start, effectiveRange: nil) is NSTextAttachment,
+                  "Ảnh có vị trí trong vùng chọn.")
+        let link = try required(embeds.last, "thẻ liên kết")
+        try check(!link.content.text.isEmpty && !link.content.text.contains("\u{FFFC}")
+                  && view.textStorage?.attribute(.link, at: link.start, effectiveRange: nil) is URL,
+                  "Liên kết có nhãn văn bản mà trợ năng đọc được và hành động native.")
+        let caret = NSRange(location: right.end, length: 0)
+        view.setSelectedRange(caret)
+        let nativeRange = NSRange(location: NSNotFound, length: 0)
+        view.setMarkedText("Tieng", selectedRange: NSRange(location: 5, length: 0), replacementRange: nativeRange)
+        try check(model.blocks == original, "Chưa lưu trong khi composition.")
+        view.insertText("Tiếng Việt 😀", replacementRange: nativeRange)
+        let edited = model.blocks
+        try check(edited.first { $0.id == table.id }?.rows?[0][1].text == right.content.text + "Tiếng Việt 😀",
+                  "Commit cạnh emoji giữ ký tự và lưu đúng ô bảng.")
+
+        let range = NSRange(location: 0, length: view.string.utf16.count)
+        view.setSelectedRange(range)
+        view.deleteBackward(nil)
+        try check(model.blocks.count == 1 && model.blocks[0].content?.text == "", "Xóa cả canvas trong một thao tác.")
+        model.history(redo: false)
+        try check(model.blocks == edited && view.selectedRange() == range, "Undo khôi phục bảng, ảnh, link, dấu định dạng và vùng chọn.")
+        model.history(redo: true)
+        try check(model.blocks.count == 1 && view.selectedRange().length == 0, "Redo xóa khối và thu vùng chọn.")
+        model.history(redo: false)
+        model.history(redo: false)
+        try check(model.blocks == original && view.selectedRange() == caret, "Undo riêng thao tác sửa ô sau khi undo xóa.")
+        model.newNote()
+        view.refresh()
+        try check(model.note?.id != note && model.focus?.field.id == model.blocks.first?.id,
+                  "Canvas bị thay thế không nhận focus của ghi chú mới.")
+        print("PASS library NSTextView, persisted cell composition, inline images/links, cross-block delete, undo/redo selection")
     }
 
     @MainActor

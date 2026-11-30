@@ -228,14 +228,11 @@ struct LibraryView: View {
                             Button("Bỏ thay đổi", role: .destructive, action: model.discardPending)
                         }.padding(10)
                     }
-                    ScrollView {
-                        NoteDocument(model: model, readOnly: note.deleted)
-                            .id(model.editorEpoch)
-                            .frame(maxWidth: 860)
-                            .padding(.horizontal, 24)
-                            .padding(.vertical, 18)
-                            .frame(maxWidth: .infinity, alignment: .top)
-                    }
+                    NoteCanvas(model: model)
+                        .id(model.editorEpoch)
+                        .frame(maxWidth: 860, maxHeight: .infinity)
+                        .padding(.horizontal, 24)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                     if model.linkQuery != nil {
                         let candidates = model.links()
                         if !candidates.isEmpty {
@@ -329,93 +326,6 @@ struct LibraryView: View {
                 Button("Đồng bộ ngay") { model.sync() }.disabled(model.syncInfo?.unlocked != true)
             } label: { Label("Đồng bộ", systemImage: "arrow.clockwise.icloud") }
         }
-    }
-}
-
-private struct NoteDocument: View {
-    @ObservedObject var model: LibraryModel
-    let readOnly: Bool
-
-    private var groups: [DocumentGroup] {
-        DocumentGroup.groups(model.blocks, sortChecklist: model.checklistSort)
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            ForEach(groups) { group in
-                if let block = group.blocks.first {
-                    if block.content != nil {
-                        NoteCanvas(blocks: group.blocks, model: model, readOnly: readOnly)
-                    } else {
-                        embed(block)
-                    }
-                }
-            }
-        }.frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    @ViewBuilder
-    private func embed(_ block: Block) -> some View {
-        HStack(alignment: .top) {
-            if let rows = block.rows {
-                table(block, rows: rows)
-            } else if let id = block.attachment_id {
-                if let image = model.image(id) {
-                    Image(nsImage: image).resizable().scaledToFit().frame(maxHeight: 430)
-                        .accessibilityLabel("Ảnh đính kèm")
-                } else { Label("Ảnh đính kèm chưa khả dụng", systemImage: "photo") }
-            } else if let id = block.note_id {
-                Button(model.linkTitle(id, fallback: block.label), systemImage: "link") { model.open(id) }
-            }
-            Spacer(minLength: 0)
-            if !readOnly {
-                Button("Gỡ khối", systemImage: "xmark.circle") {
-                    model.apply([["type": "remove_embed", "id": block.id]])
-                }.labelStyle(.iconOnly).buttonStyle(.borderless)
-            }
-        }.padding(.vertical, 4)
-    }
-
-    private func table(_ block: Block, rows: [[RichText]]) -> some View {
-        Grid(alignment: .leading, horizontalSpacing: 1, verticalSpacing: 1) {
-            ForEach(rows.indices, id: \.self) { row in
-                GridRow {
-                    ForEach(rows[row].indices, id: \.self) { column in
-                        NoteCanvas(blocks: [block], model: model, cell: Field(id: block.id, row: row, column: column),
-                                   readOnly: readOnly)
-                            .frame(minWidth: 60, maxWidth: 280)
-                            .background(Color(nsColor: .textBackgroundColor))
-                            .contextMenu {
-                                if !readOnly { tableCommands(block, row: row, column: column, rows: rows) }
-                            }
-                    }
-                }
-            }
-        }
-        .padding(1)
-        .background(Color(nsColor: .separatorColor))
-    }
-
-    @ViewBuilder
-    private func tableCommands(_ block: Block, row: Int, column: Int, rows: [[RichText]]) -> some View {
-        Button("Thêm hàng sau") { tableEdit("table_insert_row", block, ["after_row": row]) }
-        Button("Thêm cột sau") { tableEdit("table_insert_column", block, ["after_column": column]) }
-        Divider()
-        Button("Chuyển hàng lên") { tableEdit("table_move_row", block, ["from": row, "to": row - 1]) }.disabled(row == 0)
-        Button("Chuyển hàng xuống") { tableEdit("table_move_row", block, ["from": row, "to": row + 1]) }.disabled(row + 1 >= rows.count)
-        Button("Chuyển cột sang trái") { tableEdit("table_move_column", block, ["from": column, "to": column - 1]) }.disabled(column == 0)
-        Button("Chuyển cột sang phải") { tableEdit("table_move_column", block, ["from": column, "to": column + 1]) }
-            .disabled(column + 1 >= rows[row].count)
-        Divider()
-        Button("Xóa hàng") { tableEdit("table_remove_row", block, ["row": row]) }.disabled(rows.count <= 1)
-        Button("Xóa cột") { tableEdit("table_remove_column", block, ["column": column]) }.disabled(rows[row].count <= 1)
-    }
-
-    private func tableEdit(_ action: String, _ block: Block, _ values: [String: Int]) {
-        var operation: [String: Any] = values
-        operation["type"] = action
-        operation["id"] = block.id
-        model.apply([operation])
     }
 }
 

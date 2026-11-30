@@ -16,6 +16,7 @@
 		7F6A95010000000000000044 /* NoteCanvas.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F6A95010000000000000045; };
 		7F6A95010000000000000046 /* LibraryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F6A95010000000000000047; };
 		7F6A95010000000000000048 /* DesktopVerification.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F6A95010000000000000049; };
+		7F6A95010000000000000050 /* TextKit1Prototype.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F6A95010000000000000051; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -29,6 +30,7 @@
 		7F6A95010000000000000045 /* NoteCanvas.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteCanvas.swift; sourceTree = "<group>"; };
 		7F6A95010000000000000047 /* LibraryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryView.swift; sourceTree = "<group>"; };
 		7F6A95010000000000000049 /* DesktopVerification.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DesktopVerification.swift; sourceTree = "<group>"; };
+		7F6A95010000000000000051 /* TextKit1Prototype.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TextKit1Prototype.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -61,6 +63,7 @@
 				7F6A95010000000000000045 /* NoteCanvas.swift */,
 				7F6A95010000000000000047 /* LibraryView.swift */,
 				7F6A95010000000000000049 /* DesktopVerification.swift */,
+				7F6A95010000000000000051 /* TextKit1Prototype.swift */,
 			);
 			path = Notes;
 			sourceTree = "<group>";
@@ -121,6 +124,7 @@
 				7F6A95010000000000000044 /* NoteCanvas.swift in Sources */,
 				7F6A95010000000000000046 /* LibraryView.swift in Sources */,
 				7F6A95010000000000000048 /* DesktopVerification.swift in Sources */,
+				7F6A95010000000000000050 /* TextKit1Prototype.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

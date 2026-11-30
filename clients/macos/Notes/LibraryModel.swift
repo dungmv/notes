@@ -98,7 +98,8 @@ final class LibraryModel: ObservableObject {
     @Published var startupError: String?
     @Published var pending = false
     @Published var editorEpoch = UUID()
-    @Published var focus: (id: String, offset: Int)?
+    var focus: (field: Field, offset: Int)?
+    var restoredSelection: NSRange?
     @Published var syncInfo: SyncInfo?
     @Published var devices: [SyncDevice] = []
     @Published var recoveryKey: String?
@@ -119,39 +120,17 @@ final class LibraryModel: ObservableObject {
     private var syncScheduled: Task<Void, Never>?
     private var lockDeadline: Date?
     weak var activeCanvas: CanvasTextView?
-    private let canvasViews = NSHashTable<CanvasTextView>.weakObjects()
+    private struct SelectionHistory {
+        let before: NSRange?
+        let after: (field: Field, offset: Int)?
+    }
 
-    func register(_ view: CanvasTextView) { canvasViews.add(view) }
+    private var undoSelections: [SelectionHistory] = []
+    private var redoSelections: [SelectionHistory] = []
 
     func findInDocument(_ query: String) {
-        let views = orderedCanvasViews()
-        let start = views.firstIndex { $0 === activeCanvas } ?? 0
-        for view in views.dropFirst(start) + views.prefix(start) {
-            if view.find(query, afterSelection: view === activeCanvas) { return }
-        }
-        if activeCanvas?.find(query, afterSelection: false) != true { NSSound.beep() }
-    }
-
-    func moveCanvas(from view: CanvasTextView, forward: Bool) -> Bool {
-        let views = orderedCanvasViews()
-        guard let index = views.firstIndex(where: { $0 === view }) else { return false }
-        let destination = index + (forward ? 1 : -1)
-        guard views.indices.contains(destination) else { return false }
-        views[destination].focusAtEdge(first: forward)
-        return true
-    }
-
-    private func orderedCanvasViews() -> [CanvasTextView] {
-        let order = Dictionary(uniqueKeysWithValues: blocks.enumerated().map { ($0.element.id, $0.offset) })
-        let visible = canvasViews.allObjects.filter {
-            guard let id = $0.projection.lines.first?.field.id else { return false }
-            return $0.window != nil && order[id] != nil
-        }
-        return visible.sorted { lhs, rhs in
-            let a = lhs.projection.lines[0].field
-            let b = rhs.projection.lines[0].field
-            return (order[a.id] ?? 0, a.row ?? 0, a.column ?? 0) < (order[b.id] ?? 0, b.row ?? 0, b.column ?? 0)
-        }
+        if activeCanvas?.find(query, afterSelection: true) != true,
+           activeCanvas?.find(query, afterSelection: false) != true { NSSound.beep() }
     }
 
     func prepareToQuit() -> Bool {
@@ -165,9 +144,10 @@ final class LibraryModel: ObservableObject {
         return alert.runModal() == .alertSecondButtonReturn
     }
 
-    init(root: URL) {
+    init(root: URL, session: DesktopSession? = nil) {
         self.root = root
         keychain = LibraryKeychain(root: root)
+        self.session = session
     }
 
     func start() {
@@ -261,6 +241,8 @@ final class LibraryModel: ObservableObject {
 
     private func load(_ snapshot: Snapshot) {
         revision = snapshot.revision
+        undoSelections.removeAll()
+        redoSelections.removeAll()
         blocks = snapshot.blocks
     }
 
@@ -271,38 +253,39 @@ final class LibraryModel: ObservableObject {
         focus = nil
         activeField = nil
         activeCanvas = nil
-        canvasViews.removeAllObjects()
+        restoredSelection = nil
+        undoSelections.removeAll()
+        redoSelections.removeAll()
         linkQuery = nil
         lockHint = nil
     }
 
     private func accept(_ update: Update) throws {
-        guard update.base_revision == revision else {
-            throw NoteError(message: "Phiên bản trình soạn thảo đã thay đổi.")
-        }
-        var result = blocks
-        for patch in update.patches {
-            if patch.type == "delete", let id = patch.id {
-                result.removeAll { $0.id == id }
-            } else if let block = patch.block, let index = patch.index {
-                result.removeAll { $0.id == block.id }
-                result.insert(block, at: min(index, result.count))
-            }
-        }
-        revision = update.revision
-        blocks = result
+        let snapshot = try update.applying(to: Snapshot(revision: revision, blocks: blocks))
+        revision = snapshot.revision
+        blocks = snapshot.blocks
         if isUnlocked { lockDeadline = Date().addingTimeInterval(300) }
     }
 
-    func apply(_ operations: [[String: Any]], focus newFocus: (String, Int)? = nil) {
+    func apply(_ operations: [[String: Any]], focus newFocus: (Field, Int)? = nil,
+               selectionBefore: NSRange? = nil) {
         guard !busy, !pending, note?.deleted == false, !operations.isEmpty else { return }
+        let before = selectionBefore ?? activeCanvas?.selectedRange()
         save {
             let update: Update = try self.call("apply", [
                 "batch": ["revision": self.revision, "operations": operations]
             ])
-            self.focus = newFocus.map { (id: $0.0, offset: $0.1) }
-            try self.accept(update)
+            try self.acceptLocal(update, before: before, focus: newFocus)
         }
+    }
+
+    private func acceptLocal(_ update: Update, before: NSRange?, focus next: (Field, Int)?) throws {
+        try accept(update)
+        if !update.patches.isEmpty {
+            undoSelections.append(SelectionHistory(before: before, after: next))
+            redoSelections.removeAll()
+        }
+        focus = next
     }
 
     func history(redo: Bool) {
@@ -310,6 +293,17 @@ final class LibraryModel: ObservableObject {
         run {
             let update: Update = try call("history", ["revision": revision, "redo": redo])
             try accept(update)
+            guard !update.patches.isEmpty else { return }
+            if redo, let selection = redoSelections.popLast() {
+                undoSelections.append(selection)
+                focus = selection.after
+                restoredSelection = selection.after == nil ? selection.before : nil
+            } else if !redo, let selection = undoSelections.popLast() {
+                redoSelections.append(selection)
+                focus = nil
+                restoredSelection = selection.before
+            }
+            activeCanvas?.refresh()
             didSave()
         }
     }
@@ -350,12 +344,15 @@ final class LibraryModel: ObservableObject {
 
     func pasteImage(_ data: Data, block: String, start: Int, end: Int) {
         guard !busy, !pending else { return }
+        let before = activeCanvas?.selectedRange()
         save {
             let update: Update = try self.call("paste_image", [
                 "revision": self.revision, "id": block, "start": start, "end": end,
                 "png": data.base64EncodedString()
             ])
-            try self.accept(update)
+            let tail = update.patches.compactMap(\.block).last
+            let next = tail.map { (Field(id: $0.id), 0) }
+            try self.acceptLocal(update, before: before, focus: next)
         }
     }
 
@@ -379,7 +376,7 @@ final class LibraryModel: ObservableObject {
                 selectFolder(destination)
             }
             open(id)
-            if let block = blocks.first { focus = (block.id, 0) }
+            if let block = blocks.first { focus = (Field(id: block.id), 0) }
             didSave()
         }
     }

@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 use yrs::types::Attrs;
 use yrs::updates::decoder::Decode;
@@ -897,11 +897,18 @@ fn apply_op(blocks: &mut Vec<Block>, doc: &Doc, operation: Operation) -> Result<
         Operation::RemoveEmbed { .. } => {
             if !matches!(
                 blocks[index].kind,
-                BlockKind::Image { .. } | BlockKind::NoteLink { .. }
+                BlockKind::Image { .. } | BlockKind::NoteLink { .. } | BlockKind::Table { .. }
             ) {
                 return Err(EditorError::InvalidOperation);
             }
-            blocks.remove(index);
+            if blocks.len() == 1 {
+                blocks[index].kind = BlockKind::Paragraph {
+                    content: RichText::default(),
+                };
+                blocks[index].write_text(doc);
+            } else {
+                blocks.remove(index);
+            }
         }
         Operation::TableInsertRow { after_row, .. } => {
             let BlockKind::Table { rows } = &mut blocks[index].kind else {
@@ -1016,9 +1023,11 @@ fn split_content(content: &mut RichText, start: u32, end: u32) -> Result<RichTex
 }
 
 fn diff(before: &[Block], after: &[Block]) -> Vec<Patch> {
+    let old_by_id: HashMap<_, _> = before.iter().map(|block| (block.id.as_str(), block)).collect();
+    let new_ids: HashSet<_> = after.iter().map(|block| block.id.as_str()).collect();
     before
         .iter()
-        .filter(|old| !after.iter().any(|block| block.id == old.id))
+        .filter(|old| !new_ids.contains(old.id.as_str()))
         .map(|block| Patch::Delete {
             id: block.id.clone(),
         })
@@ -1026,7 +1035,7 @@ fn diff(before: &[Block], after: &[Block]) -> Vec<Patch> {
             after
                 .iter()
                 .enumerate()
-                .filter(|(_, block)| !before.contains(block))
+                .filter(|(_, block)| old_by_id.get(block.id.as_str()).copied() != Some(*block))
                 .map(|(index, block)| Patch::Upsert {
                     index,
                     block: block.clone(),

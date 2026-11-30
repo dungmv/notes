@@ -21,3 +21,5 @@
 ## Tiến độ ngày 01/12/2026
 
 Chờ [M4-W.10.3](./m4-windows-10-3-single-canvas-integration.md) tích hợp host. Bước đầu sau khi có host là đo dòng Body tự xuống hàng và đoạn trống ngay sau Title ở hai mức scale.
+
+Đường lưu và undo của host thử đã đạt trên fixture. Đo nhịp dòng vẫn chờ host được xác nhận qua kiểm tra phím và IME rồi tích hợp vào luồng ghi chú.

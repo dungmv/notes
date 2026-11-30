@@ -110,6 +110,12 @@ internal sealed class RichEditPrototype : Window
             ProbeSelection((cell.StartPosition + 2, after.StartPosition + 2)),
             ProbeSelection((cell.StartPosition + 1, cell.StartPosition + 2)),
         };
+        var exactStart = before.StartPosition + 2;
+        var exactEnd = cell.StartPosition + 2;
+        var exactRange = document.GetRange(exactStart, exactEnd);
+        Require((exactRange.StartPosition, exactRange.EndPosition) == (exactStart, exactEnd),
+            "Range độc lập giữ hai đầu của vùng chọn xuyên ô.");
+        messages.Add($"WinUI GetRange độc lập giữ {exactStart}–{exactEnd}.");
         var selected = (before.StartPosition + 2, after.StartPosition + 2);
         var bold = document.GetRange(cell.StartPosition, cell.StartPosition + 2).CharacterFormat.Bold;
         Require(bold == FormatEffect.On, "Ô A1 giữ in đậm trên hai ký tự.");
@@ -117,7 +123,8 @@ internal sealed class RichEditPrototype : Window
         var cellEnd = cell.EndPosition;
         document.GetRange(cellEnd, cellEnd).Text = "!";
         Find(firstCell + "!");
-        messages.AddRange(VerifyStore(firstCell, cellEnd - cell.StartPosition));
+        messages.AddRange(VerifyStore(firstCell, cellEnd - cell.StartPosition,
+            exactRange.StartPosition - before.StartPosition, exactRange.EndPosition - cell.StartPosition));
         var editedSelection = (selected.Item1, Find("Sau bảng").StartPosition + 2);
         messages.Add(ProbeSelection(editedSelection));
         document.Selection.Text = "X";
@@ -129,7 +136,7 @@ internal sealed class RichEditPrototype : Window
         await WriteReport(string.Join(Environment.NewLine, messages));
     }
 
-    private static List<string> VerifyStore(string firstCell, int offset)
+    private static List<string> VerifyStore(string firstCell, int offset, int headStart, int cellEnd)
     {
         var directory = Path.Combine(AppContext.BaseDirectory, "rich-edit-store-" + Guid.NewGuid().ToString("N"));
         string note;
@@ -182,10 +189,30 @@ internal sealed class RichEditPrototype : Window
         Require(restored is { Length: 2 } && restored.All(row => row.Length == 2) &&
             restored[0][0].Text == firstCell + "!" && restored[0][0].Marks.SequenceEqual([new Mark(0, 2, "bold")]),
             "Undo một lần khôi phục bảng và marks.");
+        var partial = reopened.Apply(undone.Revision,
+        [
+            new { type = "replace", id = head.Id, start = headStart, end = "Trước bảng".Length, text = "X" },
+            new { type = "replace", id = "table", cell = new Cell(0, 0), start = 0, end = cellEnd, text = "" },
+        ], external: false);
+        var changedHead = partial.Patches.Single(patch => patch.Block?.Id == head.Id).Block?.Content;
+        var changedCells = partial.Patches.Single(patch => patch.Block?.Id == "table").Block?.Rows;
+        Require(partial.Revision == undone.Revision + 1 &&
+            changedHead?.Text == "TrX" && changedCells is { Length: 2 } &&
+            changedCells.All(row => row.Length == 2) &&
+            changedCells[0][0].Text == firstCell[cellEnd..] + "!" &&
+            changedCells[0][1].Text == "A2" && changedCells[1][0].Text == "B1" && changedCells[1][1].Text == "B2",
+            "Chỉ thay phần văn bản đã chọn, giữ nguyên ô còn lại và cấu trúc bảng.");
+        var partialUndo = reopened.History(partial.Revision, redo: false);
+        var partialRestored = partialUndo.Patches.Single(patch => patch.Block?.Id == "table").Block?.Rows;
+        Require(partialUndo.Patches.Single(patch => patch.Block?.Id == head.Id).Block?.Content?.Text == "Trước bảng" &&
+            partialRestored?[0][0].Text == firstCell + "!" &&
+            partialRestored[0][0].Marks.SequenceEqual([new Mark(0, 2, "bold")]),
+            "Undo một lần khôi phục văn bản và mark của vùng chọn một phần ô.");
         return
         [
             $"Lưu cạnh emoji qua FFI tại table[0,0] UTF-16 {offset} và mở lại đúng ô.",
             $"Giao dịch xuyên bảng revision {saved.Revision} → {removed.Revision}, undo → {undone.Revision}.",
+            $"Gõ đè một phần ô dùng offset đoạn {headStart}, table[0,0] {cellEnd}. Revision {partial.Revision}, undo {partialUndo.Revision}.",
         ];
     }
 

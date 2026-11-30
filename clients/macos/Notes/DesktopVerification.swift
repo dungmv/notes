@@ -4,6 +4,7 @@ import NotesCore
 enum DesktopVerification {
     @MainActor
     static func run(fixture: URL) throws {
+        try verifyCanvasSpacing()
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("notes-macos-" + UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -61,6 +62,46 @@ enum DesktopVerification {
         let header = try Data(contentsOf: root.appendingPathComponent("notes.sqlite3")).prefix(16)
         try check(header != Data("SQLite format 3\0".utf8), "SQLCipher trên đĩa")
         print("PASS Locked Notes, SQLCipher")
+    }
+
+    @MainActor
+    private static func verifyCanvasSpacing() throws {
+        func block(_ id: String, _ text: String, kind: String = "paragraph", style: String? = nil) -> Block {
+            Block(id: id, kind: kind, content: RichText(text: text, marks: []), depth: nil, checked: nil,
+                  rows: nil, style: style, attachment_id: nil, note_id: nil, label: nil)
+        }
+
+        let body = "Một đoạn tiếng Việt đủ dài để tự xuống hàng trong khung soạn thảo hẹp."
+        let projection = CanvasProjection(blocks: [
+            block("body", body), block("blank", ""),
+            block("first", "Mục một", kind: "styled", style: "numbered"),
+            block("second", "Mục hai", kind: "styled", style: "numbered"),
+            block("check", "Một việc", kind: "checklist"),
+            block("title", "Tiêu đề", kind: "styled", style: "title"), block("end", "")
+        ])
+        try check(projection.display.string == "\(body)\n\n1.  Mục một\n2.  Mục hai\n☐  Một việc\nTiêu đề\n",
+                  "giữ dấu xuống dòng, marker và offset của canvas")
+        for line in projection.lines.dropLast() {
+            let style = projection.display.attribute(.paragraphStyle, at: line.start, effectiveRange: nil) as? NSParagraphStyle
+            try check(style?.lineSpacing == 1 && style?.paragraphSpacing == (line.style == "title" ? 3 : 0),
+                      "nhịp dòng của \(line.field.id)")
+        }
+
+        let view = NSTextView(usingTextLayoutManager: true)
+        let manager = try required(view.textLayoutManager, "TextKit 2")
+        view.textContainer?.size = CGSize(width: 220, height: CGFloat.greatestFiniteMagnitude)
+        view.textContentStorage?.textStorage?.setAttributedString(projection.display)
+        var rows: [NSTextLineFragment] = []
+        manager.enumerateTextLayoutFragments(from: manager.documentRange.location,
+                                             options: [.ensuresLayout, .ensuresExtraLineFragment]) { fragment in
+            rows.append(contentsOf: fragment.textLineFragments)
+            return true
+        }
+        try check(rows.count > projection.lines.count, "Body tự xuống hàng ở chiều rộng 220 pt")
+        let bodyHeight = rows.first?.typographicBounds.height ?? 0
+        try check(bodyHeight > 0 && rows.last?.typographicBounds.height == bodyHeight,
+                  "dòng trống sau Title dùng chiều cao Body")
+        print("PASS TextKit 2 spacing, wrapped body, blank lines, numbered list, checklist, title")
     }
 
     @MainActor

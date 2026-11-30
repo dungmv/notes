@@ -26,7 +26,6 @@ struct LibraryView: View {
     @ObservedObject var model: LibraryModel
     @Environment(\.scenePhase) private var scenePhase
     @State private var dialog: LibraryDialog?
-    @State private var gallery = false
     @State private var findQuery = ""
     @State private var lastPoll = Date.distantPast
     @FocusState private var searchFocused: Bool
@@ -156,8 +155,9 @@ struct LibraryView: View {
 
     private var noteList: some View {
         VStack(spacing: 0) {
-            HStack {
+            HStack(spacing: 6) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
                 TextField("Tìm tất cả ghi chú", text: $model.query)
                     .textFieldStyle(.plain)
                     .focused($searchFocused)
@@ -165,10 +165,13 @@ struct LibraryView: View {
                     Button("Xóa tìm kiếm", systemImage: "xmark.circle.fill") { model.query = "" }
                         .labelStyle(.iconOnly).buttonStyle(.plain)
                 }
-                Button(gallery ? "Danh sách" : "Gallery", systemImage: gallery ? "list.bullet" : "square.grid.2x2") {
-                    gallery.toggle()
-                }.labelStyle(.iconOnly).buttonStyle(.borderless)
-            }.padding(12)
+            }
+            .font(.callout)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 5)
+            .background(.quaternary, in: RoundedRectangle(cornerRadius: 6))
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
             Divider()
             if !model.selectedTags.isEmpty {
                 ScrollView(.horizontal) {
@@ -181,20 +184,7 @@ struct LibraryView: View {
             }
             if model.notes.isEmpty {
                 ContentUnavailableView("Chưa có ghi chú", systemImage: "note.text")
-            } else if gallery {
-                ScrollView {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 125), spacing: 10)], spacing: 10) {
-                        ForEach(model.notes) { note in
-                            Button { model.open(note.id) } label: {
-                                noteRow(note)
-                                    .frame(maxWidth: .infinity, minHeight: 72, alignment: .topLeading)
-                                    .padding(10)
-                                    .background(model.note?.id == note.id ? Color.accentColor.opacity(0.18)
-                                                : Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
-                            }.buttonStyle(.plain)
-                        }
-                    }.padding(10)
-                }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 List(selection: Binding(get: { model.note?.id }, set: { if let id = $0 { model.open(id) } })) {
                     ForEach(model.notes) { note in noteRow(note).tag(note.id) }
@@ -204,14 +194,14 @@ struct LibraryView: View {
     }
 
     private func noteRow(_ note: NoteSummary) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
-            HStack {
-                Text(note.displayTitle).font(.headline).lineLimit(1)
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 5) {
+                Text(note.displayTitle).font(.callout.weight(.semibold)).lineLimit(1)
                 if note.pinned { Image(systemName: "pin.fill").imageScale(.small).accessibilityLabel("Đã ghim") }
                 if note.locked { Image(systemName: "lock.fill").imageScale(.small).accessibilityLabel("Đã khóa") }
             }
             if !note.locked && !note.snippet.isEmpty {
-                Text(note.snippet).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+                Text(note.snippet).font(.caption).foregroundStyle(.secondary).lineLimit(2)
             }
         }.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 5)
     }

@@ -18,6 +18,8 @@ struct CanvasLine {
 }
 
 struct CanvasProjection {
+    static let bodyFontSize: CGFloat = 15
+
     let lines: [CanvasLine]
     let display: NSAttributedString
 
@@ -31,7 +33,6 @@ struct CanvasProjection {
                 rich = rows[row][column]
             } else { rich = cell == nil ? block.content : nil }
             guard let rich else { continue }
-            if !lines.isEmpty { rendered.append(NSAttributedString(string: "\n")) }
             let prefix: String
             switch block.kind {
             case "checklist": prefix = (block.checked == true ? "☑" : "☐") + "  "
@@ -53,6 +54,14 @@ struct CanvasProjection {
             lines.append(line)
             rendered.append(Self.render(line))
         }
+        if rendered.length > 0 {
+            rendered.deleteCharacters(in: NSRange(location: rendered.length - 1, length: 1))
+        }
+        if let last = lines.last, last.start == rendered.length, rendered.length > 0 {
+            // TextKit uses the preceding newline's font for a trailing empty line.
+            rendered.addAttribute(.font, value: NSFont.systemFont(ofSize: Self.bodyFontSize),
+                                  range: NSRange(location: rendered.length - 1, length: 1))
+        }
         self.lines = lines
         display = rendered
     }
@@ -64,14 +73,18 @@ struct CanvasProjection {
         case "heading": font = .systemFont(ofSize: 21, weight: .semibold)
         case "subheading": font = .systemFont(ofSize: 17, weight: .semibold)
         case "monospaced": font = .monospacedSystemFont(ofSize: 15, weight: .regular)
-        default: font = .systemFont(ofSize: 15)
+        default: font = .systemFont(ofSize: bodyFontSize)
         }
         let paragraph = NSMutableParagraphStyle()
-        paragraph.lineSpacing = 3
-        paragraph.paragraphSpacing = 5
+        paragraph.lineSpacing = 1
+        switch line.style {
+        case "title", "heading", "subheading": paragraph.paragraphSpacing = 3
+        default: break
+        }
         paragraph.firstLineHeadIndent = CGFloat(line.depth * 19)
         paragraph.headIndent = paragraph.firstLineHeadIndent + (line.prefix.isEmpty ? 0 : 20)
-        let value = NSMutableAttributedString(string: line.prefix + line.content.text, attributes: [
+        // Give the paragraph terminator the same style, including for empty blocks.
+        let value = NSMutableAttributedString(string: line.prefix + line.content.text + "\n", attributes: [
             .font: font, .foregroundColor: NSColor.labelColor, .paragraphStyle: paragraph
         ])
         let prefixLength = line.prefix.utf16.count
@@ -463,7 +476,7 @@ struct NoteCanvas: NSViewRepresentable {
         view.isAutomaticQuoteSubstitutionEnabled = false
         view.isAutomaticDashSubstitutionEnabled = false
         view.isAutomaticTextReplacementEnabled = false
-        view.font = .systemFont(ofSize: 15)
+        view.font = .systemFont(ofSize: CanvasProjection.bodyFontSize)
         view.textContainerInset = NSSize(width: 4, height: 3)
         view.textContainer?.widthTracksTextView = true
         view.isVerticallyResizable = true

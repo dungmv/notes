@@ -5,6 +5,7 @@
 - **Phiên bản tối thiểu**: macOS 14.0+ (Sonoma) / macOS 15.0+ (Sequoia) để tận dụng tối đa `NavigationSplitView`, `@Observable`, và TextKit 2.
 - **Tích hợp Native**:
   - **Layout**: `NavigationSplitView` 3 cột, hỗ trợ ẩn/hiện Sidebar, Toolbar chuẩn macOS.
+  - **Danh sách ghi chú** luôn hiển thị một cột, với hàng được chọn theo giao diện hệ thống. Thanh tìm kiếm nằm cố định ở đầu cột và có thao tác xóa truy vấn. Trạng thái trống hoặc tìm kiếm không có kết quả hiển thị bên dưới thanh tìm kiếm.
   - **Editor**: `NSTextView` (TextKit 2) kết nối với `notes-core` qua `NotesCore.xcframework`.
   - **Phím tắt chuẩn Apple Notes**:
     - `Cmd+N`: Tạo ghi chú mới.
@@ -23,7 +24,7 @@
 - **Công nghệ**: C# (.NET 8+), **WinUI 3** (`Microsoft.WindowsAppSDK`), giao tiếp với `notes_core.dll` qua UniFFI C# bindings (hoặc P/Invoke wrapper).
 - **Thiết kế & UX (Fluent Design)**:
   - **Backdrop**: `MicaBackdrop` (chế độ tối/sáng tự động theo Windows Theme).
-  - **Layout**: 3 cột sử dụng `NavigationView` (hoặc custom `Grid` + `SplitView` có thanh kéo chỉnh độ rộng cột).
+  - **Layout**: 3 cột sử dụng `NavigationView` (hoặc custom `Grid` + `SplitView` có thanh kéo chỉnh độ rộng cột). Cột ghi chú dùng List View theo [đặc tả chung](./03-features-and-editor.md#1-bố-cục-giao-diện-chuẩn-3-pane-layout).
   - **Phím tắt tương ứng**: `Ctrl+N`, `Ctrl+F`, `Ctrl+Shift+F`, `Ctrl+Shift+L`, `Ctrl+K`, v.v.
   - **Tích hợp hệ thống**:
     - **Windows Hello**: `UserConsentVerifier` + `PasswordVault` / DPAPI để mở khóa Locked Notes.
@@ -69,6 +70,6 @@
 | **Phase 1 — Prototype editor và FFI** | Dựng một editor thử trên mỗi hệ điều hành, với Rust core và cùng tài liệu mẫu. | Chạy bộ ca editor, ghi lại hệ điều hành, adapter, ca đạt/chưa đạt và lý do chọn adapter. Đo độ trễ gõ và áp patch trên cùng bộ dữ liệu. |
 | **Phase 2 — Ghi chú offline trên macOS và Windows** | Hoàn thiện một luồng tạo, sửa, tổ chức và tìm lại ghi chú bằng sidebar, danh sách và editor. Có checklist, ảnh dán, liên kết ghi chú và tìm kiếm tiếng Việt. | Các luồng Phase 1–2 trong spec editor đạt trên cả hai client. Kill tiến trình sau xác nhận đã lưu và mở lại vẫn đọc được nội dung cùng ảnh đã lưu. |
 | **Phase 3 — Đồng bộ E2EE hai thiết bị** | Dùng một bản self-host đơn node gồm Spring Boot, PostgreSQL và object storage tương thích S3. Client dùng polling, đồng bộ ngay khi quay lại app hoặc có mạng trở lại, và có nút **Đồng bộ ngay**. | Hai client hội tụ khi sửa offline. Kiểm tra retry, commit đồng thời, phân trang, polling, nút thủ công và các trigger trùng nhau. Đo từ lúc A xác nhận đã lưu đến lúc B hiển thị bản sửa khi B đang mở và khi B vừa quay lại app. Kiểm tra thêm thiết bị, khôi phục tài khoản và thu hồi quyền truy cập API của thiết bị. |
-| **Phase 4+ — Tính năng và nền tảng mở rộng** | Locked Notes cục bộ, bảng đầy đủ, Smart Folders, Gallery, Quick Note, import/export và Linux/iOS/Android đi theo kết quả thử nghiệm. | Tính năng mới có ca nghiệm thu theo hành vi tham chiếu. Client mới đọc và sửa được tài liệu chung. Locked Notes phải đạt tiêu chí lưu trữ cục bộ và vòng đời khóa trước khi bật đồng bộ. |
+| **Phase 4+ — Tính năng và nền tảng mở rộng** | Locked Notes cục bộ, bảng đầy đủ, Smart Folders, Quick Note, import/export và Linux/iOS/Android đi theo kết quả thử nghiệm. | Tính năng mới có ca nghiệm thu theo hành vi tham chiếu. Client mới đọc và sửa được tài liệu chung. Locked Notes phải đạt tiêu chí lưu trữ cục bộ và vòng đời khóa trước khi bật đồng bộ. |
 
 Mỗi thử nghiệm ghi câu hỏi, dữ liệu mẫu, môi trường, tiêu chí đạt, kết quả và quyết định kỹ thuật. Với Phase 3, ghi riêng kết quả hội tụ của tài liệu và kết quả giữ các thay đổi độc lập. Compaction, HA, kiểm thử tải quy mô lớn và phân phối qua store có thể được triển khai theo nhu cầu của các mốc sau.

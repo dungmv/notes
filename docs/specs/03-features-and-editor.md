@@ -29,7 +29,7 @@ Tương tự Apple Notes, ứng dụng sử dụng bố cục 3 cột có thể 
    - Thanh tìm kiếm nhanh (Search bar) hỗ trợ filter chip (`Locked`, `Shared`, `Checklists`, `Attachments`, `#tag`).
    - Nhóm **Pinned** luôn nằm trên cùng, phía dưới phân nhóm theo thời gian (`Today`, `Previous 7 Days`, `Previous 30 Days`, theo tháng/năm).
    - Hiển thị: Tiêu đề (1 dòng), Ngày cập nhật + Snippet (1–2 dòng), Thumbnail nhỏ nếu có ảnh, icon khóa nếu là Locked Note.
-   - Hỗ trợ chuyển đổi chế độ xem **List View** và **Gallery View** (dạng thẻ giống Apple Notes).
+   - **List View** là chế độ hiển thị duy nhất trên macOS và Windows. Cả hai dùng cùng bố cục danh sách một cột và cùng cấu trúc hàng, với trạng thái chọn theo giao diện hệ thống. Thanh tìm kiếm và nút xóa truy vấn nằm ở đầu cột, kể cả khi danh sách trống. Cả hai client loại bỏ Gallery View và điều khiển chuyển List/Grid.
 3. **Cột 3 — Editor**:
    - Toolbar định dạng gọn gàng: Checklist, Format (`Aa`), Table, Attachment, Link Note, Lock, Share/Export, Pin, Info (số từ, ký tự, ngày tạo/sửa).
 
@@ -59,6 +59,7 @@ Tương tự Apple Notes, ứng dụng sử dụng bố cục 3 cột có thể 
 Theo chuẩn Apple Notes, một ghi chú là **một bề mặt văn bản liên tục**, không phải tập hợp các ô nhập rời. Đây là yêu cầu trình bày bắt buộc cho mọi client:
 
 - **Không viền input**: đoạn văn, checklist và tiêu đề nằm trong cùng canvas; không hiển thị khung hay đường viền cho từng block; đoạn trống chiếm đúng một dòng; khoảng cách giữa các đoạn chỉ là giãn dòng.
+- **Nhịp dòng trên mọi nền tảng** dùng chiều cao tự nhiên của font, thêm tối đa 1 pt giữa các dòng tự xuống hàng và 0 pt sau đoạn Body, mục danh sách và mục checklist. Một đoạn trống chiếm đúng một dòng Body. Title và các cấp Heading phân biệt bằng cỡ chữ và độ đậm, với khoảng cách sau đoạn tối đa 3 pt. Mỗi client quy đổi các giá trị `pt` sang đơn vị bố cục tương ứng của nền tảng và giữ nguyên định dạng đã lưu, số thứ tự, cấp thụt lề và vị trí con trỏ.
 - **Tiêu đề**: dòng đầu áp kiểu Title trong cùng canvas (không phải ô tiêu đề riêng). Enter tại dòng tiêu đề tạo đoạn Body kế tiếp trong cùng canvas.
 - **Con trỏ và vùng chọn tự do**: di chuyển, kéo chọn và định dạng xuyên nhiều đoạn trong cùng canvas; xóa vùng chọn nhiều đoạn gộp nội dung giữ ý định (undo trả về đúng trạng thái trước).
 - **Checklist trong canvas**: mỗi mục checklist là một dòng trong canvas với checkbox bấm được; Enter tạo mục tiếp theo, Shift+Enter xuống dòng trong cùng mục, Tab/Shift+Tab đổi cấp.
@@ -69,30 +70,26 @@ Theo chuẩn Apple Notes, một ghi chú là **một bề mặt văn bản liên
 
 ## 3. Chiến lược Kiến trúc Editor Đa nền tảng
 
-Đây là phần kỹ thuật quan trọng nhất quyết định cảm giác "giống Apple Notes". Có 2 hướng tiếp cận chính:
+**Quyết định kiến trúc** — Chọn phương án A, dùng bộ máy soạn thảo native của từng nền tảng. Các client dùng chung mô hình tài liệu và hợp đồng `EditorOp`/patch qua Rust.
 
-### Phương án A: Native Text Engine per Platform (Khuyến nghị cho cảm giác Native tối đa)
+### Bộ máy soạn thảo theo nền tảng
+
 - **macOS**: Dùng `NSTextView` (TextKit 2) bọc trong `NSViewRepresentable` cho SwiftUI. Tận dụng được spellcheck hệ thống, Writing Tools, dictation, dịch chuyển con trỏ mượt mà, VoiceOver và trackpad gestures chuẩn Apple.
-- **Windows**: Dùng `RichEditBox` (WinUI 3) hoặc custom Win2D text surface. *Lưu ý*: `RichEditBox` của WinUI 3 có một số giới hạn với block phức tạp như Table lồng ghép hoặc inline Checklist pill tùy biến sâu.
-- **Vai trò của Rust Core**: Rust giữ CRDT state và cung cấp **Incremental Diff / Patch API** để ánh xạ qua lại giữa vị trí ký tự (UTF-16 offset cho macOS/Windows ↔ UTF-8/CRDT offset trong Rust).
+- **Windows** dùng `RichEditBox` (WinUI 3) theo mô hình canvas phân khúc bên dưới.
+- **Rust Core** giữ trạng thái CRDT và cung cấp API diff/patch gia tăng cho các client.
 
-### Phương án B: Hybrid Shared Rich-Text Editor (WebView2 / WKWebView + ProseMirror/TipTap)
-- Dùng một editor web nhúng (ProseMirror/Lexical) giao tiếp với `notes-core` qua bridge.
-- **Ưu điểm**: Tái sử dụng cách render và xử lý thao tác bảng, checklist, highlight và kéo thả giữa các client. Mức tương đương vẫn cần được đo bằng các ca nghiệm thu.
-- **Nhược điểm**: Tăng chi phí bộ nhớ và có thể ảnh hưởng dịch vụ văn bản native. So sánh bằng prototype trên cùng tài liệu và máy kiểm thử.
+### Hợp đồng và nghiệm thu chung
 
-### Quyết định Kiến trúc Đề xuất
-- **Phase 1**. Thử `NSTextView` với TextKit 2 và WinUI 3 `RichEditBox` trên cùng một tài liệu thử, cùng hợp đồng `EditorOp`/patch qua Rust. Kiểm tra IME, emoji, selection, undo/redo, checklist và một bảng cơ bản. Xác minh TextKit 2 vẫn hoạt động trong các luồng thử.
-- **Quyết định Windows**. Ưu tiên `RichEditBox` nếu đạt ca thử. Nếu có ca bắt buộc chưa đạt, ghi lại hành vi cụ thể, thử WebView2 cục bộ cho editor và đo lại các ca đó trước khi chốt adapter. Kết quả thử xác định hợp đồng dữ liệu và FFI trước khi hoàn thiện cả hai client.
-- **Chuẩn hóa Offset**: Mọi API giao tiếp giữa Editor UI và `notes-crdt` phải quy định rõ hệ quy chiếu offset (UTF-16 code units cho Swift `NSString` và C# `string`; UTF-8 byte offset cho Rust/GTK4). `notes-ffi` cung cấp helper chuyển đổi chính xác để tránh lệch con trỏ khi gõ tiếng Việt có dấu hoặc Emoji.
+- Mọi API giữa editor và `notes-crdt` quy định rõ hệ quy chiếu offset. Swift `NSString` và C# `string` dùng đơn vị UTF-16. Rust và GTK4 dùng offset byte UTF-8. `notes-ffi` cung cấp hàm chuyển đổi để giữ đúng vị trí con trỏ với tiếng Việt và emoji.
+- Các client chạy cùng tài liệu thử qua hợp đồng `EditorOp`/patch để kiểm tra IME, emoji, vùng chọn, undo/redo, checklist và bảng cơ bản. Trên macOS, xác minh các luồng dùng TextKit 2.
 
 ### Kết quả chốt Windows: canvas phân khúc (M4-W.9)
 
-Editor Windows chốt theo phương án A, nhưng chuyển lớp projection từ "một control cho từng block" sang **canvas phân khúc (segmented canvas)** để đạt hành vi [§2.3](#23-canvas-soạn-thảo-liền-mạch-single-canvas-editing):
+Editor Windows dùng **canvas phân khúc (segmented canvas)** để đạt hành vi trong [§2.3](#23-canvas-soạn-thảo-liền-mạch-single-canvas-editing).
 
 - Chuỗi paragraph/checklist **liên tiếp** trong tài liệu được chiếu vào **một** `RichEditBox` duy nhất: TOM paragraph ↔ block, ánh xạ offset UTF-16 (tiếng Việt, emoji) giữa TOM và hợp đồng block qua helper `notes-ffi`. Bảng, ảnh và thẻ liên kết vẫn là control nhúng và tách run — canvas "gãy" tại block phi văn bản, con trỏ và vùng chọn phải được chuyển vùng liền mạch qua ranh giới này.
 - Style đoạn (Title, Heading, Subheading, Body, Quote, Monospaced) áp bằng `CharacterFormat`/`ParagraphFormat` trong TOM; checkbox checklist là glyph cục bộ đầu dòng, không thuộc nội dung CRDT, bấm được qua hit-test.
-- Lý do không giữ control rời cho từng block: trải nghiệm "một ghi chú nhiều ô nhập" (TD-020), mất chọn/xóa xuyên đoạn, IME chịu ranh giới control. Lý do chưa chuyển WebView2: hợp đồng thao tác và projection native đã qua các ca M0–M4; WebView2 chỉ mở lại nếu canvas phân khúc không đạt một ca bắt buộc nào đó — thử theo đúng quy trình mục trên và đo lại trước khi chốt.
+- Dùng chung một `RichEditBox` cho các đoạn liên tiếp giúp giữ vùng chọn, thao tác xóa xuyên đoạn và phiên IME trong cùng control (TD-020). Hợp đồng thao tác và projection native đã qua các ca M0–M4.
 
 ---
 

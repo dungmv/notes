@@ -4,7 +4,7 @@
 
 ## Phạm vi
 
-Đồng bộ E2EE, quản lý tài khoản và thiết bị, Keychain/Touch ID, Locked Notes, bảng, tag, Smart Folders, Gallery, Quick Note và import/export.
+Đồng bộ E2EE, quản lý tài khoản và thiết bị, Keychain/Touch ID, Locked Notes, bảng, tag, Smart Folders, Quick Note và import/export.
 
 ## Phụ thuộc
 

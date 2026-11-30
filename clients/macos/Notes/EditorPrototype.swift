@@ -2,13 +2,13 @@ import AppKit
 import NotesCore
 import SwiftUI
 
-private struct Mark: Decodable, Equatable {
+struct Mark: Decodable, Equatable {
     let start: Int
     let end: Int
     let style: String
 }
 
-private struct RichText: Decodable, Equatable {
+struct RichText: Decodable, Equatable {
     let text: String
     let marks: [Mark]
 
@@ -17,21 +17,25 @@ private struct RichText: Decodable, Equatable {
     }
 }
 
-private struct Block: Decodable, Identifiable {
+struct Block: Decodable, Identifiable {
     let id: String
     let kind: String
     let content: RichText?
     let depth: Int?
     let checked: Bool?
     let rows: [[RichText]]?
+    let style: String?
+    let attachment_id: String?
+    let note_id: String?
+    let label: String?
 }
 
-private struct Snapshot: Decodable {
+struct Snapshot: Decodable {
     let revision: UInt64
     let blocks: [Block]
 }
 
-private struct Update: Decodable {
+struct Update: Decodable {
     struct Patch: Decodable {
         let type: String
         let id: String?
@@ -44,7 +48,7 @@ private struct Update: Decodable {
     let patches: [Patch]
 }
 
-private struct Field: Hashable {
+struct Field: Hashable {
     let id: String
     var row: Int? = nil
     var column: Int? = nil
@@ -59,7 +63,7 @@ private struct Field: Hashable {
     }
 }
 
-private struct TextChange {
+struct TextChange {
     let range: NSRange
     let replacement: String
 
@@ -422,7 +426,7 @@ private struct NativeField: NSViewRepresentable {
         storage.textStorage = NSTextStorage()
         let layout = NSTextLayoutManager()
         storage.addTextLayoutManager(layout)
-        let container = NSTextContainer(size: NSSize(width: 400, height: .greatestFiniteMagnitude))
+        let container = NSTextContainer(size: NSSize(width: 400, height: CGFloat.greatestFiniteMagnitude))
         container.widthTracksTextView = true
         layout.textContainer = container
         let view = NativeText(frame: NSRect(x: 0, y: 0, width: 400, height: 40), textContainer: container)

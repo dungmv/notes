@@ -5,12 +5,15 @@ use notes_app::sync::{SyncClient, SyncError};
 use notes_sync::SyncTransportError;
 use serde::Deserialize;
 use serde_json::{Value, json, to_value};
+#[cfg(feature = "c-editor")]
 use std::ffi::{CStr, CString, c_char};
 use std::path::Path;
+#[cfg(feature = "c-editor")]
 use std::ptr;
+use std::sync::Mutex;
 use uuid::Uuid;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "c-editor"))]
 mod tests;
 
 pub struct OfflineSession {
@@ -40,6 +43,7 @@ enum Request {
         id: String,
     },
     TagsList,
+    TaggedNotes { tags: Vec<String> },
     ExportNote {
         id: String,
         format: String,
@@ -132,6 +136,7 @@ enum Request {
         id: String,
     },
     SyncStatus,
+    SyncRefreshToken,
     SyncUnlock {
         amk_b64: String,
         refresh_token: String,
@@ -173,6 +178,15 @@ enum Request {
 type Reply = Result<Value, Box<dyn std::error::Error>>;
 
 impl OfflineSession {
+    fn open(path: &str, key: Option<&str>) -> Result<Self, OfflineError> {
+        let key = parse_db_key(key)?;
+        Ok(Self {
+            store: Store::open_with_key(Path::new(path), key.as_ref())?,
+            note: None,
+            sync: SyncClient::new(),
+        })
+    }
+
     fn call(&mut self, request: Request) -> Reply {
         let store = &mut self.store;
         let sync = &mut self.sync;
@@ -191,6 +205,7 @@ impl OfflineSession {
             }
             Request::SmartFolderNotes { id } => to_value(store.smart_folder_notes(&id)?),
             Request::TagsList => to_value(store.tags()?),
+            Request::TaggedNotes { tags } => to_value(store.tagged_notes(&tags)?),
             Request::ExportNote { id, format, dir } => {
                 let path = match format.as_str() {
                     "markdown" => store.export_markdown(&id, Path::new(&dir))?,
@@ -268,6 +283,9 @@ impl OfflineSession {
             Request::LockHint { id } => to_value(store.lock_hint(&id)?),
             Request::LockNote { id, passphrase, hint } => {
                 store.lock_note(&id, &passphrase, hint)?;
+                if self.note.as_ref().is_some_and(|note| note.id() == id) {
+                    self.note = None;
+                }
                 Ok(Value::Null)
             }
             Request::UnlockNote { id, passphrase } => {
@@ -307,6 +325,7 @@ impl OfflineSession {
                 }))
             }
             Request::SyncStatus => to_value(sync.status(store)?),
+            Request::SyncRefreshToken => to_value(sync.refresh_token()),
             Request::SyncUnlock {
                 amk_b64,
                 refresh_token,
@@ -406,13 +425,8 @@ fn lock_status(session: &OfflineSession) -> Result<Value, OfflineError> {
 
 /// `db_key` là khóa DB cục bộ dạng hex 64 ký tự do client sinh và lưu trong
 /// OS secure storage; null hoặc rỗng mở kho dạng rõ (hành vi cũ).
-fn parse_db_key(db_key: *const c_char) -> Result<Option<[u8; 32]>, OfflineError> {
-    if db_key.is_null() {
-        return Ok(None);
-    }
-    let text = unsafe { CStr::from_ptr(db_key) }
-        .to_str()
-        .map_err(|_| OfflineError::InvalidDbKey)?;
+fn parse_db_key(text: Option<&str>) -> Result<Option<[u8; 32]>, OfflineError> {
+    let Some(text) = text else { return Ok(None) };
     if text.is_empty() {
         return Ok(None);
     }
@@ -427,8 +441,8 @@ fn parse_db_key(db_key: *const c_char) -> Result<Option<[u8; 32]>, OfflineError>
     Ok(Some(key))
 }
 
-fn reply(result: Reply) -> *mut c_char {
-    let value = match result {
+fn response(result: Reply) -> String {
+    match result {
         Ok(value) => json!({ "value": value }),
         Err(error) => {
             let message = error.to_string();
@@ -484,8 +498,12 @@ fn reply(result: Reply) -> *mut c_char {
                 json!({ "error": message })
             }
         }
-    };
-    CString::new(value.to_string())
+    }.to_string()
+}
+
+#[cfg(feature = "c-editor")]
+fn reply(result: Reply) -> *mut c_char {
+    CString::new(response(result))
         .expect("JSON escapes null bytes")
         .into_raw()
 }
@@ -493,6 +511,7 @@ fn reply(result: Reply) -> *mut c_char {
 /// # Safety
 /// Path and `db_key` must be readable UTF-8 C strings; `db_key` may be null
 /// to open a plaintext store. Output must accept a session pointer.
+#[cfg(feature = "c-editor")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn notes_offline_open(
     path: *const c_char,
@@ -505,13 +524,12 @@ pub unsafe extern "C" fn notes_offline_open(
         }
         unsafe { output.write(ptr::null_mut()) };
         let path = unsafe { CStr::from_ptr(path) }.to_str()?;
-        let db_key = parse_db_key(db_key)?;
-        let store = Store::open_with_key(Path::new(path), db_key.as_ref())?;
-        let session = Box::new(OfflineSession {
-            store,
-            note: None,
-            sync: SyncClient::new(),
-        });
+        let db_key = if db_key.is_null() {
+            None
+        } else {
+            Some(unsafe { CStr::from_ptr(db_key) }.to_str().map_err(|_| OfflineError::InvalidDbKey)?)
+        };
+        let session = Box::new(OfflineSession::open(path, db_key)?);
         unsafe { output.write(Box::into_raw(session)) };
         Ok(Value::Null)
     })())
@@ -519,6 +537,7 @@ pub unsafe extern "C" fn notes_offline_open(
 
 /// # Safety
 /// Handle must be live and exclusively borrowed. Request must be a readable UTF-8 C string.
+#[cfg(feature = "c-editor")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn notes_offline_call(
     handle: *mut OfflineSession,
@@ -536,9 +555,49 @@ pub unsafe extern "C" fn notes_offline_call(
 
 /// # Safety
 /// Handle must be null or have been returned by notes_offline_open and never freed.
+#[cfg(feature = "c-editor")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn notes_offline_free(handle: *mut OfflineSession) {
     if !handle.is_null() {
         drop(unsafe { Box::from_raw(handle) });
+    }
+}
+
+
+#[derive(Debug, uniffi::Error)]
+pub enum DesktopOpenError {
+    Failed { message: String },
+}
+
+impl std::fmt::Display for DesktopOpenError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Failed { message } => f.write_str(message),
+        }
+    }
+}
+
+impl std::error::Error for DesktopOpenError {}
+
+#[derive(uniffi::Object)]
+pub struct DesktopSession {
+    session: Mutex<OfflineSession>,
+}
+
+#[uniffi::export]
+impl DesktopSession {
+    #[uniffi::constructor]
+    pub fn open(path: String, key: Option<String>) -> Result<Self, DesktopOpenError> {
+        let session = OfflineSession::open(&path, key.as_deref()).map_err(|error| {
+            DesktopOpenError::Failed { message: error.to_string() }
+        })?;
+        Ok(Self { session: Mutex::new(session) })
+    }
+
+    pub fn call(&self, request: String) -> String {
+        response((|| {
+            let mut session = self.session.lock().map_err(|_| OfflineError::Invalid)?;
+            session.call(serde_json::from_str(&request)?)
+        })())
     }
 }

@@ -244,6 +244,10 @@ impl SyncClient {
         self.status(store)
     }
 
+    pub fn refresh_token(&self) -> Option<&str> {
+        self.refresh_token.as_deref()
+    }
+
     pub fn clear_session(&mut self, store: &mut Store) -> Result<SyncStatus, SyncError> {
         self.amk = None;
         self.access_token = None;

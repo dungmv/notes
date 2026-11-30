@@ -16,7 +16,7 @@ pub const ALL: &str = "all";
 pub const INBOX: &str = "inbox";
 pub const TRASH: &str = "trash";
 const SCHEMA_VERSION: u32 = 6;
-const NOTE_COLUMNS: &str = "n.id,n.folder_id,n.title,n.snippet,n.deleted_at IS NOT NULL,n.is_locked";
+const NOTE_COLUMNS: &str = "n.id,n.folder_id,n.title,n.snippet,n.deleted_at IS NOT NULL,n.is_locked,n.is_pinned";
 
 #[derive(Debug, thiserror::Error)]
 pub enum OfflineError {
@@ -81,6 +81,7 @@ pub struct Note {
     snippet: String,
     deleted: bool,
     locked: bool,
+    pinned: bool,
 }
 
 impl Note {
@@ -125,6 +126,7 @@ impl Store {
         let json = serde_json::json!({"version": 1, "revision": 0, "blocks": blocks});
         let editor = Editor::open(&json.to_string())?;
         let state = editor.crdt_state();
+        let (title, snippet, text, checklist, images) = summarize_note_snapshot(editor.snapshot());
         let id = new_id();
         let ts = now();
         let tx = self
@@ -132,9 +134,10 @@ impl Store {
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         require_folder(&tx, folder)?;
         tx.execute(
-            "INSERT INTO notes(id,folder_id,crdt_state,revision,created_at,updated_at)
-            VALUES(?1,?2,?3,0,?4,?4)",
-            params![id, folder, state, ts],
+            "INSERT INTO notes(id,folder_id,crdt_state,revision,created_at,updated_at,
+                title,snippet,plain_text_cache,has_checklist,has_attachments)
+             VALUES(?1,?2,?3,0,?4,?4,?5,?6,?7,?8,?9)",
+            params![id, folder, state, ts, title, snippet, text, checklist, images],
         )?;
         for attachment in &attachments {
             tx.execute(
@@ -150,8 +153,8 @@ impl Store {
                 ],
             )?;
         }
+        update_tags(&tx, &id, &text)?;
         reindex(&tx, &id)?;
-        update_tags(&tx, &id, &plain_text(editor.snapshot()))?;
         crate::sync::enqueue_note_create(&tx, &id, folder, &state, ts, ts)?;
         tx.commit()?;
         Ok(id)
@@ -161,7 +164,7 @@ impl Store {
 pub struct NoteEditor {
     id: String,
     editor: Editor,
-    pub(super) lock: Option<LockedSession>,
+    lock: Option<LockedSession>,
 }
 
 impl NoteEditor {
@@ -308,24 +311,17 @@ impl Store {
         };
         let query: SmartQuery =
             serde_json::from_str(&json).map_err(|_| OfflineError::InvalidQuery)?;
-        let mut sql = format!(
-            "SELECT {NOTE_COLUMNS} FROM notes n WHERE n.deleted_at IS NULL AND n.is_locked=0"
+        let sql = format!(
+            "SELECT {NOTE_COLUMNS} FROM notes n
+             WHERE n.deleted_at IS NULL AND n.is_locked=0
+               AND (?1 IS NULL OR n.folder_id=?1)
+               AND (?2 IS NULL OR n.has_checklist=?2)
+               AND (?3 IS NULL OR n.has_attachments=?3)
+               AND (?4 IS NULL OR EXISTS(
+                 SELECT 1 FROM note_tags t WHERE t.note_id=n.id AND t.tag=?4
+               ))
+             ORDER BY n.is_pinned DESC, n.updated_at DESC, n.id DESC"
         );
-        if query.folder.is_some() {
-            sql.push_str(" AND n.folder_id=?1");
-        }
-        if query.has_checklist.is_some() {
-            sql.push_str(" AND n.has_checklist=?2");
-        }
-        if query.has_attachments.is_some() {
-            sql.push_str(" AND n.has_attachments=?3");
-        }
-        if query.tag.is_some() {
-            sql.push_str(
-                " AND EXISTS(SELECT 1 FROM note_tags t WHERE t.note_id=n.id AND t.tag=?4)",
-            );
-        }
-        sql.push_str(" ORDER BY n.is_pinned DESC, n.updated_at DESC, n.id DESC");
         self.query_notes(
             &sql,
             params![
@@ -396,6 +392,17 @@ impl Store {
             ),
             [folder],
         )
+    }
+
+    pub fn tagged_notes(&self, tags: &[String]) -> Result<Vec<Note>, OfflineError> {
+        let mut notes = self.notes("all")?;
+        let mut query = self.db.prepare("SELECT note_id FROM note_tags WHERE tag=?1")?;
+        for tag in tags {
+            let ids = query.query_map([tag], |row| row.get::<_, String>(0))?
+                .collect::<Result<std::collections::HashSet<_>, _>>()?;
+            notes.retain(|note| !note.locked && ids.contains(&note.id));
+        }
+        Ok(notes)
     }
 
     pub fn find(&self, input: &str) -> Result<Vec<Note>, OfflineError> {
@@ -710,25 +717,10 @@ impl Store {
         update: &EditorUpdate,
         image: Option<(Image, &[u8])>,
     ) -> Result<(), OfflineError> {
-        let text = plain_text(snapshot);
-        let mut lines = text.lines().map(str::trim).filter(|line| !line.is_empty());
-        let title: String = lines.next().unwrap_or_default().chars().take(160).collect();
+        let (title, snippet, text, checklist, images) = summarize_note_snapshot(snapshot);
         if let Some(lock) = lock {
-            return self.persist_locked(
-                note_id, lock, snapshot, &title, state, update, image,
-            );
+            return self.persist_locked(note_id, lock, snapshot, &title, state, update, image);
         }
-        let snippet: String = lines
-            .take(2)
-            .collect::<Vec<_>>()
-            .join(" ")
-            .chars()
-            .take(240)
-            .collect();
-        let checklist = snapshot
-            .blocks
-            .iter()
-            .any(|block| matches!(block.kind, BlockKind::Checklist { .. }));
         let blob = image
             .as_ref()
             .map(|(image, _)| self.blob_path(&image.hash))
@@ -742,10 +734,8 @@ impl Store {
                 VALUES(?1,?2,'image','image.png','image/png',?3,?4,?5)",
                 params![image.id, note_id, image.size, image.hash, now()])?;
         }
-        let mut images = false;
         for block in &snapshot.blocks {
             if let BlockKind::Image { attachment_id } = &block.kind {
-                images = true;
                 if !tx.query_row(
                     "SELECT EXISTS(SELECT 1 FROM attachments WHERE id=?1 AND note_id=?2)",
                     params![attachment_id, note_id],
@@ -776,8 +766,8 @@ impl Store {
         {
             return Err(EditorError::StaleRevision.into());
         }
-        reindex(&tx, note_id)?;
         update_tags(&tx, note_id, &text)?;
+        reindex(&tx, note_id)?;
         crate::sync::enqueue_note_crdt(&tx, note_id, state, ts)?;
         tx.commit()?;
         Ok(())
@@ -943,6 +933,7 @@ fn read_note(row: &rusqlite::Row<'_>) -> rusqlite::Result<Note> {
         snippet: row.get(3)?,
         deleted: row.get(4)?,
         locked: row.get::<_, i64>(5)? != 0,
+        pinned: row.get(6)?,
     })
 }
 

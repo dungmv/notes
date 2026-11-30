@@ -1,0 +1,634 @@
+import AppKit
+import LocalAuthentication
+import NotesCore
+import SwiftUI
+
+struct Tag: Decodable, Identifiable {
+    let tag: String
+    let notes: Int
+    var id: String { tag }
+}
+
+struct DocumentGroup: Identifiable {
+    let blocks: [Block]
+    let id: String
+
+    static func groups(_ blocks: [Block], sortChecklist: Bool = false) -> [Self] {
+        var result: [Self] = []
+        var text: [Block] = []
+
+        func appendText() {
+            guard !text.isEmpty else { return }
+            let id = text[0].id
+            if sortChecklist {
+                var start = 0
+                while start < text.count {
+                    guard text[start].kind == "checklist" else { start += 1; continue }
+                    let end = start + text[start...].prefix { $0.kind == "checklist" }.count
+                    let cluster = Array(text[start..<end])
+                    text.replaceSubrange(start..<end, with: cluster.filter { $0.checked != true }
+                                         + cluster.filter { $0.checked == true })
+                    start = end
+                }
+            }
+            result.append(Self(blocks: text, id: id))
+            text.removeAll()
+        }
+        for block in blocks {
+            if block.content != nil {
+                text.append(block)
+            } else {
+                appendText()
+                result.append(Self(blocks: [block], id: block.id))
+            }
+        }
+        appendText()
+        return result
+    }
+}
+
+private struct LockInfo: Decodable {
+    let locked_note_ids: [String]
+}
+
+struct SyncInfo: Decodable {
+    let enabled: Bool
+    let unlocked: Bool
+    let authenticated: Bool
+    let email: String
+    let user_id: String
+    let server_url: String
+    let pending_outbox_count: Int
+}
+
+struct SyncDevice: Decodable, Identifiable {
+    let id: String
+    let device_name: String
+    let platform: String
+    let revoked_at: Int?
+    let is_current: Bool
+}
+
+struct SyncCredentials: Codable {
+    let amk_b64: String
+    var refresh_token: String
+}
+
+private struct SyncAuth: Decodable {
+    let amk_b64: String
+    let refresh_token: String
+    let recovery_key: String?
+}
+
+private struct SyncResult: Decodable {
+    let changed_note_ids: [String]
+}
+
+@MainActor
+final class LibraryModel: ObservableObject {
+    @Published var folders: [Folder] = []
+    @Published var notes: [NoteSummary] = []
+    @Published var tags: [Tag] = []
+    @Published var selectedTags: Set<String> = []
+    @Published var folderID = "all"
+    @Published var note: NoteSummary?
+    @Published var blocks: [Block] = []
+    @Published var query = ""
+    @Published var message: String?
+    @Published var startupError: String?
+    @Published var pending = false
+    @Published var editorEpoch = UUID()
+    @Published var focus: (id: String, offset: Int)?
+    @Published var syncInfo: SyncInfo?
+    @Published var devices: [SyncDevice] = []
+    @Published var recoveryKey: String?
+    @Published var busy = false
+    @Published var lockHint: String?
+    @Published var isUnlocked = false
+    @Published var checklistSort = false
+    @Published var linkQuery: String?
+    @Published var activeField: Field?
+
+    let root: URL
+    private let keychain: LibraryKeychain
+    private var session: DesktopSession?
+    private var revision: UInt64 = 0
+    private var pendingSave: (@MainActor () throws -> Void)?
+    private var credentials: SyncCredentials?
+    private var imageCache: [String: NSImage] = [:]
+    private var syncScheduled: Task<Void, Never>?
+    private var lockDeadline: Date?
+    weak var activeCanvas: CanvasTextView?
+    private let canvasViews = NSHashTable<CanvasTextView>.weakObjects()
+
+    func register(_ view: CanvasTextView) { canvasViews.add(view) }
+
+    func findInDocument(_ query: String) {
+        let views = orderedCanvasViews()
+        let start = views.firstIndex { $0 === activeCanvas } ?? 0
+        for view in views.dropFirst(start) + views.prefix(start) {
+            if view.find(query, afterSelection: view === activeCanvas) { return }
+        }
+        if activeCanvas?.find(query, afterSelection: false) != true { NSSound.beep() }
+    }
+
+    func moveCanvas(from view: CanvasTextView, forward: Bool) -> Bool {
+        let views = orderedCanvasViews()
+        guard let index = views.firstIndex(where: { $0 === view }) else { return false }
+        let destination = index + (forward ? 1 : -1)
+        guard views.indices.contains(destination) else { return false }
+        views[destination].focusAtEdge(first: forward)
+        return true
+    }
+
+    private func orderedCanvasViews() -> [CanvasTextView] {
+        let order = Dictionary(uniqueKeysWithValues: blocks.enumerated().map { ($0.element.id, $0.offset) })
+        let visible = canvasViews.allObjects.filter {
+            guard let id = $0.projection.lines.first?.field.id else { return false }
+            return $0.window != nil && order[id] != nil
+        }
+        return visible.sorted { lhs, rhs in
+            let a = lhs.projection.lines[0].field
+            let b = rhs.projection.lines[0].field
+            return (order[a.id] ?? 0, a.row ?? 0, a.column ?? 0) < (order[b.id] ?? 0, b.row ?? 0, b.column ?? 0)
+        }
+    }
+
+    func prepareToQuit() -> Bool {
+        if activeCanvas?.hasMarkedText() == true { activeCanvas?.unmarkText() }
+        guard pending else { return true }
+        let alert = NSAlert()
+        alert.messageText = "Ghi chú còn thay đổi chưa lưu"
+        alert.informativeText = "Bạn có thể quay lại để thử lưu, hoặc thoát và bỏ các thay đổi đang chờ."
+        alert.addButton(withTitle: "Quay lại ghi chú")
+        alert.addButton(withTitle: "Thoát và bỏ thay đổi")
+        return alert.runModal() == .alertSecondButtonReturn
+    }
+
+    init(root: URL) {
+        self.root = root
+        keychain = LibraryKeychain(root: root)
+    }
+
+    func start() {
+        guard session == nil else { return }
+        startupError = nil
+        do {
+            session = try DesktopSession.open(path: root.path, key: keychain.databaseKey())
+            try refresh()
+            checklistSort = try call("checklist_sort")
+            syncInfo = try call("sync_status")
+        } catch {
+            session = nil
+            startupError = error.localizedDescription
+            return
+        }
+        run {
+            if syncInfo?.enabled == true, let data = try keychain.read("sync") {
+                let saved = try JSONDecoder().decode(SyncCredentials.self, from: data)
+                syncInfo = try call("sync_unlock", ["amk_b64": saved.amk_b64, "refresh_token": saved.refresh_token])
+                credentials = saved
+                scheduleSync(after: 1)
+            }
+        }
+    }
+
+    func call<T: Decodable>(_ type: String, _ fields: [String: Any] = [:]) throws -> T {
+        guard !busy, let session else { throw NoteError(message: startupError ?? "Kho ghi chú chưa mở.") }
+        return try request(session, type, fields)
+    }
+
+    func command(_ type: String, _ fields: [String: Any] = [:]) throws {
+        let _: EmptyReply = try call(type, fields)
+    }
+
+    func run(_ action: () throws -> Void) {
+        do { try action() } catch { message = error.localizedDescription }
+    }
+
+    func refresh() throws {
+        folders = try call("folders")
+        tags = try call("tags_list")
+        try refreshNotes()
+    }
+
+    func refreshNotes() throws {
+        let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        if selectedTags.isEmpty {
+            notes = text.isEmpty ? try call("notes", ["folder": folderID]) : try call("find", ["query": text])
+        } else {
+            let tagged: [NoteSummary] = try call("tagged_notes", ["tags": selectedTags.sorted()])
+            if text.isEmpty { notes = tagged }
+            else {
+                let matches: [NoteSummary] = try call("find", ["query": text])
+                let ids = Set(tagged.map(\.id))
+                notes = matches.filter { ids.contains($0.id) }
+            }
+        }
+    }
+
+    func selectFolder(_ id: String) {
+        guard canLeaveEditor() else { return }
+        folderID = id
+        query = ""
+        selectedTags = []
+        run { try refreshNotes() }
+    }
+
+    private func canLeaveEditor() -> Bool {
+        guard !busy else { return false }
+        if let activeCanvas, activeCanvas.hasMarkedText() {
+            activeCanvas.unmarkText()
+        }
+        return !pending
+    }
+
+    func open(_ id: String, force: Bool = false) {
+        guard canLeaveEditor(), force || note?.id != id else { return }
+        run {
+            let next: NoteSummary = try call("note", ["id": id])
+            relockEditor()
+            note = next
+            clearEditor()
+            if next.locked {
+                lockHint = try call("lock_hint", ["id": id])
+            } else {
+                let snapshot: Snapshot = try call("open_note", ["id": id])
+                load(snapshot)
+            }
+        }
+    }
+
+    private func load(_ snapshot: Snapshot) {
+        revision = snapshot.revision
+        blocks = snapshot.blocks
+    }
+
+    private func clearEditor() {
+        blocks = []
+        imageCache.removeAll()
+        editorEpoch = UUID()
+        focus = nil
+        activeField = nil
+        activeCanvas = nil
+        canvasViews.removeAllObjects()
+        linkQuery = nil
+        lockHint = nil
+    }
+
+    private func accept(_ update: Update) throws {
+        guard update.base_revision == revision else {
+            throw NoteError(message: "Phiên bản trình soạn thảo đã thay đổi.")
+        }
+        var result = blocks
+        for patch in update.patches {
+            if patch.type == "delete", let id = patch.id {
+                result.removeAll { $0.id == id }
+            } else if let block = patch.block, let index = patch.index {
+                result.removeAll { $0.id == block.id }
+                result.insert(block, at: min(index, result.count))
+            }
+        }
+        revision = update.revision
+        blocks = result
+        if isUnlocked { lockDeadline = Date().addingTimeInterval(300) }
+    }
+
+    func apply(_ operations: [[String: Any]], focus newFocus: (String, Int)? = nil) {
+        guard !busy, !pending, note?.deleted == false, !operations.isEmpty else { return }
+        save {
+            let update: Update = try self.call("apply", [
+                "batch": ["revision": self.revision, "operations": operations]
+            ])
+            self.focus = newFocus.map { (id: $0.0, offset: $0.1) }
+            try self.accept(update)
+        }
+    }
+
+    func history(redo: Bool) {
+        guard !busy, !pending, note?.deleted == false, !blocks.isEmpty, activeCanvas?.hasMarkedText() != true else { return }
+        run {
+            let update: Update = try call("history", ["revision": revision, "redo": redo])
+            try accept(update)
+            didSave()
+        }
+    }
+
+    private func save(_ work: @escaping @MainActor () throws -> Void) {
+        do {
+            try work()
+            didSave()
+        } catch {
+            pendingSave = work
+            pending = true
+            message = error.localizedDescription
+        }
+    }
+
+    func retry() {
+        guard let work = pendingSave else { return }
+        save(work)
+    }
+
+    func discardPending() {
+        pendingSave = nil
+        pending = false
+        editorEpoch = UUID()
+    }
+
+    private func didSave() {
+        pendingSave = nil
+        pending = false
+        run {
+            if let id = note?.id { note = try call("note", ["id": id]) }
+            try refreshNotes()
+            tags = try call("tags_list")
+            if syncInfo?.enabled == true { syncInfo = try call("sync_status") }
+        }
+        scheduleSync(after: 1.5)
+    }
+
+    func pasteImage(_ data: Data, block: String, start: Int, end: Int) {
+        guard !busy, !pending else { return }
+        save {
+            let update: Update = try self.call("paste_image", [
+                "revision": self.revision, "id": block, "start": start, "end": end,
+                "png": data.base64EncodedString()
+            ])
+            try self.accept(update)
+        }
+    }
+
+    func image(_ id: String) -> NSImage? {
+        if let image = imageCache[id] { return image }
+        struct ImageData: Decodable { let data: String }
+        guard let reply: ImageData = try? call("image_data", ["id": id]),
+              let bytes = Data(base64Encoded: reply.data), let image = NSImage(data: bytes) else { return nil }
+        imageCache[id] = image
+        return image
+    }
+
+    func newNote(inInbox: Bool = false) {
+        guard canLeaveEditor() else { return }
+        run {
+            let destination = !inInbox && folders.contains { $0.id == folderID && $0.kind == "normal" }
+                ? folderID : "inbox"
+            let id: String = try call("create_note", ["folder": destination])
+            if inInbox || !selectedTags.isEmpty || !query.isEmpty || folderID == "trash"
+                || folders.contains(where: { $0.id == folderID && $0.kind == "smart" }) {
+                selectFolder(destination)
+            }
+            open(id)
+            if let block = blocks.first { focus = (block.id, 0) }
+            didSave()
+        }
+    }
+
+    func editNote(_ type: String, fields: [String: Any]) {
+        guard let id = note?.id, canLeaveEditor() else { return }
+        run {
+            try command(type, fields.merging(["id": id]) { current, _ in current })
+            if type == "set_deleted" { relockEditor(); note = nil; clearEditor() }
+            didSave()
+        }
+    }
+
+    func editFolder(name: String, smart: String? = nil, rename: Bool = false, parent: String? = nil) {
+        guard !busy else { return }
+        run {
+            if rename { try command("rename_folder", ["id": folderID, "name": name]) }
+            else if let smart {
+                let id: String = try call("create_smart_folder", ["name": name, "query": smart])
+                try refresh()
+                selectFolder(id)
+            } else {
+                var fields: [String: Any] = ["name": name]
+                if let parent { fields["parent"] = parent }
+                let id: String = try call("create_folder", fields)
+                try refresh()
+                selectFolder(id)
+            }
+            try refresh()
+            scheduleSync(after: 1.5)
+        }
+    }
+
+    func setChecklistSort(_ enabled: Bool) {
+        run {
+            try command("set_checklist_sort", ["enabled": enabled])
+            checklistSort = enabled
+        }
+    }
+
+    func links() -> [NoteSummary] {
+        guard !busy, let linkQuery else { return [] }
+        let candidates: [NoteSummary]? = linkQuery.isEmpty
+            ? try? call("notes", ["folder": "all"])
+            : try? call("find", ["query": linkQuery])
+        return Array((candidates ?? []).filter { $0.id != note?.id }.prefix(8))
+    }
+
+    func linkTitle(_ id: String?, fallback: String?) -> String {
+        if let fallback { return fallback }
+        guard let id, let target: NoteSummary = try? call("note", ["id": id]), !target.deleted else {
+            return "Ghi chú không khả dụng"
+        }
+        return target.displayTitle
+    }
+
+    func protection(_ type: String, fields: [String: Any], remember: String? = nil) {
+        guard let id = note?.id, canLeaveEditor() else { return }
+        run {
+            if type == "unlock_note" {
+                let snapshot: Snapshot = try call(type, fields.merging(["id": id]) { current, _ in current })
+                clearEditor()
+                load(snapshot)
+                isUnlocked = true
+                lockDeadline = Date().addingTimeInterval(300)
+            } else {
+                try command(type, fields.merging(["id": id]) { current, _ in current })
+                if type != "lock_change_password" { open(id, force: true) }
+                if type == "lock_change_password" || type == "lock_remove_protection" {
+                    try keychain.remove("note:" + id, biometric: true)
+                }
+            }
+            if let remember { try keychain.save(Data(remember.utf8), as: "note:" + id, biometric: true) }
+            try refreshNotes()
+        }
+    }
+
+    func unlockWithTouchID() {
+        guard let id = note?.id else { return }
+        let context = LAContext()
+        context.localizedReason = "Mở khóa ghi chú"
+        guard context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil) else {
+            message = "Touch ID chưa khả dụng. Hãy dùng mật khẩu ghi chú."
+            return
+        }
+        Task {
+            do {
+                let passphrase = try await Task.detached { [keychain] in
+                    try keychain.read("note:" + id, context: context).flatMap { String(data: $0, encoding: .utf8) }
+                }.value
+                guard note?.id == id else { return }
+                guard let passphrase else {
+                    throw NoteError(message: "Hãy mở bằng mật khẩu và bật tùy chọn Touch ID cho ghi chú này.")
+                }
+                protection("unlock_note", fields: ["passphrase": passphrase])
+            } catch { message = error.localizedDescription }
+        }
+    }
+
+    private func relockEditor() {
+        guard isUnlocked, let id = note?.id else { return }
+        run { try command("relock_note", ["id": id]) }
+        isUnlocked = false
+        lockDeadline = nil
+    }
+
+    func lockNow() {
+        guard isUnlocked else { return }
+        discardPending()
+        relockEditor()
+        clearEditor()
+        if let id = note?.id { run { lockHint = try call("lock_hint", ["id": id]) } }
+    }
+
+    func checkLockTimeout() {
+        if let lockDeadline, lockDeadline <= Date() { lockNow() }
+    }
+
+    func transfer(_ format: String, importing: Bool) {
+        guard canLeaveEditor(), importing || note?.locked == false else { return }
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.canCreateDirectories = !importing
+        panel.prompt = importing ? "Nhập" : "Xuất"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        run {
+            if importing {
+                var fields = ["path": url.path, "format": format]
+                if folders.contains(where: { $0.id == folderID && $0.kind == "normal" }) {
+                    fields["parent"] = folderID
+                }
+                let ids: [String] = try call("import_folder", fields)
+                try refresh()
+                message = "Đã nhập \(ids.count) ghi chú."
+                scheduleSync(after: 1.5)
+            } else if let id = note?.id {
+                let path: String = try call("export_note", ["id": id, "format": format, "dir": url.path])
+                NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
+            }
+        }
+    }
+
+    func scheduleSync(after delay: Double) {
+        guard syncInfo?.authenticated == true, syncInfo?.unlocked == true else { return }
+        syncScheduled?.cancel()
+        syncScheduled = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(delay)) } catch { return }
+            self?.sync(quiet: true)
+        }
+    }
+
+    private func persistSyncToken(force: Bool = false) throws {
+        guard var credentials else { return }
+        let token: String? = try call("sync_refresh_token")
+        guard let token else {
+            try keychain.remove("sync")
+            self.credentials = nil
+            return
+        }
+        guard force || token != credentials.refresh_token else { return }
+        credentials.refresh_token = token
+        try keychain.save(JSONEncoder().encode(credentials), as: "sync")
+        self.credentials = credentials
+    }
+
+    private func syncAction<T: Decodable & Sendable>(_ type: String, fields: [String: String] = [:],
+                                                      quiet: Bool = false, persist: Bool = true,
+                                                      receive: @escaping (T) throws -> Void) {
+        guard !busy, !pending, !isUnlocked, activeCanvas?.hasMarkedText() != true, let session else { return }
+        busy = true
+        Task {
+            let outcome = await Task.detached { () -> Result<T, Error> in
+                Result { try request(session, type, fields) }
+            }.value
+            busy = false
+            do {
+                syncInfo = try call("sync_status")
+                if persist { try persistSyncToken() }
+                try receive(outcome.get())
+            } catch {
+                if !quiet { message = error.localizedDescription }
+            }
+        }
+    }
+
+    func sync(quiet: Bool = false) {
+        guard syncInfo?.authenticated == true, syncInfo?.unlocked == true else { return }
+        syncAction("sync_now", quiet: quiet) { (result: SyncResult) in
+            if let id = self.note?.id, result.changed_note_ids.contains(id) {
+                self.note = try self.call("note", ["id": id])
+                let snapshot: Snapshot = try self.call("open_note", ["id": id])
+                self.load(snapshot)
+            }
+            try self.refresh()
+        }
+    }
+
+    func authenticate(_ operation: String, server: String, email: String, passphrase: String, recovery: String) {
+        let server = server.trimmingCharacters(in: .whitespacesAndNewlines)
+        let email = email.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let info = syncInfo, !info.user_id.isEmpty,
+           (info.email.caseInsensitiveCompare(email) != .orderedSame
+             || info.server_url.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+                != server.trimmingCharacters(in: CharacterSet(charactersIn: "/"))) {
+            message = "Kho này đã liên kết với một tài khoản và máy chủ. Hãy mở kho riêng để dùng tài khoản khác."
+            return
+        }
+        if let locked: LockInfo = try? call("lock_status"), !locked.locked_note_ids.isEmpty {
+            message = "Kho còn ghi chú khóa. Bỏ bảo vệ các ghi chú trước khi bật đồng bộ."
+            return
+        }
+        var fields = ["server_url": server, "email": email, "device_name": Host.current().localizedName ?? "Mac",
+                      "platform": "macos"]
+        if operation == "sync_recover" {
+            fields["recovery_key"] = recovery
+            fields["new_passphrase"] = passphrase
+        } else { fields["passphrase"] = passphrase }
+        syncAction(operation, fields: fields, persist: false) { (auth: SyncAuth) in
+            self.credentials = SyncCredentials(amk_b64: auth.amk_b64, refresh_token: auth.refresh_token)
+            self.recoveryKey = auth.recovery_key
+            try self.persistSyncToken(force: true)
+            self.scheduleSync(after: 0.5)
+        }
+    }
+
+    func signOut() {
+        guard !busy else { return }
+        run {
+            try keychain.remove("sync")
+            syncInfo = try call("sync_clear")
+            credentials = nil
+            devices = []
+        }
+    }
+
+    func changeSyncPassword(current: String, new: String) {
+        syncAction("sync_change_password", fields: ["current_passphrase": current, "new_passphrase": new]) {
+            (_: EmptyReply) in self.message = "Đã đổi mật khẩu đồng bộ."
+        }
+    }
+
+    func loadDevices() {
+        syncAction("sync_list_devices") { (items: [SyncDevice]) in self.devices = items }
+    }
+
+    func revoke(_ id: String) {
+        syncAction("sync_revoke_device", fields: ["target_device_id": id]) {
+            (_: EmptyReply) in self.loadDevices()
+        }
+    }
+}

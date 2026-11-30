@@ -155,6 +155,7 @@ fn encrypt_database_file(db_path: &Path, key: &[u8; 32]) -> Result<(), OfflineEr
     // để không vi phạm khóa ngoại.
     for table in [
         "attachments",
+        "note_tags",
         "notes",
         "folders",
         "notes_fts",
@@ -170,6 +171,7 @@ fn encrypt_database_file(db_path: &Path, key: &[u8; 32]) -> Result<(), OfflineEr
         "folders",
         "notes",
         "attachments",
+        "note_tags",
         "preferences",
         "sync_config",
         "sync_outbox",

@@ -273,11 +273,15 @@ impl Store {
     pub fn export_pdf(&self, id: &str, out_dir: &Path) -> Result<PathBuf, OfflineError> {
         use printpdf::*;
         let (title, blocks) = self.note_blocks(id)?;
-        let font_path = ["arial.ttf", "segoeui.ttf", "calibri.ttf"]
-            .iter()
-            .map(|name| Path::new("C:\\Windows\\Fonts").join(name))
-            .find(|path| path.is_file())
-            .ok_or(OfflineError::Invalid)?;
+        let paths = [
+            "/System/Library/Fonts/Supplemental/Arial.ttf",
+            "/Library/Fonts/Arial.ttf",
+            r"C:\Windows\Fonts\arial.ttf",
+            r"C:\Windows\Fonts\segoeui.ttf",
+            r"C:\Windows\Fonts\calibri.ttf",
+        ];
+        let font_path = paths.iter().map(Path::new)
+            .find(|path| path.is_file()).ok_or(OfflineError::Invalid)?;
         let font_bytes = fs::read(&font_path)?;
         let mut font_warnings = Vec::new();
         let parsed = ParsedFont::from_bytes(&font_bytes, 0, &mut font_warnings)

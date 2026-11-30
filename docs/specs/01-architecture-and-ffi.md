@@ -70,7 +70,7 @@ notes/
 
 ### 3.1. Công cụ Binding
 
-- **macOS & iOS (Swift)**: Dùng **Mozilla UniFFI** (`uniffi-bindgen generate --language swift`). Tạo ra `NotesCore.xcframework` (Universal binary `arm64` + `x86_64` cho macOS, và `arm64` cho iOS).
+- **macOS & iOS (Swift)**: Dùng **Mozilla UniFFI** (`uniffi-bindgen generate --language swift`). Tạo ra `NotesCore.xcframework` (`arm64` cho macOS Apple Silicon và iOS).
 - **Android (Kotlin)**: Dùng **UniFFI** (`--language kotlin`).
 - **Windows (C# / WinUI 3)**:
   - **Lựa chọn ưu tiên**: `uniffi-bindgen-cs` (cộng đồng UniFFI C# generator) để dùng chung một file định nghĩa UDL / proc-macro `#[uniffi::export]` với Swift và Kotlin.

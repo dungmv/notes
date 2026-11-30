@@ -170,21 +170,37 @@ public sealed partial class MainPage
     {
         if (offline is null || currentFolder is null) return;
         var query = GlobalSearch.Text.Trim();
+        ClearSearchButton.IsEnabled = GlobalSearch.Text.Length != 0;
         var notes = query.Length == 0
             ? offline.Call<NoteItem[]>(new { type = "notes", folder = currentFolder.Id })
             : offline.Call<NoteItem[]>(new { type = "find", query });
         refreshing = true;
         try
         {
-            NoteList.ItemsSource = notes;
-            GalleryList.ItemsSource = notes;
+            var today = DateTime.Today;
+            NoteGroups.Source = notes.OrderByDescending(note => note.Pinned)
+                .ThenByDescending(note => note.UpdatedAt)
+                .GroupBy(note => NoteGroup(note, today)).ToArray();
             NoteList.SelectedItem = notes.FirstOrDefault(note => note.Id == currentNote?.Id);
-            GalleryList.SelectedItem = galleryMode ? NoteList.SelectedItem : null;
-            NoteList.Visibility = galleryMode ? Visibility.Collapsed : Visibility.Visible;
-            GalleryList.Visibility = galleryMode ? Visibility.Visible : Visibility.Collapsed;
         }
         finally { refreshing = false; }
+        EmptyNoteList.Text = query.Length == 0 ? "Chưa có ghi chú" : "Không tìm thấy ghi chú";
+        EmptyNoteList.Visibility = notes.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         UpdateFolderActions();
+    }
+
+    private static string NoteGroup(NoteItem note, DateTime today)
+    {
+        if (note.Pinned) return "Đã ghim";
+        if (note.UpdatedDate is not { } updated) return "Ghi chú";
+        var daysAgo = (today - updated.Date).Days;
+        return daysAgo switch
+        {
+            <= 0 => "Hôm nay",
+            <= 7 => "7 ngày trước",
+            <= 30 => "30 ngày trước",
+            _ => updated.ToString("Y"),
+        };
     }
 
     private void SetCurrent(NoteItem? note)
@@ -255,9 +271,17 @@ public sealed partial class MainPage
 
     private void SearchChanged(object sender, TextChangedEventArgs args)
     {
+        ClearSearchButton.IsEnabled = GlobalSearch.Text.Length != 0;
         if (offline is null) return;
         refreshTimer?.Stop();
         refreshTimer?.Start();
+    }
+
+    private void ClearSearchClick(object sender, RoutedEventArgs args)
+    {
+        GlobalSearch.Focus(FocusState.Programmatic);
+        TagList.SelectedItem = null;
+        GlobalSearch.Text = "";
     }
 
     private void NoteChanged(object sender, SelectionChangedEventArgs args)
@@ -669,9 +693,7 @@ public sealed partial class MainPage
         RefreshNotes();
     }
 
-    // ---- Tổ chức nâng cao: bảng, tag, Smart Folders, Gallery (M4-W.4) ----
-
-    private bool galleryMode;
+    // ---- Tổ chức nâng cao: bảng, tag và Smart Folders (M4-W.4) ----
 
     private void InsertTableClick(object sender, RoutedEventArgs args)
     {
@@ -795,13 +817,6 @@ public sealed partial class MainPage
         if (refreshing || offline is null || TagList.SelectedItem is not TagCountDto tag) return;
         GlobalSearch.Text = $"#{tag.Tag}";
         GlobalSearch.Focus(FocusState.Programmatic);
-    }
-
-    private void ViewToggleClick(object sender, RoutedEventArgs args)
-    {
-        galleryMode = !galleryMode;
-        ViewToggle.Content = galleryMode ? "Danh sách" : "Gallery";
-        RefreshNotes();
     }
 
     // ---- Import/Export (M4-W.5) ----

@@ -1,0 +1,25 @@
+# M4-W.10.3 · Tích hợp một canvas vào editor thư viện
+
+[Kế hoạch M4-W.10](../plans/20261201010453-windows-single-canvas-and-note-list.md)
+
+**Trạng thái** — Bị chặn
+
+## Phạm vi
+
+Thay projection phân khúc và editor riêng từng ô bằng host đã kiểm chứng trong luồng mở ghi chú chính. Ánh xạ caret và hai đầu vùng chọn giữa Rich Edit và ID block/ô/offset UTF-16. Dùng helper UTF-16 hiện có, batch `EditorOp` và patch từ Rust qua [OfflineSession](../../clients/windows/Notes/OfflineSession.cs). Gắn undo/redo của giao dịch Rust với phục hồi vùng chọn. Tận dụng luồng chờ hết composition, retry/discard và reload sau sync trong WinUI.
+
+## Phụ thuộc
+
+[M4-W.10.2](./m4-windows-10-2-rich-edit-prototype.md) đạt và host đã được chốt. Dùng [editor Rust](../../core/notes-app/src/editor.rs), luồng lưu Windows và fixture ghi chú hiện có. Tiếp tục ca xuyên khối còn mở của [M4-W.9.3](./m4-windows-9-3-canvas-cross-block-editing.md).
+
+## Tiêu chí nghiệm thu
+
+- [ ] Mở ghi chú có đủ các loại block cũ trong một vùng nhập. Điều hướng bằng chuột/phím và Shift+mũi tên xuyên ô bảng, ảnh và thẻ liên kết; ảnh và thẻ liên kết chọn/xóa theo khối. Phím mở link và chỉnh hàng/cột tác động đúng đối tượng.
+- [ ] Xóa và gõ đè vùng chọn xuyên đoạn, checklist, ô và block nhúng đều qua một batch lưu cho mỗi thao tác. Một lần undo phục hồi đúng cấu trúc, marks, hai đầu vùng chọn và nội dung. Redo áp lại đúng kết quả. Format chỉ áp vào phần văn bản được chọn, gồm cả phần trong ô.
+- [ ] Title → Body khi Enter, Backspace gộp đoạn văn kề, Return/Shift+Return/Tab/Shift+Tab và toggle checklist hoạt động đúng. Tự sắp checklist giữ đúng mục đang thao tác. Dán ảnh và chèn liên kết tại caret, lưu và mở lại đúng vị trí.
+- [ ] Thử fixture cũ, sửa đúng ô cạnh emoji, tìm trong note, chuyển note qua lại giữ vùng chọn. Patch từ phiên khác chờ hết composition rồi khôi phục con trỏ/vùng chọn theo ID và offset hợp lệ. Ca lỗi commit, retry và bỏ bản chờ giữ nhất quán nội dung, revision và lịch sử.
+- [ ] Build và chạy replay M0 cùng ca kiểm chứng đường mở/lưu thật qua UI. Ghi kết quả và nợ kỹ thuật phát hiện vào task và sổ nợ.
+
+## Tiến độ ngày 01/12/2026
+
+Hai host trong [M4-W.10.2](./m4-windows-10-2-rich-edit-prototype.md) đều chỉnh điểm đầu hoặc cuối của vùng chọn xuyên ô về ranh giới hàng. Đường lưu ô và undo bảng qua Rust có bằng chứng ở prototype. Điều kiện mở tích hợp là chọn được host và cách ánh xạ vùng chọn đáp ứng spec, rồi kiểm chứng bằng chuột, bàn phím và IME.

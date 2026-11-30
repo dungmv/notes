@@ -16,7 +16,7 @@ pub const ALL: &str = "all";
 pub const INBOX: &str = "inbox";
 pub const TRASH: &str = "trash";
 const SCHEMA_VERSION: u32 = 6;
-const NOTE_COLUMNS: &str = "n.id,n.folder_id,n.title,n.snippet,n.deleted_at IS NOT NULL,n.is_locked,n.is_pinned";
+const NOTE_COLUMNS: &str = "n.id,n.folder_id,n.title,n.snippet,n.deleted_at IS NOT NULL,n.is_locked,n.is_pinned,n.updated_at";
 
 #[derive(Debug, thiserror::Error)]
 pub enum OfflineError {
@@ -82,6 +82,7 @@ pub struct Note {
     deleted: bool,
     locked: bool,
     pinned: bool,
+    updated_at: i64,
 }
 
 impl Note {
@@ -934,6 +935,7 @@ fn read_note(row: &rusqlite::Row<'_>) -> rusqlite::Result<Note> {
         deleted: row.get(4)?,
         locked: row.get::<_, i64>(5)? != 0,
         pinned: row.get(6)?,
+        updated_at: row.get(7)?,
     })
 }
 

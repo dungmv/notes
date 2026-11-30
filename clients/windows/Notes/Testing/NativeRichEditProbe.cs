@@ -1,0 +1,120 @@
+#if DEBUG
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+
+namespace Notes;
+
+// Probe the Windows desktop Rich Edit host with the same bytes used by RichEditBox.
+internal static class NativeRichEditProbe
+{
+    private const uint ExGetSelection = 0x0400 + 52;
+    private const uint ExSetSelection = 0x0400 + 55;
+    private const uint StreamIn = 0x0400 + 73;
+    private const uint FindTextExUnicode = 0x0400 + 124;
+    private const int SearchDown = 1;
+    private const int FormatRtf = 2;
+    private const uint Multiline = 0x0004;
+
+    internal static string[] Run(byte[] rtf)
+    {
+        var path = Path.Combine(Environment.SystemDirectory, "msftedit.dll");
+        var module = NativeLibrary.Load(path);
+        try
+        {
+            var window = CreateWindowEx(0, "RICHEDIT50W", "", Multiline, 0, 0, 640, 480, 0, 0, 0, 0);
+            if (window == 0) throw new InvalidOperationException($"CreateWindowEx RICHEDIT50W: {Marshal.GetLastPInvokeError()}.");
+            try
+            {
+                Load(window, rtf);
+                var before = Find(window, "Trước bảng");
+                var cell = Find(window, "A1 Tiếng Việt 😀");
+                var after = Find(window, "Sau bảng");
+                return
+                [
+                    $"Win32 msftedit.dll {FileVersionInfo.GetVersionInfo(path).FileVersion}.",
+                    Select(window, before.Start + 2, cell.Start + 2),
+                    Select(window, cell.Start + 2, after.Start + 2),
+                    Select(window, cell.Start + 1, cell.Start + 2),
+                ];
+            }
+            finally { DestroyWindow(window); }
+        }
+        finally { NativeLibrary.Free(module); }
+    }
+
+    private static void Load(nint window, byte[] rtf)
+    {
+        var offset = 0;
+        StreamReader read = (nuint _, nint buffer, int capacity, out int count) =>
+        {
+            count = Math.Min(capacity, rtf.Length - offset);
+            Marshal.Copy(rtf, offset, buffer, count);
+            offset += count;
+            return 0;
+        };
+        var stream = new EditStream { Callback = Marshal.GetFunctionPointerForDelegate(read) };
+        SendStream(window, StreamIn, FormatRtf, ref stream);
+        GC.KeepAlive(read);
+        if (stream.Error != 0) throw new InvalidOperationException($"EM_STREAMIN: {stream.Error}.");
+    }
+
+    private static CharRange Find(nint window, string text)
+    {
+        var search = new FindText { Range = new CharRange(0, -1), Text = text };
+        if (SendFind(window, FindTextExUnicode, SearchDown, ref search) < 0)
+            throw new InvalidOperationException($"Win32 TOM thiếu văn bản: {text}.");
+        return search.Match;
+    }
+
+    private static string Select(nint window, int start, int end)
+    {
+        var selection = new CharRange(start, end);
+        SendRange(window, ExSetSelection, 0, ref selection);
+        SendRange(window, ExGetSelection, 0, ref selection);
+        return $"Win32 yêu cầu {start}–{end}, nhận {selection.Start}–{selection.End}.";
+    }
+
+    [UnmanagedFunctionPointer(CallingConvention.Winapi)]
+    private delegate uint StreamReader(nuint cookie, nint buffer, int capacity, out int count);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct CharRange(int start, int end)
+    {
+        public int Start = start;
+        public int End = end;
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode, Pack = 4)]
+    private struct FindText
+    {
+        public CharRange Range;
+        [MarshalAs(UnmanagedType.LPWStr)] public string Text;
+        public CharRange Match;
+    }
+
+    [StructLayout(LayoutKind.Sequential, Pack = 4)]
+    private struct EditStream
+    {
+        public nuint Cookie;
+        public uint Error;
+        public nint Callback;
+    }
+
+    [DllImport("user32.dll", EntryPoint = "CreateWindowExW", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern nint CreateWindowEx(uint extendedStyle, string className, string title, uint style,
+        int x, int y, int width, int height, nint parent, nint menu, nint instance, nint parameter);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool DestroyWindow(nint window);
+
+    [DllImport("user32.dll", EntryPoint = "SendMessageW")]
+    private static extern nint SendStream(nint window, uint message, nint format, ref EditStream stream);
+
+    [DllImport("user32.dll", EntryPoint = "SendMessageW", CharSet = CharSet.Unicode)]
+    private static extern nint SendFind(nint window, uint message, nint flags, ref FindText search);
+
+    [DllImport("user32.dll", EntryPoint = "SendMessageW")]
+    private static extern nint SendRange(nint window, uint message, nint parameter, ref CharRange range);
+}
+#endif

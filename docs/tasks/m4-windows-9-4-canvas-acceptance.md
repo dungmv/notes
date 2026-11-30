@@ -1,5 +1,7 @@
 # M4.W.9.4 · Nghiệm thu canvas và cập nhật nợ
 
+**Cập nhật 01/12/2026** — Kết quả bên dưới là baseline trước thay đổi spec. Ca IME, Narrator và MSIX còn mở tiếp tục tại [M4-W.10.5](./m4-windows-10-5-windows-acceptance.md).
+
 **Phụ thuộc** — [M4-W.9.1](./m4-windows-9-1-canvas-projection-mapping.md), [M4-W.9.2](./m4-windows-9-2-canvas-checklists.md), [M4-W.9.3](./m4-windows-9-3-canvas-cross-block-editing.md). Kết quả ghép vào biên bản [M4-W.8](./m4-windows-8-desktop-acceptance.md) — canvas phải đạt trước khi nghiệm thu Desktop 1.0 phần Windows.
 
 ## Phạm vi

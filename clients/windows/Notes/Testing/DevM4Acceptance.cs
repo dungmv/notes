@@ -143,15 +143,32 @@ public sealed partial class MainPage
                 "Imported note keeps the image");
             passed.Add("Markdown export/import round trip with table and image folder");
 
-            // 6. Gallery toggle.
-            ViewToggleClick(ViewToggle, new RoutedEventArgs());
-            Require(GalleryList.Visibility == Visibility.Visible &&
-                NoteList.Visibility == Visibility.Collapsed, "Gallery view shown");
-            Require(GalleryList.ItemsSource is IEnumerable<NoteItem> cards && cards.Any(),
-                "Gallery cards filled");
-            ViewToggleClick(ViewToggle, new RoutedEventArgs());
-            Require(NoteList.Visibility == Visibility.Visible, "List view restored");
-            passed.Add("Gallery/List view toggle");
+            // 6. Grouped note list, search and clear.
+            offline.Call(new { type = "set_pinned", id = note.Id, pinned = true });
+            RefreshNotes();
+            Require(NoteList.Items[0] is NoteItem first && first.Id == note.Id && first.Pinned &&
+                first.UpdatedDate is not null && (NoteList.SelectedItem as NoteItem)?.Id == first.Id,
+                "Pinned note appears first with its date and keeps selection");
+            GlobalSearch.Text = "nevermatchingquery";
+            RefreshNotes();
+            Require(NoteList.Items.Count == 0 && EmptyNoteList.Visibility == Visibility.Visible &&
+                ClearSearchButton.IsEnabled, "Empty result keeps search and clear available");
+            ClearSearchClick(ClearSearchButton, new RoutedEventArgs());
+            RefreshNotes();
+            Require(GlobalSearch.Text.Length == 0 && !ClearSearchButton.IsEnabled &&
+                EmptyNoteList.Visibility == Visibility.Collapsed &&
+                NoteList.SelectedItem is NoteItem selected && selected.Id == note.Id,
+                "Clear restores the list and the selected note");
+            RefreshFolders(smart);
+            GlobalSearch.Text = "nevermatchingquery";
+            RefreshNotes();
+            ClearSearchClick(ClearSearchButton, new RoutedEventArgs());
+            RefreshNotes();
+            var smartIds = offline.Call<NoteItem[]>(new { type = "smart_folder_notes", id = smart })
+                .Select(item => item.Id).ToHashSet();
+            Require(currentFolder?.Id == smart && smartIds.SetEquals(NoteList.Items.Cast<NoteItem>().Select(item => item.Id)),
+                "Clear restores the selected Smart Folder's filters");
+            passed.Add("Single note list, pinned ordering, search and clear");
 
             WriteM4Result(root, passed, null);
         }

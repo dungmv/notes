@@ -1,0 +1,23 @@
+# M4-W.10.4 · Chuẩn hóa nhịp dòng trong canvas
+
+[Kế hoạch M4-W.10](../plans/20261201010453-windows-single-canvas-and-note-list.md)
+
+**Trạng thái** — Bị chặn
+
+## Phạm vi
+
+Áp nhịp dòng của [spec editor §2.3](../specs/03-features-and-editor.md#23-canvas-soạn-thảo-liền-mạch-single-canvas-editing) trong lớp định dạng của host Rich Edit đã tích hợp. Quy đổi từ pt sang đơn vị mà API bố cục sử dụng. Đo bằng tài liệu có Body dài tự xuống hàng, Title, Heading, Subheading, mục đánh số/thụt lề, checklist và đoạn trống sau Title hoặc ở cuối ghi chú.
+
+## Phụ thuộc
+
+[M4-W.10.3](./m4-windows-10-3-single-canvas-integration.md) và khả năng kiểm chứng line layout trên host đã chọn.
+
+## Tiêu chí nghiệm thu
+
+- [ ] Đo 0 pt sau Body, mục danh sách và checklist. Dòng tự xuống hàng thêm tối đa 1 pt so với chiều cao tự nhiên của font. Đo đoạn trống đúng một dòng Body, gồm cả sau Title và cuối ghi chú.
+- [ ] Title và các cấp Heading phân biệt bằng cỡ chữ và độ đậm, với tối đa 3 pt sau đoạn. Giữ căn lề, đánh số, cấp thụt lề, marks và vị trí caret sau khi dựng lại layout hoặc áp patch. Các đoạn dùng chung bề mặt không có viền input riêng.
+- [ ] Ghi giá trị API, đơn vị và kết quả quan sát theo chiều rộng cửa sổ và DPI kiểm thử, gồm ít nhất một cấu hình tăng scale. Lưu fixture và bằng chứng đo/ảnh để dùng lại khi nghiệm thu.
+
+## Tiến độ ngày 01/12/2026
+
+Chờ [M4-W.10.3](./m4-windows-10-3-single-canvas-integration.md) tích hợp host. Bước đầu sau khi có host là đo dòng Body tự xuống hàng và đoạn trống ngay sau Title ở hai mức scale.

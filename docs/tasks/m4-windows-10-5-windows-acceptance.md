@@ -1,0 +1,27 @@
+# M4-W.10.5 · Nghiệm thu danh sách và canvas Windows
+
+[Kế hoạch M4-W.10](../plans/20261201010453-windows-single-canvas-and-note-list.md)
+
+**Trạng thái** — Bị chặn
+
+## Phạm vi
+
+Chạy [spec editor §0–3](../specs/03-features-and-editor.md) trên bản WinUI thực và MSIX. Đối chiếu fixture chung và [baseline M2](../m2-windows-acceptance.md)/[M4-W.9](./m4-windows-9-4-canvas-acceptance.md). Tổng hợp các ca còn mở của W.9.4 vào [M4-W.8](./m4-windows-8-desktop-acceptance.md).
+
+## Phụ thuộc
+
+[M4-W.10.1](./m4-windows-10-1-note-list.md), [M4-W.10.3](./m4-windows-10-3-single-canvas-integration.md), [M4-W.10.4](./m4-windows-10-4-editor-line-spacing.md), MSIX từ [M4-W.6](./m4-windows-6-windows-installer-and-upgrade.md) và phiên Windows tương tác có Telex, UniKey đã đối chứng, Narrator và môi trường sync hai thiết bị.
+
+## Tiêu chí nghiệm thu
+
+- [ ] Chạy build WinUI, `--m0-verify`, `--verify-m1`, `--verify-m3`, `--verify-m4` và [verify-windows-m2.ps1](../../scripts/verify-windows-m2.ps1) với app và fixture tool đã build. Ghi riêng kết quả harness và ca UI trên MSIX cài thật, gồm lưu bền sau khi dừng app ngay sau ACK.
+- [ ] Trên MSIX, chạy ba trạng thái danh sách, sửa ô, kéo chọn và Shift+mũi tên xuyên khối, xóa/gõ đè, undo/redo, tìm kiếm, checklist, dán ảnh/liên kết và đổi ghi chú. Rà lại khóa/auto-lock, Quick Note, import/export và nâng cấp dữ liệu. Hai thiết bị giữ các chỉnh sửa độc lập khi đồng bộ, kể cả khi một bên có composition đang diễn ra.
+- [ ] Vietnamese Telex tích hợp và UniKey đã gõ được tiếng Việt trong ca đối chứng. Thử commit/hủy và patch đến trong lúc gõ ở đoạn văn và ô bảng, kể cả cạnh emoji. Kiểm tra Narrator nhận một vùng soạn thảo, đọc được ngữ cảnh ô, checkbox, liên kết và giữ điều hướng bàn phím.
+- [ ] Đo p50/p95 trên fixture khoảng 130 KB theo cùng cách đo M2/M4-W.9, gồm 40 lần sửa ký tự và tách ACK khỏi edit-to-projection. Ghi thêm số đo sửa bảng và áp patch xuyên khối. Đối chiếu không thoái lui so với baseline cùng điều kiện, ghi cấu hình máy, bản build, dữ liệu và ca chưa đạt.
+- [ ] Ghi kết quả vào nghiệm thu M4-W.8. Cập nhật TD-009, TD-011, TD-013, TD-014 và TD-026 theo bằng chứng, ghi mục mới nếu phát sinh. Chỉ đóng tiêu chí khi ca tương ứng đạt trên môi trường yêu cầu.
+
+## Tiến độ ngày 01/12/2026
+
+Build WinUI x64 self-contained Debug đạt. Replay M0 đạt ở revision 8. Harness M1 và M4 dev đạt 6/6 mỗi bộ. Bộ Rust offline đạt 7 ca, với benchmark có sẵn được đánh dấu bỏ qua mặc định. Đã chụp ba trạng thái danh sách trong kho thử. [Replay M0](../../target/w10-evidence/m0-replay-result.json) · [Bằng chứng M4-W.10.1](./m4-windows-10-1-note-list.md)
+
+Ma trận canvas, nhịp dòng, IME, Narrator và MSIX chờ M4-W.10.2 đến M4-W.10.4. Bằng chứng hiện có áp dụng cho bản standalone Debug.

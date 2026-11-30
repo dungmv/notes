@@ -41,6 +41,14 @@ public partial class App : Application
     /// <param name="args">Details about the launch request and process.</param>
     protected override void OnLaunched(Microsoft.UI.Xaml.LaunchActivatedEventArgs args)
     {
+#if DEBUG
+        if (Environment.GetCommandLineArgs().Contains("--rich-edit-prototype"))
+        {
+            _window = new RichEditPrototype();
+            _window.Activate();
+            return;
+        }
+#endif
         _window = new MainWindow();
         MainWindow = _window;
         _window.Activate();

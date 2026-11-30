@@ -429,14 +429,22 @@ fn locking_scrubs_tags_and_remove_protection_restores() {
     store.apply(&mut editor, batch(0, vec![replace(
         &block, 0, 0, "Ghi chú riêng tư
 #cong-viec")])).unwrap();
+    let png = include_bytes!("../../../fixtures/m1/pixel.png");
+    store.paste_image(&mut editor, 1, block, 0, 0, png).unwrap();
+    let attachments = store
+        .create_smart_folder("Đính kèm", r#"{"has_attachments":true}"#)
+        .unwrap();
+    assert_eq!(store.smart_folder_notes(&attachments).unwrap().len(), 1);
     assert_eq!(store.tags().unwrap()[0].tag, "cong-viec");
 
     store.lock_note(&id, "mat-khau", None).unwrap();
     assert!(store.tags().unwrap().is_empty());
     assert!(store.find("#cong-viec").unwrap().is_empty());
+    assert!(store.smart_folder_notes(&attachments).unwrap().is_empty());
 
     store.remove_protection(&id, "mat-khau").unwrap();
     assert_eq!(store.tags().unwrap()[0].tag, "cong-viec");
+    assert_eq!(store.smart_folder_notes(&attachments).unwrap().len(), 1);
     let restored = serde_json::to_value(&store.find("#cong-viec").unwrap()[0]).unwrap();
     assert_eq!(restored["id"].as_str().unwrap(), id);
 }

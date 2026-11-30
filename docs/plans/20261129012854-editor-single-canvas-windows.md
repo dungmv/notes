@@ -1,5 +1,7 @@
 # Editor canvas liền mạch — Windows (M4-W.9)
 
+**Cập nhật 01/12/2026** — Các kết quả bên dưới là baseline của canvas phân khúc. [M4-W.10](./20261201010453-windows-single-canvas-and-note-list.md) tiếp tục các ca xuyên khối và nghiệm thu còn mở theo spec mới, với một vùng nhập cho cả ghi chú.
+
 ## Mục tiêu
 
 Editor WinUI hiện dựng một `RichEditBox` cho từng block — mỗi đoạn, mỗi mục checklist, mỗi ô bảng là một ô nhập rời trong `StackPanel` ([`MainPage.xaml.cs`](../../clients/windows/Notes/MainPage.xaml.cs)). Một ghi chú vì thế hiển thị thành nhiều ô nhập có viền và khoảng cách: không chọn/xóa/định dạng được xuyên đoạn, con trỏ và IME chịu ranh giới control — khác hẳn chuẩn Apple Notes. Kế hoạch này chuyển lớp projection sang **canvas liền mạch** theo [spec editor §2.3](../specs/03-features-and-editor.md#23-canvas-soạn-thảo-liền-mạch-single-canvas-editing): chuỗi đoạn và checklist nằm trong một `RichEditBox` duy nhất, bảng/ảnh/thẻ liên kết là block nhúng tách run, không viền input, chọn và định dạng xuyên đoạn.

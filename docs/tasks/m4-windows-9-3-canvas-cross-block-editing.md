@@ -1,5 +1,7 @@
 # M4.W.9.3 · Chỉnh sửa xuyên khối và chuyển vùng
 
+**Cập nhật 01/12/2026** — Kết quả bên dưới áp dụng cho canvas phân khúc. Ca điều hướng và chọn xuyên block còn mở tiếp tục tại [M4-W.10.3](./m4-windows-10-3-single-canvas-integration.md).
+
 **Phụ thuộc** — [M4-W.9.1](./m4-windows-9-1-canvas-projection-mapping.md). Bảng/ảnh/thẻ liên kết vẫn là control nhúng tách run, nên hành vi qua ranh giới phải được tổng hợp tay theo [spec §2.3](../specs/03-features-and-editor.md#23-canvas-soạn-thảo-liền-mạch-single-canvas-editing) ("block nhúng trong dòng chảy").
 
 ## Phạm vi

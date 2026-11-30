@@ -52,7 +52,7 @@ Thứ tự phát hành là macOS offline, Windows offline, beta đồng bộ r�
 [Kế hoạch M4 Windows](./plans/20261128183931-m4-desktop-1.0-windows.md) · [Kế hoạch triển khai macOS](./plans/20261130084855-macos-desktop.md)
 
 - Hoàn thiện Locked Notes cục bộ với Keychain/Touch ID và Windows Hello theo khả năng thiết bị. Kiểm tra ghi chú được tạo trước khi khóa, dữ liệu dẫn xuất trong FTS, thumbnail, tag và trạng thái sau khi khóa lại hoặc khởi động lại. Đồng bộ Locked Notes là một mốc riêng sau khi kiểm chứng đổi khóa, lịch sử dữ liệu và thiết bị offline (`TD-003`).
-- Hoàn thiện bảng, tag, Smart Folders, Gallery, Quick Note và import/export. Dùng bộ dữ liệu mẫu để xác định và kiểm thử trường được giữ khi import/export, gồm nội dung, định dạng và ảnh theo phạm vi từng định dạng.
+- Hoàn thiện bảng, tag, Smart Folders, Quick Note và import/export. Dùng bộ dữ liệu mẫu để xác định và kiểm thử trường được giữ khi import/export, gồm nội dung, định dạng và ảnh theo phạm vi từng định dạng. [M4-W.10](./plans/20261201010453-windows-single-canvas-and-note-list.md) cập nhật danh sách một cột và canvas Windows theo đặc tả mới.
 - Tạo bản cài macOS và Windows. Với macOS, kiểm chứng XCFramework trên Apple Silicon (`TD-006`). Thử cài mới và nâng cấp từ bản trước, kiểm tra phím tắt, focus bàn phím và trình đọc màn hình ở các luồng chính.
 - Diễn tập sao lưu và khôi phục PostgreSQL cùng object storage, rồi kiểm tra client đồng bộ tiếp sau khi phục hồi. Dựa vào số liệu beta để quyết định ưu tiên snapshot/compaction (`TD-002`), kể cả thử thiết bị offline lâu và retry qua ranh giới snapshot khi có thay đổi. [Spec editor](./specs/03-features-and-editor.md) · [Vận hành backend](./specs/06-backend-spring-boot.md#5-vận-hành-bảo-mật--mở-rộng)
 

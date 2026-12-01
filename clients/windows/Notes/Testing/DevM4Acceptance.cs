@@ -170,6 +170,7 @@ public sealed partial class MainPage
                 "Clear restores the selected Smart Folder's filters");
             passed.Add("Single note list, pinned ordering, search and clear");
 
+            await VerifyEditorUx(passed);
             WriteM4Result(root, passed, null);
         }
         catch (Exception error)
@@ -181,6 +182,63 @@ public sealed partial class MainPage
             CloseSession();
             Application.Current.Exit();
         }
+    }
+
+    private async Task VerifyEditorUx(List<string> passed)
+    {
+        CreateNote();
+        var note = currentNote ?? throw new InvalidOperationException("Editor UX note missing.");
+        var title = TextField(blockOrder[0]);
+        Require(title.ParagraphStyle == "title", "New note starts with a visible Title field");
+        await EnterAcceptanceText(title, "Tiêu đề 😀\rMột\rHai\rViệc cần làm\rSau bảng");
+        Require(blockOrder.Count == 5 && title.Content.Text == "Tiêu đề 😀" &&
+            TextField(blockOrder[1]).ParagraphStyle is null, "Title split creates Body and keeps Unicode");
+        var first = TextField(blockOrder[1]);
+        var second = TextField(blockOrder[2]);
+        var checklist = TextField(blockOrder[3]);
+        foreach (var item in new[] { first, second })
+        {
+            RestoreSelection(item, 0, 0);
+            ApplyParagraphStyle("numbered");
+        }
+        Require(first.Line!.PrefixText == "1.\t" && second.Line!.PrefixText == "2.\t" &&
+            Selection(second) == (0, 0), "Numbered toolbar command sets markers and restores caret");
+        RestoreSelection(first, 0, 0);
+        ApplyParagraphStyle("bullet");
+        Require(first.Line!.PrefixText == "•\t" && second.Line!.PrefixText == "1.\t",
+            "Bullet resets the following numbered group");
+        History(false);
+        Require(first.Line!.PrefixText == "1.\t" && second.Line!.PrefixText == "2.\t", "Undo restores numbering");
+        RestoreSelection(checklist, 0, 0);
+        ApplyParagraphStyle("checklist");
+        ToggleChecklist(checklist);
+        Require(ChecklistButton.IsChecked == true && checklist.Line is { Checked: true }, "Checklist toolbar and checkbox state");
+        passed.Add("Title to Body, paragraph/list toolbar, numbering, checklist and undo");
+
+        var after = TextField(blockOrder[^1]);
+        RestoreSelection(after, 0, 0);
+        InsertTableClick(TableMenuButton, new RoutedEventArgs());
+        var table = blockOrder.Single(id => blockData[id].Kind == "table");
+        Require(active?.Id == table && active.Cell == new Cell(0, 0), "Insert table focuses A1");
+        var oldCell = FieldFor(table, new Cell(0, 1))!;
+        await EnterAcceptanceText(oldCell, "Ô cũ có dấu 😀");
+        RestoreSelection(oldCell, 0, 0);
+        ApplyTableOperation("table_insert_row");
+        Require(active?.Cell == new Cell(1, 1) && blockData[table].Rows!.Length == 3, "Add row focuses new cell");
+        ApplyTableOperation("table_insert_column");
+        Require(active?.Cell == new Cell(1, 2) && blockData[table].Rows![0].Length == 3, "Add column after last column focuses new cell");
+        History(false);
+        Require(blockData[table].Rows![0].Length == 2, "Undo removes just the added column");
+        History(true);
+        Require(blockData[table].Rows![0].Length == 3, "Redo restores the added column");
+        await EnterAcceptanceText(FieldFor(table, new Cell(1, 2))!, "Ô mới 😀");
+        SetCurrent(null);
+        SetCurrent(GetNote(note.Id));
+        var rows = blockData[table].Rows!;
+        Require(rows.Length == 3 && rows[0][1].Text == "Ô cũ có dấu 😀" && rows[1][2].Text == "Ô mới 😀" &&
+            blockData[blockOrder[0]].Style == "title" && CanvasProjectionMatchesCore(),
+            "Reopen preserves table dimensions, Unicode and editor styles");
+        passed.Add("Canvas table insertion, contextual row/column commands, focus, undo/redo and reopen");
     }
 
     private static object CellText(string text) =>

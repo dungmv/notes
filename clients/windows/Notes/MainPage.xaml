@@ -6,6 +6,20 @@
     xmlns:local="using:Notes">
     <Page.Resources>
         <CollectionViewSource x:Name="NoteGroups" IsSourceGrouped="True" />
+        <Style x:Key="CanvasTableGridStyle" TargetType="Grid">
+            <Setter Property="Background" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
+            <Setter Property="Padding" Value="1" />
+            <Setter Property="ColumnSpacing" Value="1" />
+            <Setter Property="RowSpacing" Value="1" />
+        </Style>
+        <Style x:Key="CanvasTableCellStyle" TargetType="RichEditBox">
+            <Setter Property="Background" Value="{ThemeResource LayerFillColorDefaultBrush}" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+            <Setter Property="CornerRadius" Value="0" />
+            <Setter Property="Padding" Value="8,5" />
+            <Setter Property="VerticalAlignment" Value="Stretch" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
     </Page.Resources>
     <Grid ColumnSpacing="1" Background="{ThemeResource CardStrokeColorDefaultBrush}">
         <Grid.ColumnDefinitions>
@@ -111,36 +125,65 @@
                     <Button Content="Patch active (F7)" Click="PatchActiveClick" />
                     <Button Content="Replay fixture" Click="ReplayClick" />
                 </StackPanel>
-                <StackPanel x:Name="NoteActions" Orientation="Horizontal" Spacing="6">
-                    <Button x:Name="MoveButton" Content="Di chuyển" Click="MoveClick" />
-                    <Button x:Name="DeleteButton" Content="Xóa" Click="DeleteClick" />
-                    <Button x:Name="LockButton" Content="Khóa ghi chú" Click="LockClick" />
-                    <Button x:Name="RelockButton" Content="Khóa lại" Click="RelockClick" Visibility="Collapsed" />
-                    <Button Content="Xuất" Click="ExportClick" />
-                    <Button Content="Nhập" Click="ImportClick" />
-                    <CheckBox x:Name="ChecklistSort" Content="Tự sắp checklist" Click="ChecklistSortClick" />
-                    <Button x:Name="SyncNowButton" Content="Đồng bộ ngay" Click="SyncNowClick" />
-                    <Button x:Name="SyncAccountButton" Content="Tài khoản" Click="SyncAccountClick" />
-                </StackPanel>
+                <ScrollViewer HorizontalScrollMode="Enabled" HorizontalScrollBarVisibility="Auto" VerticalScrollMode="Disabled">
+                    <StackPanel x:Name="NoteActions" Orientation="Horizontal" Spacing="6">
+                        <Button x:Name="MoveButton" Content="Di chuyển" Click="MoveClick" />
+                        <Button x:Name="DeleteButton" Content="Xóa" Click="DeleteClick" />
+                        <Button x:Name="LockButton" Content="Khóa ghi chú" Click="LockClick" />
+                        <Button x:Name="RelockButton" Content="Khóa lại" Click="RelockClick" Visibility="Collapsed" />
+                        <Button Content="Xuất" Click="ExportClick" />
+                        <Button Content="Nhập" Click="ImportClick" />
+                        <CheckBox x:Name="ChecklistSort" Content="Tự sắp checklist" Click="ChecklistSortClick" />
+                        <Button x:Name="SyncNowButton" Content="Đồng bộ ngay" Click="SyncNowClick" />
+                        <Button x:Name="SyncAccountButton" Content="Tài khoản" Click="SyncAccountClick" />
+                    </StackPanel>
+                </ScrollViewer>
                 <ScrollViewer HorizontalScrollMode="Enabled" HorizontalScrollBarVisibility="Auto" VerticalScrollMode="Disabled">
                     <StackPanel x:Name="EditActions" Orientation="Horizontal" Spacing="6">
-                        <Button Content="Hoàn tác" Click="UndoClick" />
-                        <Button Content="Làm lại" Click="RedoClick" />
+                        <Button x:Name="ParagraphMenuButton" Content="Kiểu đoạn" Padding="8,5">
+                            <Button.Flyout>
+                                <MenuFlyout Opening="EditorMenuOpening" Closed="EditorMenuClosed">
+                                    <ToggleMenuFlyoutItem Text="Đoạn văn" Tag="body" Click="StyleClick" />
+                                    <ToggleMenuFlyoutItem Text="Tiêu đề" Tag="title" Click="StyleClick" />
+                                    <ToggleMenuFlyoutItem Text="Đề mục" Tag="heading" Click="StyleClick" />
+                                    <ToggleMenuFlyoutItem Text="Đề mục phụ" Tag="subheading" Click="StyleClick" />
+                                    <ToggleMenuFlyoutItem Text="Trích dẫn" Tag="quote" Click="StyleClick" />
+                                    <ToggleMenuFlyoutItem Text="Chữ đơn cách" Tag="monospaced" Click="StyleClick" />
+                                </MenuFlyout>
+                            </Button.Flyout>
+                        </Button>
+                        <Button x:Name="ListMenuButton" Content="Danh sách" Padding="8,5">
+                            <Button.Flyout>
+                                <MenuFlyout Opening="EditorMenuOpening" Closed="EditorMenuClosed">
+                                    <ToggleMenuFlyoutItem Text="Dấu đầu dòng" Tag="bullet" Click="StyleClick" />
+                                    <ToggleMenuFlyoutItem Text="Đánh số" Tag="numbered" Click="StyleClick" />
+                                    <ToggleMenuFlyoutItem Text="Gạch ngang" Tag="dashed" Click="StyleClick" />
+                                </MenuFlyout>
+                            </Button.Flyout>
+                        </Button>
+                        <ToggleButton x:Name="ChecklistButton" Content="Checklist" Padding="8,5" Tag="checklist" Click="StyleClick" />
+                        <Button x:Name="TableMenuButton" Content="Bảng" Padding="8,5">
+                            <Button.Flyout>
+                                <MenuFlyout Opening="EditorMenuOpening" Closed="EditorMenuClosed">
+                                    <MenuFlyoutItem Text="Chèn bảng" Click="InsertTableClick" />
+                                    <MenuFlyoutItem Text="Thêm hàng sau" Tag="table_insert_row" Click="TableOpClick" />
+                                    <MenuFlyoutItem Text="Thêm cột sau" Tag="table_insert_column" Click="TableOpClick" />
+                                    <MenuFlyoutItem Text="Xóa hàng" Tag="table_remove_row" Click="TableOpClick" />
+                                    <MenuFlyoutItem Text="Xóa cột" Tag="table_remove_column" Click="TableOpClick" />
+                                    <MenuFlyoutItem Text="Đưa hàng lên" Tag="table_move_row_up" Click="TableOpClick" />
+                                    <MenuFlyoutItem Text="Đưa hàng xuống" Tag="table_move_row_down" Click="TableOpClick" />
+                                    <MenuFlyoutItem Text="Chuyển cột trái" Tag="table_move_column_left" Click="TableOpClick" />
+                                    <MenuFlyoutItem Text="Chuyển cột phải" Tag="table_move_column_right" Click="TableOpClick" />
+                                </MenuFlyout>
+                            </Button.Flyout>
+                        </Button>
                         <Button Content="B" FontWeight="Bold" Tag="bold" Click="FormatClick" AutomationProperties.Name="In đậm" />
                         <Button Content="I" FontStyle="Italic" Tag="italic" Click="FormatClick" AutomationProperties.Name="In nghiêng" />
                         <Button Content="U" Tag="underline" Click="FormatClick" AutomationProperties.Name="Gạch chân" />
                         <Button Content="S" Tag="strikethrough" Click="FormatClick" AutomationProperties.Name="Gạch ngang" />
-                        <Button Content="Kiểu đoạn" Click="StyleClick" />
                         <Button Content="Liên kết" Click="LinkClick" />
-                        <Button Content="Bảng" Click="InsertTableClick" AutomationProperties.Name="Chèn bảng" />
-                        <Button Content="+Hàng" Tag="table_insert_row" Click="TableOpClick" AutomationProperties.Name="Thêm hàng" />
-                        <Button Content="−Hàng" Tag="table_remove_row" Click="TableOpClick" AutomationProperties.Name="Xóa hàng" />
-                        <Button Content="+Cột" Tag="table_insert_column" Click="TableOpClick" AutomationProperties.Name="Thêm cột" />
-                        <Button Content="−Cột" Tag="table_remove_column" Click="TableOpClick" AutomationProperties.Name="Xóa cột" />
-                        <Button Content="⇧Hàng" Tag="table_move_row_up" Click="TableOpClick" AutomationProperties.Name="Đưa hàng lên" />
-                        <Button Content="⇩Hàng" Tag="table_move_row_down" Click="TableOpClick" AutomationProperties.Name="Đưa hàng xuống" />
-                        <Button Content="⇧Cột" Tag="table_move_column_left" Click="TableOpClick" AutomationProperties.Name="Chuyển cột trái" />
-                        <Button Content="⇩Cột" Tag="table_move_column_right" Click="TableOpClick" AutomationProperties.Name="Chuyển cột phải" />
+                        <Button Content="Hoàn tác" Click="UndoClick" />
+                        <Button Content="Làm lại" Click="RedoClick" />
                     </StackPanel>
                 </ScrollViewer>
                 <StackPanel x:Name="FindBar" Orientation="Horizontal" Spacing="6" Visibility="Collapsed">

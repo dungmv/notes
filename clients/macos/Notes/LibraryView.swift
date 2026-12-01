@@ -272,19 +272,37 @@ struct LibraryView: View {
                 Button("Nghiêng") { model.activeCanvas?.format("italic") }
                 Button("Gạch chân") { model.activeCanvas?.format("underline") }
                 Button("Gạch ngang") { model.activeCanvas?.format("strikethrough") }
-                Divider()
-                Button("Đoạn văn") { model.activeCanvas?.paragraphStyle(nil) }
+            } label: { Label("Định dạng", systemImage: "textformat") }
+            .disabled(!canEditCanvas)
+            Menu {
+                paragraphStyleItem("Đoạn văn", nil)
                 ForEach([("Tiêu đề", "title"), ("Đề mục", "heading"), ("Đề mục phụ", "subheading"),
-                         ("Trích dẫn", "quote"), ("Chữ đơn cách", "monospaced"), ("Danh sách dấu đầu dòng", "bullet"),
-                         ("Danh sách gạch đầu dòng", "dashed"), ("Danh sách đánh số", "numbered"),
-                         ("Checklist", "checklist")], id: \.1) { title, style in
-                    Button(title) { model.activeCanvas?.paragraphStyle(style) }
+                         ("Trích dẫn", "quote"), ("Chữ đơn cách", "monospaced")], id: \.1) { title, style in
+                    paragraphStyleItem(title, style)
                 }
-                Button("Chèn bảng") { model.activeCanvas?.insertTable() }
+            } label: { Label("Kiểu đoạn", systemImage: "textformat.size") }
+            .disabled(!canEditCanvas || model.activeField?.row != nil)
+            Menu {
+                paragraphStyleItem("Dấu đầu dòng", "bullet")
+                paragraphStyleItem("Đánh số", "numbered")
+                paragraphStyleItem("Gạch ngang", "dashed")
                 Toggle("Đưa mục đã đánh dấu xuống dưới", isOn: Binding(get: { model.checklistSort },
                                                                          set: model.setChecklistSort))
-            } label: { Label("Định dạng", systemImage: "textformat") }
-            .disabled(model.activeField == nil || model.note?.deleted == true || model.pending)
+            } label: { Label("Danh sách", systemImage: "list.bullet") }
+            .disabled(!canEditCanvas || model.activeField?.row != nil)
+            Button("Checklist", systemImage: currentBlock?.kind == "checklist" ? "checkmark.circle.fill" : "checklist") {
+                model.activeCanvas?.paragraphStyle(currentBlock?.kind == "checklist" ? nil : "checklist")
+            }
+            .disabled(!canEditCanvas || model.activeField?.row != nil)
+            Menu {
+                if let field = model.activeField, field.row != nil {
+                    Button("Thêm hàng sau") { model.activeCanvas?.addTableDimension(field, row: true) }
+                    Button("Thêm cột sau") { model.activeCanvas?.addTableDimension(field, row: false) }
+                } else {
+                    Button("Chèn bảng") { model.activeCanvas?.insertTable() }
+                }
+            } label: { Label("Bảng", systemImage: "tablecells") }
+            .disabled(!canEditCanvas)
             Menu {
                 Button("Tìm tất cả") { searchFocused = true }.keyboardShortcut("f", modifiers: [.command, .option])
                 Button("Tìm trong ghi chú") {
@@ -325,6 +343,27 @@ struct LibraryView: View {
                 Button("Cài đặt đồng bộ") { dialog = .sync }
                 Button("Đồng bộ ngay") { model.sync() }.disabled(model.syncInfo?.unlocked != true)
             } label: { Label("Đồng bộ", systemImage: "arrow.clockwise.icloud") }
+        }
+    }
+
+    private var canEditCanvas: Bool {
+        model.activeField != nil && model.note?.deleted == false && !model.pending && !model.busy
+    }
+
+    private var currentBlock: Block? {
+        guard let field = model.activeField else { return nil }
+        return model.blocks.first { $0.id == field.id }
+    }
+
+    private func paragraphStyleItem(_ title: String, _ style: String?) -> some View {
+        Button {
+            model.activeCanvas?.paragraphStyle(style)
+        } label: {
+            if currentBlock?.kind != "checklist", currentBlock?.style == style {
+                Label(title, systemImage: "checkmark")
+            } else {
+                Text(title)
+            }
         }
     }
 }

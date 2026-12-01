@@ -5,7 +5,6 @@ using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Windows.ApplicationModel.DataTransfer;
-using Windows.Storage;
 using Windows.Storage.Streams;
 
 namespace Notes;
@@ -103,7 +102,7 @@ public sealed partial class MainPage
                     "Image retry committed one reference");
                 WriteCheckpoint(root, ackFile);
                 await VerifyDesktopSnapshot(ackFile);
-                passed.Add("Real SQLite text and image failures, close guard, retry, FTS and reopen");
+                passed.Add("Debug write refusal for text and image, close guard, retry, FTS and reopen");
                 return;
             }
 
@@ -273,10 +272,18 @@ public sealed partial class MainPage
 
     private async Task PasteFixtureBitmap(Field field)
     {
-        field.Control.Document.Selection.SetRange(5, 5);
-        var file = await StorageFile.GetFileFromPathAsync(Path.Combine(AppContext.BaseDirectory, "M1", "pixel.png"));
+        RestoreSelection(field, 5, 5);
+        var bytes = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "M1", "pixel.png"));
+        using var stream = new InMemoryRandomAccessStream();
+        using (var writer = new DataWriter(stream))
+        {
+            writer.WriteBytes(bytes);
+            await writer.StoreAsync();
+            writer.DetachStream();
+        }
+        stream.Seek(0);
         var clipboard = new DataPackage();
-        clipboard.SetBitmap(RandomAccessStreamReference.CreateFromFile(file));
+        clipboard.SetBitmap(RandomAccessStreamReference.CreateFromStream(stream));
         await InsertClipboardImage(field, clipboard.GetView());
     }
 

@@ -504,7 +504,7 @@ impl Store {
         let editor = Editor::open(
             &serde_json::json!({
                 "version": 1, "revision": 0,
-                "blocks": [{"id": new_id(), "kind": "paragraph", "content": {"text": ""}}]
+                "blocks": [{"id": new_id(), "kind": "styled", "style": "title", "content": {"text": ""}}]
             })
             .to_string(),
         )?;

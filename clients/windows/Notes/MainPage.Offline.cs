@@ -418,6 +418,7 @@ public sealed partial class MainPage
 #endif
         foreach (var control in EditActions.Children.OfType<Control>())
             control.IsEnabled = !ReadOnlyNote;
+        UpdateEditorCommands();
         foreach (var canvas in canvasList) canvas.Box.IsReadOnly = ReadOnlyNote;
         foreach (var view in views.Values)
             foreach (var field in view.Fields) field.Control.IsReadOnly = ReadOnlyNote;
@@ -528,21 +529,80 @@ public sealed partial class MainPage
         field.Control.Focus(FocusState.Programmatic);
     }
 
-    private async void StyleClick(object sender, RoutedEventArgs args)
+    private void UpdateEditorCommands()
     {
-        if (active is not { Cell: null } field || field.Composing || ReadOnlyNote) return;
-        await RunDialog(async () =>
+        var editable = !ReadOnlyNote && active is not null && !IsComposing;
+        var paragraph = editable && active?.Line is not null;
+        ParagraphMenuButton.IsEnabled = paragraph;
+        ListMenuButton.IsEnabled = paragraph;
+        ChecklistButton.IsEnabled = paragraph;
+        ChecklistButton.IsChecked = paragraph && active?.Checklist == true;
+        TableMenuButton.IsEnabled = editable && !prototypeMode;
+    }
+
+    private void EditorMenuOpening(object sender, object args)
+    {
+        var menu = (MenuFlyout)sender;
+        var selectedStyle = active?.ParagraphStyle ?? "body";
+        var cell = active?.Cell;
+        var rows = active is { } field && blockData.TryGetValue(field.Id, out var block) ? block.Rows : null;
+        foreach (var item in menu.Items.OfType<MenuFlyoutItem>())
         {
-            var names = new[] { "Văn bản", "Tiêu đề", "Đầu đề", "Đầu đề phụ", "Trích dẫn", "Đơn cách",
-                "Danh sách dấu chấm", "Danh sách gạch ngang", "Danh sách số", "Checklist" };
-            string?[] styles = [null, "title", "heading", "subheading", "quote", "monospaced",
-                "bullet", "dashed", "numbered", null];
-            var list = new ComboBox { Header = "Kiểu đoạn", ItemsSource = names, SelectedIndex = 0 };
-            if (await Dialog("Định dạng đoạn", list, "Áp dụng").ShowAsync() != ContentDialogResult.Primary) return;
-            Apply(new { type = "paragraph_style", id = field.Id, style = styles[list.SelectedIndex],
-                checklist = list.SelectedIndex == styles.Length - 1 });
-            field.Control.Focus(FocusState.Programmatic);
+            if (item is ToggleMenuFlyoutItem toggle)
+            {
+                toggle.IsChecked = active?.Checklist != true && Equals(item.Tag, selectedStyle);
+                continue;
+            }
+            var inCell = cell is not null && rows is not null;
+            item.Visibility = (item.Tag is null ? !inCell : inCell) ? Visibility.Visible : Visibility.Collapsed;
+            item.IsEnabled = !ReadOnlyNote && !IsComposing && (item.Tag is null ? active?.Line is not null : inCell && (item.Tag switch
+            {
+                "table_remove_row" => rows!.Length > 1,
+                "table_remove_column" => rows![cell!.Row].Length > 1,
+                "table_move_row_up" => cell!.Row > 0,
+                "table_move_row_down" => cell!.Row + 1 < rows!.Length,
+                "table_move_column_left" => cell!.Column > 0,
+                "table_move_column_right" => cell!.Column + 1 < rows![cell.Row].Length,
+                _ => true,
+            }));
+        }
+    }
+
+    private void EditorMenuClosed(object sender, object args)
+    {
+        var noteId = currentNote?.Id;
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (currentNote?.Id == noteId && active is { } field && !ReadOnlyNote && XamlRoot is { } root &&
+                FocusManager.GetFocusedElement(root) is Button button && ReferenceEquals(button.Flyout, sender))
+                field.Control.Focus(FocusState.Programmatic);
         });
+    }
+
+    private void StyleClick(object sender, RoutedEventArgs args) =>
+        Run(() => ApplyParagraphStyle((string)((FrameworkElement)sender).Tag));
+
+    private void ApplyParagraphStyle(string style)
+    {
+        if (active is not { Canvas: { } canvas } field || IsComposing || ReadOnlyNote) return;
+        var selection = canvas.Box.Document.Selection;
+        var start = selection.StartPosition;
+        var end = selection.EndPosition;
+        if (FieldAt(canvas, start)?.Line is not { } startLine || FieldAt(canvas, end)?.Line is not { } endLine) return;
+        var from = Math.Min(start, end);
+        var to = Math.Max(start, end);
+        var lines = canvas.Lines.Where(line => from == to ? line.Field == field
+            : line.TomEnd >= from && line.TomStart - line.PrefixLen < to).ToArray();
+        if (lines.Length == 0) return;
+        var checklist = style == "checklist" && lines.Any(line => !line.Field.Checklist);
+        var startOffset = start - startLine.TomStart;
+        var endOffset = end - endLine.TomStart;
+        ApplyBatch(lines.Select(line => (object)new { type = "paragraph_style", id = line.Id,
+            style = style is "body" or "checklist" ? null : style, checklist }).ToArray());
+        canvas.Box.Focus(FocusState.Programmatic);
+        selection.SetRange(startLine.TomStart + ClampCaret(startLine.Field.Content.Text, Math.Max(0, startOffset)),
+            endLine.TomStart + ClampCaret(endLine.Field.Content.Text, Math.Max(0, endOffset)));
+        SetActiveField(LineAtCaret(canvas));
     }
 
     private bool HandleOfflineKeys(KeyRoutedEventArgs args)
@@ -605,13 +665,11 @@ public sealed partial class MainPage
     {
         var query = FindQuery.Text.Trim();
         if (offline is null || query.Length == 0) return;
-        var targets = canvasList.SelectMany(canvas => canvas.Lines, (canvas, line) => (Field: line.Field, Line: line))
-            .Concat(views.Values.SelectMany(view => view.Fields)
-                .Where(field => field.Cell is not null).Select(field => (Field: field, Line: (CanvasLine?)null)))
-            .ToArray();
-        var matches = targets.SelectMany(target => offline.Call<TextMatch[]>(new
-            { type = "find_in_text", text = target.Field.Content.Text, query })
-            .Select(match => (target.Field, target.Line, Match: match))).ToArray();
+        var targets = canvasList.SelectMany(canvas => canvas.Lines.Select(line => line.Field))
+            .Concat(views.Values.SelectMany(view => view.Fields).Where(field => field.Cell is not null));
+        var matches = targets.SelectMany(field => offline.Call<TextMatch[]>(new
+            { type = "find_in_text", text = field.Content.Text, query })
+            .Select(match => (Field: field, Match: match))).ToArray();
         if (matches.Length == 0)
         {
             Report("Không tìm thấy trong ghi chú.");
@@ -619,15 +677,9 @@ public sealed partial class MainPage
         }
         var index = Array.FindIndex(matches, item =>
             lastMatch == (item.Field.Id, item.Field.Cell, item.Match.Start, item.Match.End, query));
-        var (field, line, match) = matches[(index + 1) % matches.Length];
+        var (field, match) = matches[(index + 1) % matches.Length];
         lastMatch = (field.Id, field.Cell, match.Start, match.End, query);
-        field.Control.Focus(FocusState.Programmatic);
-        if (line is { } canvasLine)
-        {
-            var from = canvasLine.TomStart + match.Start;
-            field.Control.Document.Selection.SetRange(from, from + match.End - match.Start);
-        }
-        else field.Control.Document.Selection.SetRange(match.Start, match.End);
+        RestoreSelection(field, match.Start, match.End);
     }
 
     private async void LinkClick(object sender, RoutedEventArgs args)
@@ -719,7 +771,8 @@ public sealed partial class MainPage
             Report("Đang ở trong ô bảng rồi.");
             return;
         }
-        var (start, end) = Selection(active);
+        var field = active;
+        var (start, end) = Selection(field);
         var table = new
         {
             id = Guid.NewGuid().ToString("N"),
@@ -730,23 +783,21 @@ public sealed partial class MainPage
                 new[] { new { text = "", marks = Array.Empty<object>() }, new { text = "", marks = Array.Empty<object>() } },
             },
         };
-        Run(() => Apply(new
+        Run(() =>
         {
-            type = "insert_at",
-            id = active.Id,
-            start,
-            end,
-            block = table,
-            tail_id = Guid.NewGuid().ToString("N"),
-        }));
-        Report("Đã chèn bảng 2×2.");
+            Apply(new { type = "insert_at", id = field.Id, start, end, block = table, tail_id = Guid.NewGuid().ToString("N") });
+            if (FieldFor(table.id, new Cell(0, 0)) is { } target) RestoreSelection(target, 0, 0);
+        });
     }
 
-    private void TableOpClick(object sender, RoutedEventArgs args)
+    private void TableOpClick(object sender, RoutedEventArgs args) =>
+        Run(() => ApplyTableOperation((string)((FrameworkElement)sender).Tag));
+
+    private void ApplyTableOperation(string code)
     {
         var field = active;
         if (offline is null || field?.Cell is not { } cell || ReadOnlyNote || IsComposing) return;
-        var code = (string)((Button)sender).Tag;
+        var rows = blockData[field.Id].Rows!;
         object? operation = code switch
         {
             "table_insert_row" => new { type = code, id = field.Id, after_row = (int?)cell.Row },
@@ -755,11 +806,11 @@ public sealed partial class MainPage
             "table_remove_column" => new { type = code, id = field.Id, column = cell.Column },
             "table_move_row_up" when cell.Row > 0 =>
                 new { type = "table_move_row", id = field.Id, from = cell.Row, to = cell.Row - 1 },
-            "table_move_row_down" =>
+            "table_move_row_down" when cell.Row + 1 < rows.Length =>
                 new { type = "table_move_row", id = field.Id, from = cell.Row, to = cell.Row + 1 },
             "table_move_column_left" when cell.Column > 0 =>
                 new { type = "table_move_column", id = field.Id, from = cell.Column, to = cell.Column - 1 },
-            "table_move_column_right" =>
+            "table_move_column_right" when cell.Column + 1 < rows[cell.Row].Length =>
                 new { type = "table_move_column", id = field.Id, from = cell.Column, to = cell.Column + 1 },
             _ => null,
         };
@@ -768,7 +819,18 @@ public sealed partial class MainPage
             Report("Không di chuyển thêm được nữa.");
             return;
         }
-        Run(() => Apply(operation));
+        Apply(operation);
+        var destination = code switch
+        {
+            "table_insert_row" => new Cell(cell.Row + 1, cell.Column),
+            "table_insert_column" => new Cell(cell.Row, cell.Column + 1),
+            _ => active?.Cell,
+        };
+        if (destination is not null && FieldFor(field.Id, destination) is { } target)
+        {
+            var (start, end) = destination == cell ? Selection(target) : (0, 0);
+            RestoreSelection(target, start, end);
+        }
     }
 
     private async void CreateSmartFolderClick(object sender, RoutedEventArgs args)

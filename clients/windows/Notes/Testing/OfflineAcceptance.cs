@@ -3,9 +3,6 @@ using System.Text.Json;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using Windows.ApplicationModel.DataTransfer;
-using Windows.Storage;
-using Windows.Storage.Streams;
 
 namespace Notes;
 
@@ -108,14 +105,8 @@ public sealed partial class MainPage
             var photo = currentNote ?? throw new InvalidOperationException("Photo note missing.");
             field = TextField(blockOrder[0]);
             await EnterAcceptanceText(field, "Tiếng Việt 😀");
-            field.Control.Document.Selection.SetRange(5, 5);
-            Trace(root, "img-before-storagefile");
-            var fixture = await StorageFile.GetFileFromPathAsync(Path.Combine(AppContext.BaseDirectory, "M1", "pixel.png"));
-            Trace(root, "img-after-storagefile");
-            var clipboard = new DataPackage();
-            clipboard.SetBitmap(RandomAccessStreamReference.CreateFromFile(fixture));
             Trace(root, "img-before-clipboard");
-            await InsertClipboardImage(field, clipboard.GetView());
+            await PasteFixtureBitmap(field);
             Trace(root, "img-after-clipboard");
             Require(blockOrder.Count == 3, "Insert bitmap between two text blocks");
             SetCurrent(null);

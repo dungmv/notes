@@ -19,6 +19,8 @@ Hai client native đã dùng chung Rust core cho lưu trữ SQLite/SQLCipher, ed
 
 Các cải tiến thư viện, tìm kiếm và trạng thái toàn app dành cho đợt UI/UX sau. Các lượt nghiệm thu offline vẫn theo thứ tự M1.8 rồi M2, với commit bản ứng viên được ghi rõ.
 
+Các thay đổi editor đã có trong mã nguồn hai client. Windows đã qua bộ kiểm tra hồi quy và các ca thêm hàng/cột, Title, checklist và danh sách. Nghiệm thu macOS đang chờ môi trường chạy native. [Kết quả kiểm tra](./tasks/desktop-ux-5-acceptance.md)
+
 ## Các mốc phát hành
 
 | Mốc | Kết quả người dùng nhận được | Điều kiện chuyển mốc |

@@ -80,7 +80,11 @@ fn notes_search_and_lifecycle_survive_reopen() {
     assert_eq!(store.notes(INBOX).unwrap().len(), 1);
     assert_eq!(store.find("tieng").unwrap().len(), 1);
     let note = store.open_note(&id).unwrap();
-    let BlockKind::Paragraph { content } = &note.snapshot().blocks[0].kind else {
+    let BlockKind::Styled {
+        content,
+        style: ParagraphStyle::Title,
+    } = &note.snapshot().blocks[0].kind
+    else {
         panic!()
     };
     assert_eq!(content.text, "Đề xuất\n😀 Tiếng Việt");

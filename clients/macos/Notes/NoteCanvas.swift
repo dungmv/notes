@@ -13,6 +13,7 @@ struct CanvasLine {
 
     var isEmbed: Bool { kind == "image" || kind == "note_link" }
     var isBody: Bool { field.row == nil && !isEmbed }
+    var isList: Bool { kind == "checklist" || style == "bullet" || style == "dashed" || style == "numbered" }
     var textStart: Int { start + prefix.utf16.count }
     var end: Int { textStart + content.text.utf16.count }
 
@@ -36,20 +37,20 @@ struct CanvasProjection {
          image: (String) -> NSImage? = { _ in nil },
          linkTitle: (String?, String?) -> String = { _, label in label ?? "Ghi chú" }) {
         let rendered = NSMutableAttributedString()
+        var listNumber = 0
         var lines: [CanvasLine] = []
 
         func append(_ block: Block, field: Field, content: RichText, tableCell: NSTextTableBlock? = nil,
                     attachment: NSTextAttachment? = nil, link: URL? = nil) {
+            listNumber = block.style == "numbered" ? listNumber + 1 : 0
             let prefix: String
             switch block.kind {
-            case "checklist": prefix = (block.checked == true ? "☑" : "☐") + "  "
+            case "checklist": prefix = (block.checked == true ? "☑" : "☐") + "\t"
             case "styled":
                 switch block.style {
-                case "bullet": prefix = "•  "
-                case "dashed": prefix = "–  "
-                case "numbered":
-                    let previous = lines.reversed().prefix { $0.style == "numbered" }.count
-                    prefix = "\(previous + 1).  "
+                case "bullet": prefix = "•\t"
+                case "dashed": prefix = "–\t"
+                case "numbered": prefix = "\(listNumber).\t"
                 case "quote": prefix = "│  "
                 default: prefix = ""
                 }
@@ -80,7 +81,7 @@ struct CanvasProjection {
                                                          startingColumn: column, columnSpan: 1)
                         tableCell.setBorderColor(.separatorColor)
                         tableCell.setWidth(1, type: .absolute, for: .border)
-                        tableCell.setWidth(6, type: .absolute, for: .padding)
+                        tableCell.setWidth(8, type: .absolute, for: .padding)
                         append(block, field: Field(id: block.id, row: row, column: column),
                                content: content, tableCell: tableCell)
                     }
@@ -155,7 +156,15 @@ struct CanvasProjection {
         default: break
         }
         paragraph.firstLineHeadIndent = CGFloat(line.depth * 19)
-        paragraph.headIndent = paragraph.firstLineHeadIndent + (line.prefix.isEmpty ? 0 : 20)
+        var prefixWidth: CGFloat = 0
+        if line.prefix.hasSuffix("\t") {
+            prefixWidth = max(22, ceil((String(line.prefix.dropLast()) as NSString).size(withAttributes: [.font: font]).width) + 8)
+            paragraph.tabStops = [NSTextTab(textAlignment: .left,
+                                           location: paragraph.firstLineHeadIndent + prefixWidth, options: [:])]
+        } else if !line.prefix.isEmpty {
+            prefixWidth = 20
+        }
+        paragraph.headIndent = paragraph.firstLineHeadIndent + prefixWidth
         // Give the paragraph terminator the same style, including for empty blocks.
         let text = line.content.text.replacingOccurrences(of: "\n", with: "\u{2028}")
         let value = NSMutableAttributedString(string: line.prefix + text + "\n", attributes: [
@@ -239,7 +248,7 @@ struct CanvasProjection {
             return ([first.field.replace(NSRange(location: 0, length: 2), ""),
                      ["type": "paragraph_style", "id": first.field.id, "checklist": true]], (first.field, 0))
         }
-        if checklist, remaining.count == 1, first.content.text.isEmpty, normalized == "\n" {
+        if first.isList, remaining.count == 1, removed.isEmpty, first.content.text.isEmpty, normalized == "\n" {
             return ([["type": "paragraph_style", "id": first.field.id, "checklist": false]], (first.field, 0))
         }
         for (line, span) in remaining {
@@ -290,6 +299,7 @@ final class CanvasTextView: NSTextView, NSTextViewDelegate {
     private var projecting = false
     private var inputDepth = 0
     private var compositionSelection: NSRange?
+    private var indicatedCell: Field?
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
@@ -303,6 +313,34 @@ final class CanvasTextView: NSTextView, NSTextViewDelegate {
         let result = super.becomeFirstResponder()
         if result, !projecting { announceSelection() }
         return result
+    }
+
+    override func resignFirstResponder() -> Bool {
+        let result = super.resignFirstResponder()
+        if result, indicatedCell != nil {
+            indicatedCell = nil
+            needsDisplay = true
+        }
+        return result
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        guard window?.firstResponder === self, !hasMarkedText(),
+              selectedRange().length == 0, let index = projection.lineIndex(at: selectedRange().location),
+              projection.lines[index].field.row != nil, let layoutManager else { return }
+        let line = projection.lines[index]
+        let characters = NSRange(location: line.start, length: line.end - line.start + 1)
+        let glyphs = layoutManager.glyphRange(forCharacterRange: characters, actualCharacterRange: nil)
+        guard glyphs.length > 0 else { return }
+        let first = layoutManager.lineFragmentRect(forGlyphAt: glyphs.location, effectiveRange: nil)
+        let last = layoutManager.lineFragmentRect(forGlyphAt: NSMaxRange(glyphs) - 1, effectiveRange: nil)
+        let origin = textContainerOrigin
+        let indicator = first.union(last).offsetBy(dx: origin.x, dy: origin.y).insetBy(dx: -3, dy: -2)
+        if indicator.intersects(dirtyRect) {
+            NSColor.controlAccentColor.setStroke()
+            NSBezierPath(rect: indicator).stroke()
+        }
     }
 
     override func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
@@ -481,6 +519,11 @@ final class CanvasTextView: NSTextView, NSTextViewDelegate {
         model.activeCanvas = self
         let line = projection.selection(selectedRange()).first?.0
         if model.activeField != line?.field { model.activeField = line?.field }
+        let cell = selectedRange().length == 0 && line?.field.row != nil ? line?.field : nil
+        if cell != indicatedCell {
+            indicatedCell = cell
+            needsDisplay = true
+        }
         let query = linkTarget()?.query
         if model.linkQuery != query { model.linkQuery = query }
     }
@@ -504,15 +547,33 @@ final class CanvasTextView: NSTextView, NSTextViewDelegate {
     func insertTable() {
         guard let (line, range) = projection.selection(selectedRange()).first, line.isBody else { return }
         let empty = ["text": ""]
-        insertEmbed(["kind": "table", "rows": [[empty, empty], [empty, empty]]], line: line, span: range)
+        insertEmbed(["kind": "table", "rows": [[empty, empty], [empty, empty]]], line: line, span: range,
+                    focusInTable: true)
     }
 
-    private func insertEmbed(_ fields: [String: Any], line: CanvasLine, span: NSRange) {
+    private func insertEmbed(_ fields: [String: Any], line: CanvasLine, span: NSRange, focusInTable: Bool = false) {
+        guard isEditable, !hasMarkedText() else { return }
         var block = fields
-        block["id"] = UUID().uuidString
+        let id = UUID().uuidString
+        block["id"] = id
         let tail = UUID().uuidString
+        let target = focusInTable ? Field(id: id, row: 0, column: 0) : Field(id: tail)
         model?.apply([["type": "insert_at", "id": line.field.id, "start": span.location,
-                       "end": NSMaxRange(span), "block": block, "tail_id": tail]], focus: (Field(id: tail), 0))
+                       "end": NSMaxRange(span), "block": block, "tail_id": tail]], focus: (target, 0))
+        refresh()
+    }
+
+    func addTableDimension(_ field: Field, row addingRow: Bool) {
+        guard isEditable, !hasMarkedText(), let model, model.editorEpoch == editorEpoch,
+              let row = field.row, let column = field.column,
+              let rows = model.blocks.first(where: { $0.id == field.id })?.rows,
+              rows.indices.contains(row), rows[row].indices.contains(column) else { return }
+        let target = Field(id: field.id, row: row + (addingRow ? 1 : 0), column: column + (addingRow ? 0 : 1))
+        let operation: [String: Any] = addingRow
+            ? ["type": "table_insert_row", "id": field.id, "after_row": row]
+            : ["type": "table_insert_column", "id": field.id, "after_column": column]
+        model.apply([operation], focus: (target, 0))
+        refresh()
     }
 
     func format(_ style: String) {
@@ -537,6 +598,8 @@ final class CanvasTextView: NSTextView, NSTextViewDelegate {
             if let style, style != "checklist" { operation["style"] = style }
             return operation
         })
+        refresh()
+        window?.makeFirstResponder(self)
     }
 
     func find(_ query: String, afterSelection: Bool) -> Bool {
@@ -588,7 +651,7 @@ final class CanvasTextView: NSTextView, NSTextViewDelegate {
             }
         }
         if isEditable, !hasMarkedText(), modifiers.contains(.shift), [36, 76].contains(event.keyCode),
-           let (line, range) = projection.selection(selectedRange()).first, line.kind == "checklist",
+           let (line, range) = projection.selection(selectedRange()).first, line.isList,
            projection.selection(selectedRange()).count == 1 {
             model?.apply([line.field.replace(range, "\n")], focus: (line.field, range.location + 1))
             return
@@ -646,8 +709,14 @@ final class CanvasTextView: NSTextView, NSTextViewDelegate {
         }
         if let row = line.field.row, let column = line.field.column, let rows = block.rows {
             let columns = rows[row].count
-            add("Thêm hàng sau", "table_insert_row", ["after_row": row])
-            add("Thêm cột sau", "table_insert_column", ["after_column": column])
+            for addingRow in [true, false] {
+                let item = NSMenuItem(title: addingRow ? "Thêm hàng sau" : "Thêm cột sau",
+                                      action: #selector(addMenuDimension(_:)), keyEquivalent: "")
+                item.target = self
+                item.tag = addingRow ? 1 : 0
+                item.representedObject = line.field
+                menu.addItem(item)
+            }
             if row > 0 { add("Chuyển hàng lên", "table_move_row", ["from": row, "to": row - 1]) }
             if row + 1 < rows.count { add("Chuyển hàng xuống", "table_move_row", ["from": row, "to": row + 1]) }
             if column > 0 { add("Chuyển cột sang trái", "table_move_column", ["from": column, "to": column - 1]) }
@@ -665,6 +734,10 @@ final class CanvasTextView: NSTextView, NSTextViewDelegate {
 
     @objc private func applyMenuOperation(_ sender: NSMenuItem) {
         if let operation = sender.representedObject as? [String: Any] { model?.apply([operation]) }
+    }
+
+    @objc private func addMenuDimension(_ sender: NSMenuItem) {
+        if let field = sender.representedObject as? Field { addTableDimension(field, row: sender.tag == 1) }
     }
 }
 

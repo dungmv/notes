@@ -709,7 +709,10 @@ fn live_backend_two_device_e2ee_sync_with_blobs_and_recovery() {
         .blocks
         .iter()
         .find_map(|b| match &b.kind {
-            notes_app::editor::BlockKind::Paragraph { content } if !content.text.is_empty() => {
+            notes_app::editor::BlockKind::Paragraph { content }
+            | notes_app::editor::BlockKind::Styled { content, .. }
+                if !content.text.is_empty() =>
+            {
                 Some(b.id.clone())
             }
             _ => None,

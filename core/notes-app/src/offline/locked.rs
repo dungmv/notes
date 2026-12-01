@@ -763,7 +763,8 @@ mod tests {
             .blocks
             .iter()
             .map(|block| match &block.kind {
-                crate::editor::BlockKind::Paragraph { content } => content.text.clone(),
+                crate::editor::BlockKind::Paragraph { content }
+                | crate::editor::BlockKind::Styled { content, .. } => content.text.clone(),
                 _ => String::new(),
             })
             .collect::<String>();

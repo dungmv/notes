@@ -43,6 +43,7 @@ public sealed partial class MainPage : Page
         internal bool Checked { get; set; }
         internal string PrefixText { get; set; } = "";
         internal int PrefixLen => PrefixText.Length;
+        internal bool IsList => Kind == "checklist" || Style is "bullet" or "dashed" or "numbered";
         internal int TomStart { get; set; }   // đầu nội dung trong TOM (sau prefix)
         internal int TomEnd { get; set; }
         // Trạng thái định dạng đã áp lần trước để bỏ qua khi không đổi.
@@ -135,11 +136,12 @@ public sealed partial class MainPage : Page
 #endif
         var desired = new List<FrameworkElement>();
         var groups = new List<(Canvas Canvas, List<string> Ids)>();
+        (Field Field, int Start, int End, bool HadFocus)? tableSelection = null;
         Canvas? current = null;
         foreach (var id in blockOrder)
         {
             var block = blockData[id];
-            if (block.Kind is "paragraph" or "checklist")
+            if (block.Kind is "paragraph" or "styled" or "checklist")
             {
                 if (current is null)
                 {
@@ -152,7 +154,7 @@ public sealed partial class MainPage : Page
             else
             {
                 current = null;
-                if (block.Kind == "table") EnsureTable(id, block, redo);
+                if (block.Kind == "table") tableSelection = EnsureTable(id, block, redo) ?? tableSelection;
                 else EnsureEmbed(id, block);
                 desired.Add(views[id].Root);
             }
@@ -166,6 +168,12 @@ public sealed partial class MainPage : Page
         foreach (var canvas in canvasList) ReorderChecklistLines(canvas);
         AssembleChildren(desired);
         foreach (var canvas in canvasList) ProjectCanvas(canvas, redo);
+        if (tableSelection is { } selection)
+        {
+            SetActiveField(selection.Field);
+            if (selection.HadFocus) RestoreSelection(selection.Field, selection.Start, selection.End);
+            else selection.Field.Control.Document.Selection.SetRange(selection.Start, selection.End);
+        }
     }
 
     private void EditorSurfaceSizeChanged(object sender, SizeChangedEventArgs args)
@@ -279,11 +287,25 @@ public sealed partial class MainPage : Page
             AcceptsReturn = true,
             MinHeight = 36,
         };
+        if (!prototypeMode)
+        {
+            var transparent = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Transparent);
+            box.Background = transparent;
+            box.BorderThickness = new Thickness(0);
+            box.Padding = new Thickness(0, 4, 0, 4);
+            box.TextWrapping = TextWrapping.Wrap;
+            box.UseSystemFocusVisuals = true;
+            box.Resources["TextControlBorderBrushFocused"] = transparent;
+            box.Resources["TextControlBorderBrushPointerOver"] = transparent;
+            box.Resources["TextControlBackgroundFocused"] = transparent;
+            box.Resources["TextControlBackgroundPointerOver"] = transparent;
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(box, "Nội dung ghi chú");
+        }
         var canvas = new Canvas { Box = box };
-        box.GotFocus += (_, _) => active = LineAtCaret(canvas) ?? active;
+        box.GotFocus += (_, _) => SetActiveField(LineAtCaret(canvas));
         box.SelectionChanged += (_, _) =>
         {
-            if (!projecting && LineAtCaret(canvas) is { } field) active = field;
+            if (!projecting) SetActiveField(LineAtCaret(canvas));
         };
         box.TextChanging += (_, _) =>
         {
@@ -342,7 +364,7 @@ public sealed partial class MainPage : Page
             {
                 if (LineAtCaret(canvas) is not { Line: { } line } field) return;
                 var offset = box.Document.Selection.StartPosition;
-                if (line.Kind != "checklist" ||
+                if (line.Kind != "checklist" || IsComposing || offset != box.Document.Selection.EndPosition ||
                     offset < line.TomStart - line.PrefixLen || offset >= line.TomStart) return;
                 box.Document.Selection.SetRange(line.TomStart, line.TomStart);
                 Run(() => Apply(new { type = "toggle", id = line.Id }));
@@ -359,40 +381,48 @@ public sealed partial class MainPage : Page
         views.Add(id, new View(embed, [], block.Kind));
     }
 
-    private void EnsureTable(string id, Block block, bool redo)
+    private (Field Field, int Start, int End, bool HadFocus)? EnsureTable(string id, Block block, bool redo)
     {
         Field? previous = null;
+        var rows = block.Rows!;
         // Bảng đổi cấu trúc (thêm/xóa hàng-cột) phải dựng lại lưới ô, không
         // chỉ chiếu nội dung vào các ô cũ.
         if (views.TryGetValue(id, out var existing) &&
-            (existing.Kind != block.Kind ||
-             (block.Rows is { } dims && existing.Fields.Length != dims.Sum(row => row.Length))))
+            (existing.Kind != block.Kind || existing.Fields.Length != rows.Sum(row => row.Length) ||
+             existing.Fields[^1].Cell != new Cell(rows.Length - 1, rows[^1].Length - 1)))
         {
             if (existing.Fields.Contains(active)) previous = active;
             views.Remove(id);
         }
         if (!views.TryGetValue(id, out var view))
         {
-            var grid = new Grid { ColumnSpacing = 6, RowSpacing = 6, Margin = new Thickness(0, 6, 0, 6) };
-            var fields = new List<Field>();
-            if (block.Rows is { } rows)
+            const double minCellWidth = 104;
+            var grid = new Grid { Style = (Style)Resources["CanvasTableGridStyle"], MinWidth = rows[0].Length * minCellWidth };
+            var scroll = new ScrollViewer
             {
-                foreach (var _ in rows[0]) grid.ColumnDefinitions.Add(new ColumnDefinition());
-                for (var row = 0; row < rows.Length; row++)
+                Content = grid,
+                HorizontalScrollMode = ScrollMode.Enabled,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+                VerticalScrollMode = ScrollMode.Disabled,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
+                Margin = new Thickness(0, 8, 0, 8),
+            };
+            scroll.SizeChanged += (_, args) => grid.Width = Math.Max(grid.MinWidth, args.NewSize.Width);
+            var fields = new List<Field>();
+            foreach (var _ in rows[0]) grid.ColumnDefinitions.Add(new ColumnDefinition());
+            for (var row = 0; row < rows.Length; row++)
+            {
+                grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+                for (var column = 0; column < rows[row].Length; column++)
                 {
-                    grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-                    for (var column = 0; column < rows[row].Length; column++)
-                    {
-                        var field = NewCellField(id, new(row, column));
-                        field.Control.Header = $"R{row + 1} C{column + 1}";
-                        Grid.SetRow(field.Control, row);
-                        Grid.SetColumn(field.Control, column);
-                        grid.Children.Add(field.Control);
-                        fields.Add(field);
-                    }
+                    var field = NewCellField(id, new(row, column));
+                    Grid.SetRow(field.Control, row);
+                    Grid.SetColumn(field.Control, column);
+                    grid.Children.Add(field.Control);
+                    fields.Add(field);
                 }
             }
-            view = new View(grid, [.. fields], block.Kind);
+            view = new View(scroll, [.. fields], block.Kind);
             views.Add(id, view);
         }
         foreach (var field in view.Fields)
@@ -401,28 +431,28 @@ public sealed partial class MainPage : Page
             if (field.Content.Text != content.Text || !field.Content.Marks.SequenceEqual(content.Marks))
                 Project(field, content, redo && field == active);
         }
-        if (previous is not null)
-        {
-            var old = previous.Control.Document.Selection;
-            var target = view.Fields[0];
-            active = target;
-            target.Control.Focus(FocusState.Programmatic);
-            target.Control.Document.Selection.SetRange(
-                Math.Min(old.StartPosition, target.Content.Text.Length),
-                Math.Min(old.EndPosition, target.Content.Text.Length));
-        }
+        if (previous?.Cell is not { } oldCell) return null;
+        var old = previous.Control.Document.Selection;
+        var targetRow = Math.Min(oldCell.Row, rows.Length - 1);
+        var targetColumn = Math.Min(oldCell.Column, rows[targetRow].Length - 1);
+        var target = view.Fields.First(field => field.Cell == new Cell(targetRow, targetColumn));
+        return (target, ClampCaret(target.Content.Text, old.StartPosition), ClampCaret(target.Content.Text, old.EndPosition),
+            previous.Control.FocusState != FocusState.Unfocused);
     }
 
     private Field NewCellField(string id, Cell cell)
     {
-        var field = new Field(id, cell) { Control = new RichEditBox { MinHeight = 36, AcceptsReturn = true } };
+        var field = new Field(id, cell) { Control = new RichEditBox
+        {
+            MinHeight = 36, AcceptsReturn = true, Style = (Style)Resources["CanvasTableCellStyle"],
+        } };
         var box = field.Control;
         box.IsReadOnly = ReadOnlyNote;
         if (!prototypeMode) box.Paste += (_, args) => Paste(field, args);
         var automationName = prototypeMode ? $"{id} {cell.Row} {cell.Column}"
             : $"Ô hàng {cell.Row + 1}, cột {cell.Column + 1}";
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(box, automationName);
-        box.GotFocus += (_, _) => active = field;
+        box.GotFocus += (_, _) => SetActiveField(field);
         box.TextChanging += (_, _) =>
         {
             if (!projecting && field.Started == 0) field.Started = Stopwatch.GetTimestamp();
@@ -463,9 +493,10 @@ public sealed partial class MainPage : Page
         return field;
     }
 
-    private Field? LineAtCaret(Canvas canvas)
+    private Field? LineAtCaret(Canvas canvas) => FieldAt(canvas, canvas.Box.Document.Selection.StartPosition);
+
+    private static Field? FieldAt(Canvas canvas, int offset)
     {
-        var offset = canvas.Box.Document.Selection.StartPosition;
         foreach (var line in canvas.Lines)
         {
             if (offset >= line.TomStart - line.PrefixLen && offset <= line.TomEnd) return line.Field;
@@ -476,12 +507,12 @@ public sealed partial class MainPage : Page
     // ---- Ánh xạ TOM ↔ nội dung block ----
 
     private static string PrefixFor(CanvasLine line, int numbered) => line.Kind == "checklist"
-        ? line.Checked ? "\u2611 " : "\u2610 "
+        ? line.Checked ? "\u2611\t" : "\u2610\t"
         : line.Style switch
         {
-            "bullet" => "• ",
-            "dashed" => "– ",
-            "numbered" => $"{numbered}. ",
+            "bullet" => "•\t",
+            "dashed" => "–\t",
+            "numbered" => $"{numbered}.\t",
             "quote" => "❝ ",
             _ => "",
         };
@@ -816,7 +847,8 @@ public sealed partial class MainPage : Page
 
     private void ApplyLineAppearance(RichEditBox box, CanvasLine line)
     {
-        var range = box.Document.GetRange(line.TomStart, line.TomEnd);
+        // The paragraph terminator carries the style even when the line is empty.
+        var range = box.Document.GetRange(line.TomStart - line.PrefixLen, line.TomEnd + 1);
         var format = range.CharacterFormat;
         format.Size = line.Style switch { "title" => 28, "heading" => 22, "subheading" => 18, _ => 15 };
         format.Weight = line.Style is "title" or "heading" or "subheading" ? 600 : 400;
@@ -835,7 +867,13 @@ public sealed partial class MainPage : Page
             }
         }
         var paragraph = range.ParagraphFormat;
-        paragraph.SetIndents(0, (line.Style == "quote" ? 24 : 0) + line.Depth * 24, 0);
+        var indent = (line.Style == "quote" ? 24 : 0) + line.Depth * 24;
+        var prefixWidth = line.IsList ? Math.Max(22, (line.PrefixLen - 1) * 8 + 5) : 0;
+        paragraph.ClearAllTabs();
+        paragraph.SetIndents(-prefixWidth, indent + prefixWidth, 0);
+        if (prefixWidth > 0) paragraph.AddTab(indent + prefixWidth, TabAlignment.Left, TabLeader.Spaces);
+        paragraph.SpaceBefore = 0;
+        paragraph.SpaceAfter = line.Style is "title" or "heading" or "subheading" ? 3 : 0;
         foreach (var mark in line.Field.Content.Marks)
         {
             var marked = box.Document.GetRange(line.TomStart + mark.Start, line.TomStart + mark.End).CharacterFormat;
@@ -1112,6 +1150,11 @@ public sealed partial class MainPage : Page
                 Apply(Replace(field, start, end, "\n"));
             });
         }
+        else if (field.Line is { IsList: true } && key == VirtualKey.Enter && field.Content.Text.Length == 0)
+        {
+            args.Handled = true;
+            Run(() => Apply(new { type = "paragraph_style", id = field.Id, style = (string?)null, checklist = false }));
+        }
         else if (field.Line is { } backLine && field.Canvas is { } backCanvas &&
                  key is VirtualKey.Back or VirtualKey.Delete &&
                  field.Control.Document.Selection.StartPosition == field.Control.Document.Selection.EndPosition)
@@ -1172,6 +1215,7 @@ public sealed partial class MainPage : Page
 
     private void Report(string message = "")
     {
+        UpdateEditorCommands();
         if (!prototypeMode)
         {
             Status.Text = message.Length > 0 ? message
@@ -1184,6 +1228,13 @@ public sealed partial class MainPage : Page
         }
         var composition = canvasList.Any(canvas => canvas.Composing) ? " · IME composing" : "";
         Status.Text = $"Revision {revision}{composition} · {message}\nEdit to projection: {Summary(typing)} · Patch: {Summary(patches)}";
+    }
+
+    private void SetActiveField(Field? field)
+    {
+        if (active == field) return;
+        active = field;
+        UpdateEditorCommands();
     }
 
     private static string Summary(List<double> samples)
@@ -1243,5 +1294,6 @@ public sealed partial class MainPage : Page
             to += line.TomStart;
         }
         field.Control.Document.Selection.SetRange(from, to);
+        SetActiveField(field);
     }
 }

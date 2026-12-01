@@ -83,6 +83,7 @@ enum DesktopVerification {
         let note = try write(root: root, png: png)
         let reopened = try DesktopSession.open(path: root.path, key: key)
         try verifyLibraryCanvas(root: root, session: reopened, note: note)
+        try verifyEditorFormatting(root: root, session: reopened)
         var snapshot: Snapshot = try ask(reopened, "open_note", ["id": note])
         let image = try required(snapshot.blocks.first(where: { $0.kind == "image" })?.attachment_id, "ảnh sau khi mở lại")
         struct ImageData: Decodable { let data: String }
@@ -133,6 +134,68 @@ enum DesktopVerification {
         let header = try Data(contentsOf: root.appendingPathComponent("notes.sqlite3")).prefix(16)
         try check(header != Data("SQLite format 3\0".utf8), "SQLCipher trên đĩa")
         print("PASS Locked Notes, SQLCipher")
+    }
+
+    @MainActor
+    private static func verifyEditorFormatting(root: URL, session: DesktopSession) throws {
+        let model = LibraryModel(root: root, session: session)
+        model.newNote()
+        let id = try required(model.note?.id, "ghi chú editor mới")
+        let view = NoteCanvas.makeTextView(model: model)
+        model.activeCanvas = view
+        view.refresh()
+        let native = NSRange(location: NSNotFound, length: 0)
+        try check(model.blocks.first?.style == "title", "Ghi chú mới dùng Title trong canvas.")
+        view.insertText("Tiêu đề 😀\nMột\nHai\nViệc cần làm\nSau bảng", replacementRange: native)
+        try check(model.blocks.count == 5 && model.blocks[0].content?.text == "Tiêu đề 😀" &&
+                  model.blocks[1].style == nil, "Enter từ Title tạo đoạn Body.")
+
+        func select(_ field: Field) throws {
+            let line = try required(view.projection.lines.first { $0.field == field }, "dòng trong canvas")
+            view.setSelectedRange(NSRange(location: line.textStart, length: 0))
+        }
+        let first = view.projection.lines[1].field
+        let second = view.projection.lines[2].field
+        let task = view.projection.lines[3].field
+        try select(first)
+        view.paragraphStyle("numbered")
+        try select(second)
+        view.paragraphStyle("numbered")
+        try check(view.projection.lines[1...2].map(\.prefix) == ["1.\t", "2.\t"], "Danh sách đánh số theo thứ tự.")
+        try select(first)
+        view.paragraphStyle("bullet")
+        try check(view.projection.lines[1...2].map(\.prefix) == ["•\t", "1.\t"], "Dấu đầu dòng tách nhóm đánh số.")
+        model.history(redo: false)
+        try check(view.projection.lines[2].prefix == "2.\t", "Undo cập nhật số mục.")
+        try select(task)
+        view.paragraphStyle("checklist")
+        model.apply([["type": "toggle", "id": task.id]])
+        view.refresh()
+        try check(model.blocks[3].checked == true, "Checklist được lưu sau khi tick.")
+
+        try select(view.projection.lines[4].field)
+        view.insertTable()
+        let table = try required(model.blocks.first { $0.kind == "table" }?.id, "ID bảng")
+        let existing = Field(id: table, row: 0, column: 1)
+        try select(existing)
+        view.insertText("Ô cũ có dấu 😀", replacementRange: native)
+        view.addTableDimension(existing, row: true)
+        let newRow = Field(id: table, row: 1, column: 1)
+        try check(view.projection.selection(view.selectedRange()).first?.0.field == newRow, "Thêm hàng chọn đúng ô mới.")
+        view.addTableDimension(newRow, row: false)
+        let newColumn = Field(id: table, row: 1, column: 2)
+        try check(view.projection.selection(view.selectedRange()).first?.0.field == newColumn, "Thêm cột chọn đúng ô mới.")
+        model.history(redo: false)
+        try check(model.blocks.first { $0.id == table }?.rows?.first?.count == 2, "Undo chỉ gỡ cột mới.")
+        model.history(redo: true)
+        try select(newColumn)
+        view.insertText("Ô mới 😀", replacementRange: native)
+        let saved: Snapshot = try ask(session, "open_note", ["id": id])
+        let rows = try required(saved.blocks.first { $0.id == table }?.rows, "bảng đã lưu")
+        try check(rows.count == 3 && rows.allSatisfy { $0.count == 3 }, "Mở lại bảng 3×3.")
+        try check(rows[0][1].text == "Ô cũ có dấu 😀" && rows[1][2].text == "Ô mới 😀" &&
+                  saved.blocks.first?.style == "title", "Mở lại giữ dữ liệu ô cũ, ô mới và Title.")
+        print("PASS editor toolbar styles, Title, checklist, numbering, table focus, undo/redo and reopen")
     }
 
     @MainActor

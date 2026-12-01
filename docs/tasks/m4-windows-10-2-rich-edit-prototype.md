@@ -2,7 +2,7 @@
 
 [Kế hoạch M4-W.10](../plans/20261201010453-windows-single-canvas-and-note-list.md)
 
-**Trạng thái** — Bị chặn
+**Trạng thái** — Đang thực hiện
 
 ## Phạm vi
 
@@ -57,9 +57,9 @@ Trên cùng Windows x64, thử TOM/TOM2 bằng probe C++ và WinUI Debug. Dùng 
 1. Chạy **Thử sửa và hoàn tác** trong WinUI prototype và lưu phần từ `{\rtf1` của báo cáo vào `fixture.rtf`. Build Windows core để lấy đúng DLL x64.
 2. Biên dịch trong x64 Native Tools với `cl /D_RICHEDIT_VER=0x0800 /EHsc /W4 /utf-8 /std:c++20 NativeRichEditSelectionProbe.cpp /link user32.lib oleaut32.lib ole32.lib comctl32.lib imm32.lib windowsapp.lib`.
 3. Chạy `NativeRichEditSelectionProbe.exe fixture.rtf <notes_ffi.dll> <kho-thử-riêng>` để chạy replay. Thêm `--interactive` để mở cửa sổ kiểm tra phím.
-4. Từ caret khởi tạo, giữ Shift và bấm Phải đến ô A1, rồi bấm Trái để thử chiều ngược. `F5` đặt lại vùng 2→15. Chọn bộ gõ Vietnamese Telex đang cài hoặc dùng `F6` để thử kích hoạt profile trong tiến trình. `F2` chuẩn bị ca Telex, sau đó gõ `tieengs` bằng bàn phím. `F3` yêu cầu bộ gõ hoàn tất và `F4` yêu cầu hủy. Giữ cửa sổ có focus và đọc log để xác nhận sự kiện IME, revision và vùng chọn. [Vietnamese Telex trên Windows](https://learn.microsoft.com/en-us/globalization/input/vietnamese-ime)
+4. Bấm `F7`, giữ Shift và bấm Phải đến ô A1, rồi bấm Trái để thu vùng chọn. `F5` đặt vùng 2→15. `F8` đặt caret sau emoji trong A1 để thử riêng chữ trong ô. Dùng `F6` để kích hoạt Vietnamese Telex, `F2` để chuẩn bị ca, rồi gõ `tieengs`. `F3` yêu cầu hoàn tất composition và `F4` yêu cầu hủy. Đối chiếu log IME, revision và vùng chọn khi cửa sổ có focus. [Vietnamese Telex trên Windows](https://learn.microsoft.com/en-us/globalization/input/vietnamese-ime)
 
-Chưa chốt host. Adapter thử chỉ ánh xạ đoạn trước bảng và ô đầu trong fixture. Cần xác nhận phím và Telex thật, cùng chỉnh sửa nguyên khối ảnh/liên kết theo tiêu chí nghiệm thu, trước khi thay editor chính. [TD-026](../technical-debt.md)
+Trong lượt nối Rust đầu tiên, adapter thử ánh xạ đoạn trước bảng và ô đầu trong fixture. Các lượt desktop bên dưới kiểm chứng tiếp đường nhập và chỉnh sửa. [TD-026](../technical-debt.md)
 
 ## Chạy lại trên desktop tương tác ngày 01/12/2026
 
@@ -70,4 +70,15 @@ Chưa chốt host. Adapter thử chỉ ánh xạ đoạn trước bảng và ô 
 - Bản đã sửa nhận `WM_KEYDOWN` Shift+Phải thật và chiếu đúng vùng 2→15 thành hai span 2–10 và 13–15. Lượt này diễn ra khi probe còn ở chế độ thử composition. Ca độc lập sau `F7` vẫn còn mở.
 - Sau `F6`, profile Windows Vietnamese Telex trả `0x80004005` và `Telex active=0`. Danh sách bộ gõ của tài khoản xác nhận chỉ có `en-US` với `0409:00000409`. Hai lượt gõ trực tiếp vào control ghi phím, nhưng thiếu thông báo IME. Sau `F3`, probe giữ revision 1 và khôi phục vùng 2→15. [Log desktop sau sửa](../../target/w10-selection/focused-retry.txt)
 
-Để gỡ vướng, cần một phiên có Vietnamese Telex của Windows đang hoạt động. Dùng `F4` để thoát ca composition đang mở trước khi dùng `F7` chạy riêng ca Shift+Phải. Sau đó xác nhận cả commit và hủy có thông báo composition thật. Cấu hình bộ gõ của tài khoản hiện giữ nguyên.
+## Kiểm chứng sau khi thêm Vietnamese Telex ngày 01/12/2026
+
+- Đã thêm profile Vietnamese Telex vào tài khoản Windows. Đọc lại cấu hình thấy cả TIP Telex và bộ gõ US hiện có. [Cấu hình đã xác minh](../../target/w10-selection/telex-profile.json) · [Mã profile của Microsoft](https://learn.microsoft.com/en-us/windows-hardware/manufacture/desktop/default-input-locales-for-windows-language-packs?view=windows-11)
+- **Ca Shift+Phải độc lập đạt.** Sau `F7`, host nhận các `WM_KEYDOWN` thật và tăng điểm cuối từ 2 qua 10, 13, 14 đến 15. TOM2 chiếu đúng hai span 2–10 và 13–15. Ba lần Shift+Trái thu vùng chọn về 2→10. [Log Shift+mũi tên](../../target/w10-selection/telex-desktop.txt)
+- Lượt gõ đầu sau khi thêm bộ gõ chưa phát sinh thông báo bắt đầu hoặc kết thúc composition. `F3` để lại revision 1 và khôi phục vùng chọn. Bản probe mới thử chuyển ngôn ngữ trước khi kích hoạt profile qua `F6` và đọc lại profile đang hoạt động khi bấm `F2`. Đối chứng lưu, mở lại, undo và replay commit/hủy vẫn đạt. [Log probe có kiểm tra profile](../../target/w10-selection/telex-verified-desktop.txt) · [Log đối chứng](../../target/w10-selection/telex-verified-control.txt)
+- Sau khi chuyển ngôn ngữ qua `F6`, probe xác nhận `Telex active=1` và nhận sự kiện IME thật. Lượt đầu lưu sớm `tiê` khi Telex kết thúc một đoạn composition giữa chuỗi `tieengs`. Đã sửa để probe chỉ ghi Rust sau `F3` và nhận cả thông báo có đồng thời cờ kết thúc và văn bản mới. [Log phát hiện lưu sớm](../../target/w10-selection/telex-verified-desktop.txt)
+- Ca hủy trên desktop đã nhận `EN_STARTCOMPOSITION` và `EN_ENDCOMPOSITION`, sau đó `F4` khôi phục vùng 2→15 ở revision 1. Lượt commit từ trạng thái sạch cần chứng minh lưu trọn `tiếng`. [Log ca hủy](../../target/w10-selection/telex-commit-desktop.txt)
+- Sau khi sửa lỗi lưu sớm, thử từ trạng thái sạch với `Telex active=1`. `F3` rồi dấu cách tạo `EN_ENDCOMPOSITION` và một batch, nhưng Rust nhận `tieengs` nguyên dạng. Điều kiện lưu đúng `tiếng` chưa đạt. [Log commit thật](../../target/w10-selection/telex-final-desktop.txt)
+- Probe tạo ranh giới từ ở hai bên caret trong phần gõ tạm. Hai dấu cách tạm được bỏ trước batch. Lượt desktop xác nhận `Telex active=1`, bắt đầu và kết thúc composition thật, rồi lưu đúng `tiếng` trong một batch ở revision 2. `Ctrl+Z` phục hồi vùng 2→15 ở revision 3. Ca hủy tiếp theo dùng `F4`, phục hồi cả hai đầu vùng chọn, giữ revision 3 và không gửi ACK lưu. [Log desktop](../../target/w10-selection/telex-bounded-desktop.txt) · [Log đối chứng](../../target/w10-selection/telex-bounded-control.txt)
+- Ca gõ cạnh emoji trong A1 nhận composition thật, lưu `tiếng` ở revision 2 bằng đúng một phép sửa ô và hoàn tác về caret UTF-16 29 ở revision 3. [Log desktop trong ô](../../target/w10-selection/telex-cell-desktop.txt) · [Log đối chứng trong ô](../../target/w10-selection/telex-cell-control.txt)
+- Probe Win32 đã kiểm tra ảnh và trường hyperlink chọn/xóa được nguyên khối, văn bản kề giữ nguyên và native undo phục hồi mỗi đối tượng. Còn xác nhận phép xóa vùng chọn có hai đối tượng này qua mô hình block Rust. [Log ảnh và liên kết](../../target/w10-selection/telex-atoms.txt)
+- Trong cùng cửa sổ WinUI Debug, `RichEditBox` trả `E_NOINTERFACE` cho `ITextDocument2` và `ITextRange2`, còn HWND con `RICHEDIT50W` dựng bằng `WS_CHILD` trả `S_OK` cho `ITextDocument2`. Ca này tạo và hủy HWND trên luồng UI để xác nhận API. Còn kiểm tra lifecycle và focus của vùng nhập nhúng, các hướng kéo chọn trực tiếp bằng chuột/phím và đường Rust cho block nhúng. [Log WinUI và HWND con](../../target/w10-selection/winui-child/rich-edit-prototype.txt)

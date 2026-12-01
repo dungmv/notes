@@ -28,3 +28,4 @@ Cột ghi chú và luồng `RefreshNotes`/lọc hiện tại của WinUI. Độc
 - Lượt kiểm chứng vùng chọn xuyên bảng tiếp theo chỉ dùng prototype editor. Ca focus của danh sách vẫn mở.
 - Lượt nối TOM2 với Rust dùng cửa sổ Win32 riêng. Focus sau `Ctrl+N` và `Ctrl+Shift+F` trong WinUI vẫn chờ một phiên desktop ổn định.
 - Lượt kiểm tra lại desktop tập trung vào prototype TOM2. Hai ca phím tắt của danh sách còn mở.
+- Lượt desktop đã xác nhận các ca Shift+Phải và Telex trên prototype Rich Edit. Ca kiểm chứng focus danh sách sau `Ctrl+N` và `Ctrl+Shift+F` vẫn mở.

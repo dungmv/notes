@@ -1,4 +1,5 @@
 #if DEBUG
+using System.Runtime.InteropServices;
 using System.Text;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
@@ -106,6 +107,8 @@ internal sealed class RichEditPrototype : Window
         Find("B2");
         var messages = new List<string>
         {
+            ProbeTomInterface(document, new Guid("C241F5E0-7206-11D8-A2C7-00A0D1D6C6B3"), "ITextDocument2"),
+            ProbeTomInterface(document.Selection, new Guid("C241F5E2-7206-11D8-A2C7-00A0D1D6C6B3"), "ITextRange2"),
             ProbeSelection((before.StartPosition + 2, cell.StartPosition + 2)),
             ProbeSelection((cell.StartPosition + 2, after.StartPosition + 2)),
             ProbeSelection((cell.StartPosition + 1, cell.StartPosition + 2)),
@@ -132,8 +135,19 @@ internal sealed class RichEditPrototype : Window
         messages.Add($"Thay vùng chọn native {editedSelection.Item1}–{editedSelection.Item2}: {DescribeText(edited)}");
         await LoadDocument();
         messages.Add("Nạp lại RTF và phục hồi vùng chọn. " + ProbeSelection(selected));
-        messages.AddRange(NativeRichEditProbe.Run(FixtureBytes()));
+        messages.AddRange(NativeRichEditProbe.Run(WinRT.Interop.WindowNative.GetWindowHandle(this), FixtureBytes()));
         await WriteReport(string.Join(Environment.NewLine, messages));
+    }
+
+    private static string ProbeTomInterface(object projected, Guid iid, string name)
+    {
+        if (projected is not WinRT.IWinRTObject native)
+            return $"WinUI không trả về WinRT object cho {name}.";
+        var result = Marshal.QueryInterface(native.NativeObject.ThisPtr, in iid, out var pointer);
+        if (pointer != IntPtr.Zero)
+            Marshal.Release(pointer);
+        GC.KeepAlive(projected);
+        return $"WinUI QueryInterface({name}) = 0x{result:X8}.";
     }
 
     private static List<string> VerifyStore(string firstCell, int offset, int headStart, int cellEnd)

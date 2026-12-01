@@ -31,3 +31,5 @@ Lượt kiểm chứng tiếp theo build lại WinUI x64 và chạy các ca TOM2
 Lượt nối Rust trên cùng host đã qua gõ đè, mở lại, undo và replay commit/hủy với vùng chọn TOM2. Desktop có cây UI Automation, nhưng log chưa ghi nhận phím thật do mất foreground. Giữ ma trận MSIX, phím thật và IME mở. [Log probe](../../target/w10-selection/same-host-rust.txt)
 
 Lượt chạy lại xác nhận đối chứng Rust vẫn đạt. Ca trực tiếp có phím thật đến control. Windows Telex chưa hoạt động và không có thông báo composition để chốt commit/hủy. MSIX vẫn chờ nghiệm thu. [Log desktop sau sửa](../../target/w10-selection/focused-retry.txt) · [Log đối chứng](../../target/w10-selection/focused-fixed-control.txt)
+
+Host standalone đã qua Shift+Phải độc lập, commit `tiếng` với một ACK, undo, hủy giữ revision và gõ cạnh emoji trong ô. Đây là bằng chứng trước tích hợp. Ma trận MSIX, UniKey, Narrator và sync khi composition vẫn mở. [Log Shift+mũi tên](../../target/w10-selection/telex-desktop.txt) · [Log commit và hủy](../../target/w10-selection/telex-bounded-desktop.txt) · [Log trong ô](../../target/w10-selection/telex-cell-desktop.txt)

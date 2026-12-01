@@ -25,3 +25,5 @@ Chờ [M4-W.10.3](./m4-windows-10-3-single-canvas-integration.md) tích hợp ho
 Đường lưu và undo của host thử đã đạt trên fixture. Đo nhịp dòng vẫn chờ host được xác nhận qua kiểm tra phím và IME rồi tích hợp vào luồng ghi chú.
 
 Lượt desktop mới ghi nhận phím thật trong host thử. Nghiệm thu Telex còn bị chặn bởi cấu hình bộ gõ, nên chưa có host tích hợp để đo nhịp dòng.
+
+Đã xác nhận commit `tiếng`, hủy Telex và undo trên prototype standalone. Đo nhịp dòng trên cửa sổ và DPI vẫn phụ thuộc host của editor chính.

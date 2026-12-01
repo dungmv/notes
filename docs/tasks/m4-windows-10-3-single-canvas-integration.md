@@ -2,7 +2,7 @@
 
 [Kế hoạch M4-W.10](../plans/20261201010453-windows-single-canvas-and-note-list.md)
 
-**Trạng thái** — Bị chặn
+**Trạng thái** — Đang thực hiện
 
 ## Phạm vi
 
@@ -27,3 +27,5 @@ Hai host trong [M4-W.10.2](./m4-windows-10-2-rich-edit-prototype.md) đều ch�
 Lượt sau đã nối phép chiếu TOM2 với C ABI Rust trên cùng host thử. Gõ đè, mở lại, undo và replay composition đều đạt trên fixture. Phần tích hợp editor chính chờ bằng chứng Shift+mũi tên và Telex thật, đồng thời cần giữ hành vi ảnh và thẻ liên kết khi chỉnh sửa xuyên khối. [Kết quả và điều kiện còn mở](./m4-windows-10-2-rich-edit-prototype.md)
 
 Host tương tác đã ghi nhận Shift+mũi tên thật qua hàng bảng và từ đoạn văn vào giữa ô A1 trong ca đang thử composition. Ca chọn độc lập và commit/hủy qua Windows Telex vẫn mở. Phiên desktop hiện chỉ cấu hình bộ gõ US, nên chưa thay editor chính.
+
+Host standalone đã qua Shift+Phải, commit và hủy Telex thật qua Rust, cùng ca gõ cạnh emoji trong ô. Build WinUI x64 Debug thành công. Cửa sổ WinUI Debug đã tạo được HWND con `RICHEDIT50W` với `ITextDocument2`, trong khi `RichEditBox` trả `E_NOINTERFACE`. Editor chính chưa chuyển host. Cần xác thực lifecycle, focus và mô hình giao dịch Rust cho toàn bộ block trước khi chuyển luồng mở ghi chú. [Kết quả prototype](./m4-windows-10-2-rich-edit-prototype.md) · [Log kiểm tra HWND con](../../target/w10-selection/winui-child/rich-edit-prototype.txt)

@@ -490,6 +490,45 @@ static void CompareGroupedReplacement(HWND editor, ITextDocument* document, cons
     puts("  App-owned replacement cleared both spans, inserted at the start, and undid in one step.");
 }
 
+static void CompareEmbeddedDeletion(HWND editor, ITextDocument* document)
+{
+    const auto original = ReadDocument(document);
+    const auto picture = original.find(L'\uFFFC');
+    const auto link = Find(editor, L"Thẻ liên kết");
+    const auto linkInstruction = original.rfind(L"HYPERLINK", static_cast<size_t>(link.cpMin));
+    if (picture == std::wstring::npos || linkInstruction == std::wstring::npos)
+        throw std::runtime_error("Expected native picture and hyperlink in the fixture");
+
+    ComPtr<ITextSelection> selection;
+    ComPtr<ITextRange2> selection2;
+    Check(document->GetSelection(&selection));
+    Check(selection.As(&selection2));
+    const std::array<CHARRANGE, 2> atoms{{
+        {static_cast<long>(picture), static_cast<long>(picture + 1)},
+        {static_cast<long>(linkInstruction), link.cpMax},
+    }};
+    for (const auto atom : atoms)
+    {
+        ClearSelection(selection.Get(), selection2.Get());
+        Check(selection->SetRange(atom.cpMin, atom.cpMax));
+        long start = 0, end = 0;
+        Check(selection->GetStart(&start));
+        Check(selection->GetEnd(&end));
+        if (start != atom.cpMin || end != atom.cpMax)
+            throw std::runtime_error("Native selection expanded outside the embedded object");
+        SendMessageW(editor, WM_CLEAR, 0, 0);
+        auto expected = original;
+        expected.erase(atom.cpMin, atom.cpMax - atom.cpMin);
+        if (ReadDocument(document) != expected)
+            throw std::runtime_error("Deleting the embedded object changed neighboring text");
+        long steps = 0;
+        Check(document->Undo(1, &steps));
+        if (steps != 1 || ReadDocument(document) != original)
+            throw std::runtime_error("Native undo did not restore the embedded object");
+    }
+    puts("  Native picture and hyperlink each selected, deleted, and restored as one object.");
+}
+
 #include "NativeRichEditRustProbe.h"
 
 int wmain(int argc, wchar_t* argv[])
@@ -539,6 +578,7 @@ int wmain(int argc, wchar_t* argv[])
             CompareDetachedProjection(document.Get(), cell, after);
             CompareSeparatedSelection(editor, document.Get(), before, cell);
             CompareGroupedReplacement(editor, document.Get(), spans);
+            CompareEmbeddedDeletion(editor, document.Get());
         }
     }
     catch (const std::exception& error)

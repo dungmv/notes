@@ -164,6 +164,7 @@ struct RustProbe
     bool observedIme = false;
     bool endedIme = false;
     bool cancelIme = false;
+    bool completeRequested = false;
     bool failed = false;
 
     RustProbe(HWND window, HWND editor, ITextDocument* document, const TextSpans& spans,
@@ -234,6 +235,13 @@ struct RustProbe
         return low >= spans[0].cpMin && low < spans[0].cpMax && high > spans[1].cpMin && high <= spans[1].cpMax;
     }
 
+    bool HasCellSelection() const
+    {
+        const auto low = (std::min)(pointer.anchor, pointer.active);
+        const auto high = (std::max)(pointer.anchor, pointer.active);
+        return low >= spans[1].cpMin && high <= spans[1].cpMax;
+    }
+
     void Select(long anchor, long active)
     {
         pointer.anchor = anchor;
@@ -244,8 +252,9 @@ struct RustProbe
 
     void Commit(const std::wstring& text)
     {
-        if (undoAvailable || !HasCrossSelection())
-            throw std::runtime_error("Select across the first paragraph and first cell before editing");
+        const bool cellOnly = HasCellSelection();
+        if (undoAvailable || (!cellOnly && !HasCrossSelection()))
+            throw std::runtime_error("Select in the first cell or across the first paragraph and cell before editing");
         if (ReadDocument(document) != original)
             throw std::runtime_error("Fixture text changed before the Rust batch");
         const auto low = (std::min)(pointer.anchor, pointer.active);
@@ -253,17 +262,21 @@ struct RustProbe
         const auto head = TextAt(document, spans[0]);
         const auto cell = TextAt(document, spans[1]);
         JsonArray operations;
-        operations.Append(Replacement(headId, low - spans[0].cpMin, static_cast<long>(head.size()), text));
-        auto editCell = Replacement(L"table", 0, high - spans[1].cpMin, L"");
+        if (!cellOnly)
+            operations.Append(Replacement(headId, low - spans[0].cpMin, static_cast<long>(head.size()), text));
+        const auto cellStart = cellOnly ? low - spans[1].cpMin : 0;
+        const auto cellEnd = high - spans[1].cpMin;
+        auto editCell = Replacement(L"table", cellStart, cellEnd, cellOnly ? text : L"");
         editCell.Insert(L"cell", JsonObject::Parse(LR"({"row":0,"column":0})"));
         operations.Append(editCell);
         const auto update = Apply(operations);
         const auto patches = update.GetNamedArray(L"patches");
-        if (patches.Size() != 2)
-            throw std::runtime_error("Expected the paragraph and table patches");
-        const auto keptHead = head.substr(0, low - spans[0].cpMin) + text;
-        const auto keptCell = cell.substr(high - spans[1].cpMin);
-        bool headMatched = false;
+        if (patches.Size() != (cellOnly ? 1u : 2u))
+            throw std::runtime_error("Expected the exact patches for the selection");
+        const auto keptHead = cellOnly ? head : head.substr(0, low - spans[0].cpMin) + text;
+        auto keptCell = cell;
+        keptCell.replace(cellStart, cellEnd - cellStart, cellOnly ? text : L"");
+        bool headMatched = cellOnly;
         bool tableMatched = false;
         for (const auto& patch : patches)
         {
@@ -285,11 +298,19 @@ struct RustProbe
             throw std::runtime_error("Rust patches did not preserve the unselected content");
         beforeEdit = {pointer.anchor, pointer.active};
         undoAvailable = true;
-        SetTextAt(document, {spans[1].cpMin, high}, L"");
-        SetTextAt(document, {low, spans[0].cpMax}, text);
         auto expected = original;
-        expected.erase(spans[1].cpMin, high - spans[1].cpMin);
-        expected.replace(low, spans[0].cpMax - low, text);
+        if (cellOnly)
+        {
+            SetTextAt(document, {low, high}, text);
+            expected.replace(low, high - low, text);
+        }
+        else
+        {
+            SetTextAt(document, {spans[1].cpMin, high}, L"");
+            SetTextAt(document, {low, spans[0].cpMax}, text);
+            expected.erase(spans[1].cpMin, high - spans[1].cpMin);
+            expected.replace(low, spans[0].cpMax - low, text);
+        }
         if (ReadDocument(document) != expected)
             throw std::runtime_error("Visible Rich Edit document differs from the Rust edit");
         Report(L"Rust ACK " + std::to_wstring(revision) + L" | " + text);
@@ -329,15 +350,22 @@ struct RustProbe
 
     void BeginComposition()
     {
-        if (composing || undoAvailable || !HasCrossSelection())
+        if (composing || undoAvailable || (!HasCrossSelection() && !HasCellSelection()))
             return;
         composition = {pointer.anchor, pointer.active};
         const auto low = (std::min)(composition.cpMin, composition.cpMax);
+        if (ReadDocument(document) != original)
+            throw std::runtime_error("Fixture text changed before composition");
+        // Give Telex a word boundary on both sides of the staged input. The separators
+        // are only in the Rich Edit view and disappear before issuing the Rust batch.
         Select(low, low);
+        SetTextAt(document, {low, low}, L"  ");
+        Select(low + 1, low + 1);
         composing = true;
         observedIme = false;
         endedIme = false;
         cancelIme = false;
+        completeRequested = false;
         Report(L"Telex trial armed");
     }
 
@@ -346,13 +374,15 @@ struct RustProbe
         if (!composing)
             return;
         cancel = cancel || cancelIme;
-        if (!cancel && !endedIme)
+        if (!cancel && (!endedIme || !completeRequested))
             return;
         const auto input = ReadDocument(document);
         const auto low = (std::min)(composition.cpMin, composition.cpMax);
-        const auto count = input.size() >= original.size() ? input.size() - original.size() : 0;
-        const auto text = input.substr(low, count);
-        const bool valid = input == original.substr(0, low) + text + original.substr(low);
+        auto staged = original;
+        staged.insert(low, L"  ");
+        const auto count = input.size() >= staged.size() ? input.size() - staged.size() : 0;
+        const auto text = input.substr(low + 1, count);
+        const bool valid = input == staged.substr(0, low + 1) + text + staged.substr(low + 1);
         composing = false;
         LoadFixture(editor, fixture);
         Select(composition.cpMin, composition.cpMax);
@@ -372,23 +402,36 @@ struct RustProbe
     }
 };
 
-static void ActivateTelex(RustProbe& state)
+static void ReportTelexProfile(RustProbe& state, bool activate)
 {
     const GUID profileClass{0xC2CB2CF0, 0xAF47, 0x413E, {0x97, 0x80, 0x8B, 0xC3, 0xA3, 0xC1, 0x60, 0x68}};
     const GUID profileId{0x5FB02EC5, 0x0A77, 0x4684, {0xB4, 0xFA, 0xDE, 0xF8, 0xA2, 0x19, 0x56, 0x28}};
     const GUID profilesManager{0x33C53A50, 0xF456, 0x4884, {0xB0, 0x49, 0x85, 0xFD, 0x64, 0x3E, 0xCF, 0xED}};
     const GUID keyboardCategory{0x34745C63, 0xB2F0, 0x4784, {0x8B, 0x67, 0x5E, 0x12, 0xC8, 0x70, 0x1A, 0x31}};
+    constexpr LANGID vietnamese = 0x042a;
     ComPtr<ITfInputProcessorProfileMgr> profiles;
     auto result = CoCreateInstance(profilesManager, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&profiles));
-    if (SUCCEEDED(result))
-        result = profiles->ActivateProfile(TF_PROFILETYPE_INPUTPROCESSOR, 0x042a, profileClass, profileId,
+    HRESULT languageResult = S_FALSE;
+    if (SUCCEEDED(result) && activate)
+    {
+        ComPtr<ITfInputProcessorProfiles> languages;
+        languageResult = profiles.As(&languages);
+        if (SUCCEEDED(languageResult))
+        {
+            LANGID current = 0;
+            languageResult = languages->GetCurrentLanguage(&current);
+            if (SUCCEEDED(languageResult) && current != vietnamese)
+                languageResult = languages->ChangeCurrentLanguage(vietnamese);
+        }
+        result = profiles->ActivateProfile(TF_PROFILETYPE_INPUTPROCESSOR, vietnamese, profileClass, profileId,
             nullptr, TF_IPPMF_FORPROCESS);
+    }
     TF_INPUTPROCESSORPROFILE active{};
     const auto activeResult = profiles ? profiles->GetActiveProfile(keyboardCategory, &active) : E_FAIL;
     const bool telexActive = activeResult == S_OK && IsEqualGUID(active.guidProfile, profileId);
-    wchar_t status[128];
-    swprintf_s(status, L"Telex profile activation 0x%08lX | active profile 0x%08lX | Telex active=%d",
-        result, activeResult, telexActive);
+    wchar_t status[180];
+    swprintf_s(status, L"Telex profile %ls 0x%08lX | language switch 0x%08lX | active profile 0x%08lX | Telex active=%d",
+        activate ? L"activation" : L"check", result, languageResult, activeResult, telexActive);
     state.Report(status);
 }
 
@@ -410,17 +453,28 @@ static LRESULT CALLBACK RustProbeKeys(HWND editor, UINT message, WPARAM keys, LP
             fflush(stdout);
             switch (keys)
             {
-            case VK_F2: state.BeginComposition(); return 0;
+            case VK_F2:
+                if (state.interactive && !state.composing)
+                    ReportTelexProfile(state, false);
+                state.BeginComposition();
+                return 0;
             case VK_F5: if (!state.composing && !state.undoAvailable)
                     state.Select(state.spans[0].cpMin + 2, state.spans[1].cpMin + 2);
                 return 0;
-            case VK_F6: ActivateTelex(state); return 0;
+            case VK_F6: ReportTelexProfile(state, true); return 0;
             case VK_F7: if (!state.composing && !state.undoAvailable)
                 {
                     LoadFixture(editor, state.fixture);
                     const auto caret = state.spans[0].cpMin + 2;
                     state.Select(caret, caret);
                     state.Report(L"Fixture reset | caret " + std::to_wstring(caret));
+                }
+                return 0;
+            case VK_F8: if (!state.composing && !state.undoAvailable)
+                {
+                    const auto caret = state.spans[1].cpMax;
+                    state.Select(caret, caret);
+                    state.Report(L"Cell caret after emoji: " + std::to_wstring(caret));
                 }
                 return 0;
             case 'Z': if (GetKeyState(VK_CONTROL) < 0 && !state.composing)
@@ -433,6 +487,7 @@ static LRESULT CALLBACK RustProbeKeys(HWND editor, UINT message, WPARAM keys, LP
             if (state.composing && (keys == VK_F3 || keys == VK_F4))
             {
                 state.cancelIme = keys == VK_F4;
+                state.completeRequested = keys == VK_F3;
                 const auto context = ImmGetContext(editor);
                 bool notified = false;
                 if (context)
@@ -444,6 +499,8 @@ static LRESULT CALLBACK RustProbeKeys(HWND editor, UINT message, WPARAM keys, LP
                     L" | IMM notified=" + std::to_wstring(notified));
                 if (state.cancelIme || !state.observedIme)
                     PostMessageW(state.window, SettleComposition, TRUE, 0);
+                else if (state.endedIme)
+                    PostMessageW(state.window, SettleComposition, FALSE, 0);
                 return 0;
             }
             if (!state.composing && (keys == VK_LEFT || keys == VK_RIGHT) && GetKeyState(VK_SHIFT) < 0)
@@ -481,13 +538,15 @@ static LRESULT CALLBACK RustProbeKeys(HWND editor, UINT message, WPARAM keys, LP
         if (state.composing && message == WM_IME_STARTCOMPOSITION)
         {
             state.observedIme = true;
+            state.endedIme = false;
             state.Report(L"WM_IME_STARTCOMPOSITION");
         }
         if (state.composing && message == WM_IME_ENDCOMPOSITION)
         {
             const auto result = DefSubclassProc(editor, message, keys, position);
             state.endedIme = true;
-            PostMessageW(state.window, SettleComposition, false, 0);
+            if (state.completeRequested)
+                PostMessageW(state.window, SettleComposition, FALSE, 0);
             return result;
         }
         // The fixture spans are valid again after undo or after composition is settled.
@@ -526,16 +585,18 @@ static LRESULT CALLBACK RustProbeWindow(HWND window, UINT message, WPARAM keys, 
             if (state.composing && note->hwndFrom == state.editor && note->code == EN_STARTCOMPOSITION)
             {
                 state.observedIme = true;
+                state.endedIme = false;
                 state.Report(L"EN_STARTCOMPOSITION");
             }
             if (state.composing && note->hwndFrom == state.editor && note->code == EN_ENDCOMPOSITION)
             {
                 const auto end = reinterpret_cast<ENDCOMPOSITIONNOTIFY*>(position);
                 state.Report(L"EN_ENDCOMPOSITION " + std::to_wstring(end->dwCode));
-                if (end->dwCode == ECN_ENDCOMPOSITION)
+                if ((end->dwCode & ECN_ENDCOMPOSITION) != 0)
                 {
                     state.endedIme = true;
-                    PostMessageW(window, SettleComposition, false, 0);
+                    if (state.completeRequested)
+                        PostMessageW(window, SettleComposition, FALSE, 0);
                 }
             }
             break;
@@ -597,7 +658,7 @@ static void RunRustProbe(const std::string& fixture, const std::filesystem::path
         state.Select(anchor, interactive ? anchor : active);
         if (interactive)
         {
-            state.Report(L"Ready | F7 reset caret | Shift+Right | F5 select | F6 Telex | F2 arm | F3 commit | F4 cancel");
+            state.Report(L"Ready | F7 reset | F5 select | F8 cell caret | F6 Telex | F2 arm | F3 commit | F4 cancel");
             ShowWindow(window, SW_SHOW);
             SetForegroundWindow(window);
             SetFocus(editor);
@@ -625,27 +686,44 @@ static void RunRustProbe(const std::string& fixture, const std::filesystem::path
                 throw std::runtime_error("Rust undo did not restore the directed selection");
             state.Report(L"Rust same-host save, reopen and undo PASS");
 
-            auto replayStaging = [&] {
+            auto replayStaging = [&](long caret) {
                 state.BeginComposition();
-                SetTextAt(document.Get(), {anchor, anchor}, L"tiếng");
+                SetTextAt(document.Get(), {caret + 1, caret + 1}, L"tiếng");
                 NMHDR start{editor, 0, EN_STARTCOMPOSITION};
                 SendMessageW(window, WM_NOTIFY, 0, reinterpret_cast<LPARAM>(&start));
             };
-            replayStaging();
-            ENDCOMPOSITIONNOTIFY end{{editor, 0, EN_ENDCOMPOSITION}, ECN_ENDCOMPOSITION};
+            replayStaging(anchor);
+            ENDCOMPOSITIONNOTIFY end{{editor, 0, EN_ENDCOMPOSITION}, ECN_ENDCOMPOSITION | ECN_NEWTEXT};
             SendMessageW(window, WM_NOTIFY, 0, reinterpret_cast<LPARAM>(&end));
+            state.Settle(false);
+            if (state.revision != 3 || !state.composing)
+                throw std::runtime_error("Intermediate composition end should not save the staged word");
+            state.completeRequested = true;
             state.Settle(false);
             if (state.revision != 4 || !state.undoAvailable ||
                 TextAt(document.Get(), {anchor, anchor + 5}) != L"tiếng")
                 throw std::runtime_error("Staged composition replay did not persist the committed word");
             state.Undo();
             state.Select(active, anchor);
-            replayStaging();
+            replayStaging(anchor);
             state.Settle(true);
             if (state.revision != 5 || state.undoAvailable || ReadDocument(document.Get()) != state.original ||
                 state.pointer.anchor != active || state.pointer.active != anchor)
                 throw std::runtime_error("Staged composition replay changed data after cancel");
             state.Report(L"Synthetic composition commit and cancel replay PASS");
+            const auto cellCaret = spans[1].cpMax;
+            state.Select(cellCaret, cellCaret);
+            replayStaging(cellCaret);
+            SendMessageW(window, WM_NOTIFY, 0, reinterpret_cast<LPARAM>(&end));
+            state.completeRequested = true;
+            state.Settle(false);
+            if (state.revision != 6 || !state.undoAvailable ||
+                TextAt(document.Get(), {cellCaret, cellCaret + 5}) != L"tiếng")
+                throw std::runtime_error("In-cell composition did not persist text after the emoji");
+            state.Undo();
+            if (state.revision != 7 || state.pointer.anchor != cellCaret || state.pointer.active != cellCaret)
+                throw std::runtime_error("In-cell undo did not restore the caret");
+            state.Report(L"Synthetic in-cell composition after emoji and undo PASS");
         }
         if (state.failed)
             throw std::runtime_error("Rust probe failed");

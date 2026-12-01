@@ -7,6 +7,7 @@ namespace Notes;
 // Probe the Windows desktop Rich Edit host with the same bytes used by RichEditBox.
 internal static class NativeRichEditProbe
 {
+    private const uint GetOleInterface = 0x0400 + 60;
     private const uint ExGetSelection = 0x0400 + 52;
     private const uint ExSetSelection = 0x0400 + 55;
     private const uint StreamIn = 0x0400 + 73;
@@ -14,14 +15,15 @@ internal static class NativeRichEditProbe
     private const int SearchDown = 1;
     private const int FormatRtf = 2;
     private const uint Multiline = 0x0004;
+    private const uint Child = 0x40000000;
 
-    internal static string[] Run(byte[] rtf)
+    internal static string[] Run(nint parent, byte[] rtf)
     {
         var path = Path.Combine(Environment.SystemDirectory, "msftedit.dll");
         var module = NativeLibrary.Load(path);
         try
         {
-            var window = CreateWindowEx(0, "RICHEDIT50W", "", Multiline, 0, 0, 640, 480, 0, 0, 0, 0);
+            var window = CreateWindowEx(0, "RICHEDIT50W", "", Child | Multiline, 0, 0, 640, 480, parent, 0, 0, 0);
             if (window == 0) throw new InvalidOperationException($"CreateWindowEx RICHEDIT50W: {Marshal.GetLastPInvokeError()}.");
             try
             {
@@ -32,6 +34,7 @@ internal static class NativeRichEditProbe
                 return
                 [
                     $"Win32 msftedit.dll {FileVersionInfo.GetVersionInfo(path).FileVersion}.",
+                    CheckTomDocument(window),
                     Select(window, before.Start + 2, cell.Start + 2),
                     Select(window, cell.Start + 2, after.Start + 2),
                     Select(window, cell.Start + 1, cell.Start + 2),
@@ -40,6 +43,21 @@ internal static class NativeRichEditProbe
             finally { DestroyWindow(window); }
         }
         finally { NativeLibrary.Free(module); }
+    }
+
+    private static string CheckTomDocument(nint window)
+    {
+        if (SendOle(window, GetOleInterface, 0, out var ole) == 0 || ole == 0)
+            throw new InvalidOperationException("EM_GETOLEINTERFACE did not return a Rich Edit object.");
+        try
+        {
+            var iid = new Guid("C241F5E0-7206-11D8-A2C7-00A0D1D6C6B3");
+            var result = Marshal.QueryInterface(ole, in iid, out var document);
+            if (document != 0)
+                Marshal.Release(document);
+            return $"Win32 child of WinUI QueryInterface(ITextDocument2) = 0x{result:X8}.";
+        }
+        finally { Marshal.Release(ole); }
     }
 
     private static void Load(nint window, byte[] rtf)
@@ -107,6 +125,9 @@ internal static class NativeRichEditProbe
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool DestroyWindow(nint window);
+
+    [DllImport("user32.dll", EntryPoint = "SendMessageW")]
+    private static extern nint SendOle(nint window, uint message, nint parameter, out nint ole);
 
     [DllImport("user32.dll", EntryPoint = "SendMessageW")]
     private static extern nint SendStream(nint window, uint message, nint format, ref EditStream stream);

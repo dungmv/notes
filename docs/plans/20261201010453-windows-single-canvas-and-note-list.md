@@ -32,12 +32,12 @@ M4-W.10.1 và M4-W.10.2 độc lập. Các ca còn mở của M4-W.9.3 và M4-W.
 
 ## Trạng thái và tiến độ
 
-Cập nhật 01/12/2026 · **Bị chặn ở nghiệm thu prototype** · 0/5 task nghiệm thu đầy đủ. Đối chứng Rust vẫn đạt. Host đã nhận Shift+Phải thật vào giữa ô A1 trong lượt thử composition. Ca chọn độc lập còn mở và tài khoản thử hiện chỉ cấu hình bộ gõ US.
+Cập nhật 01/12/2026 · **Đang thực hiện** · 0/5 task nghiệm thu đầy đủ. Prototype standalone đã qua Shift+Phải độc lập, commit và hủy Vietnamese Telex thật, gõ cạnh emoji trong ô và undo qua Rust.
 
 | Task | Trạng thái | Kết quả kiểm chứng hoặc vướng mắc | Bước tiếp theo |
 | --- | --- | --- | --- |
 | M4-W.10.1 | Đang thực hiện | Đã bỏ Gallery. Build, harness và ba trạng thái qua WinApp CLI đạt. Lọc attachment sau khóa đạt ở Rust | Xác nhận lại focus của hai phím tắt |
-| M4-W.10.2 | Bị chặn | Lưu và undo qua Rust đạt. Shift+Phải thật đã chiếu vùng 2→15 khi đang thử composition. Windows Telex không hoạt động và ca gõ giữ revision 1 | Lặp lại Shift+Phải độc lập, rồi chạy commit/hủy khi Windows Telex hoạt động |
-| M4-W.10.3 | Bị chặn | Lưu và undo đạt trên fixture. Ca phím thật và Telex chưa đạt điều kiện chốt host | Tích hợp khi các ca prototype đạt |
+| M4-W.10.2 | Đang thực hiện | Shift+Phải giữ vùng 2→15. Commit `tiếng` có một ACK, hủy giữ revision. Ảnh và liên kết qua chọn/xóa nguyên khối và native undo | Kiểm chứng thao tác trực tiếp ở host nhúng WinUI và xóa qua Rust với block ảnh/liên kết |
+| M4-W.10.3 | Đang thực hiện | HWND con `RICHEDIT50W` cấp `ITextDocument2` trong cửa sổ WinUI Debug | Kiểm tra focus, lifecycle và ánh xạ block Rust trên host nhúng trước khi chuyển editor |
 | M4-W.10.4 | Bị chặn | Cần đo nhịp trên host tích hợp | Áp và đo trên canvas tích hợp |
 | M4-W.10.5 | Bị chặn | Build Debug, Rust offline và hai harness M1/M4 dev có kết quả. MSIX và các ca canvas mới còn mở | Chạy ma trận MSIX sau khi các task triển khai đạt |

@@ -23,8 +23,9 @@ internal static class NativeRichEditProbe
         const uint visible = 0x10000000;
         const uint tabStop = 0x00010000;
         const uint noHideSelection = 0x0100;
+        const uint noOleDragDrop = 0x0008;
         var window = CreateWindowEx(layered, "RICHEDIT50W", "Native canvas",
-            Child | Multiline | visible | tabStop | noHideSelection, 0, 0, 1, 1, parent, 0, 0, 0);
+            Child | Multiline | visible | tabStop | noHideSelection | noOleDragDrop, 0, 0, 1, 1, parent, 0, 0, 0);
         if (window == 0)
             throw new InvalidOperationException($"CreateWindowEx failed with {Marshal.GetLastPInvokeError()}.");
         const uint alpha = 0x00000002;

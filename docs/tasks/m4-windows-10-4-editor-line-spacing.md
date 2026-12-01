@@ -29,3 +29,5 @@ Lượt desktop mới ghi nhận phím thật trong host thử. Nghiệm thu Tel
 Đã xác nhận commit `tiếng`, hủy Telex và undo trên prototype standalone. Đo nhịp dòng trên cửa sổ và DPI vẫn phụ thuộc host của editor chính.
 
 Editor thư viện đã có nhánh Debug dựng RTF từ ghi chú thật trong một HWND con. Chưa đo 0 pt sau Body, khoảng cách dòng tự xuống hàng, đoạn trống và DPI trên nhánh này. Phép đo nghiệm thu dùng định dạng đoạn sau khi hoàn tất M4-W.10.3.
+
+Lượt desktop IME xác nhận commit, hủy và undo vùng chọn trong cùng ô. Các phép đo nhịp dòng và DPI vẫn mở.

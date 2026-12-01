@@ -405,7 +405,7 @@ struct RustProbe
     }
 };
 
-static void ReportTelexProfile(RustProbe& state, bool activate)
+static std::wstring TelexProfileStatus(bool activate, bool& telexActive)
 {
     const GUID profileClass{0xC2CB2CF0, 0xAF47, 0x413E, {0x97, 0x80, 0x8B, 0xC3, 0xA3, 0xC1, 0x60, 0x68}};
     const GUID profileId{0x5FB02EC5, 0x0A77, 0x4684, {0xB4, 0xFA, 0xDE, 0xF8, 0xA2, 0x19, 0x56, 0x28}};
@@ -431,11 +431,17 @@ static void ReportTelexProfile(RustProbe& state, bool activate)
     }
     TF_INPUTPROCESSORPROFILE active{};
     const auto activeResult = profiles ? profiles->GetActiveProfile(keyboardCategory, &active) : E_FAIL;
-    const bool telexActive = activeResult == S_OK && IsEqualGUID(active.guidProfile, profileId);
+    telexActive = activeResult == S_OK && IsEqualGUID(active.guidProfile, profileId);
     wchar_t status[180];
     swprintf_s(status, L"Telex profile %ls 0x%08lX | language switch 0x%08lX | active profile 0x%08lX | Telex active=%d",
         activate ? L"activation" : L"check", result, languageResult, activeResult, telexActive);
-    state.Report(status);
+    return status;
+}
+
+static void ReportTelexProfile(RustProbe& state, bool activate)
+{
+    bool active = false;
+    state.Report(TelexProfileStatus(activate, active));
 }
 
 static LRESULT CALLBACK RustProbeKeys(HWND editor, UINT message, WPARAM keys, LPARAM position,

@@ -38,7 +38,11 @@ public sealed partial class MainPage
     private const int AutoLockMinutes = 5;
 
     private bool ReadOnlyNote => !prototypeMode && (currentNote?.Deleted != false || pending is not null);
-    private bool IsComposing => canvasList.Any(canvas => canvas.Composing) ||
+    private bool IsComposing =>
+#if DEBUG
+        libraryComposing ||
+#endif
+        canvasList.Any(canvas => canvas.Composing) ||
         views.Values.SelectMany(view => view.Fields).Any(item => item.Composing);
 
     private async void InitializeEditor()
@@ -409,6 +413,9 @@ public sealed partial class MainPage
 
     private void SetEditLock()
     {
+#if DEBUG
+        SetLibraryEditLock();
+#endif
         foreach (var control in EditActions.Children.OfType<Control>())
             control.IsEnabled = !ReadOnlyNote;
         foreach (var canvas in canvasList) canvas.Box.IsReadOnly = ReadOnlyNote;

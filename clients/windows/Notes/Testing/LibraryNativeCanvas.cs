@@ -16,20 +16,29 @@ public sealed partial class MainPage
     [StructLayout(LayoutKind.Sequential)]
     private readonly record struct NativeSpan(int Start, int End);
 
-    private enum CanvasCommand { Insert, Undo, Redo, DeleteForward, DeleteBackward }
+    private enum CanvasCommand { Insert, Undo, Redo, DeleteForward, DeleteBackward, ImeStart, ImeCommit, ImeCancel, ImeTrace }
+    private sealed record LibraryPoint(string Id, Cell? Cell, int Offset);
+    private sealed record LibrarySelection(LibraryPoint Anchor, LibraryPoint Active);
+    private sealed record LibraryHistory(LibrarySelection? Before, LibrarySelection? After);
 
     [UnmanagedFunctionPointer(CallingConvention.Winapi)]
-    private delegate void NativeEdit(CanvasCommand command, int anchor, int active, nint text);
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private delegate bool NativeEdit(CanvasCommand command, int anchor, int active, nint text);
 
     private static readonly bool libraryCanvasEnabled =
         Environment.GetCommandLineArgs().Contains("--native-library-canvas");
+    private static readonly bool libraryImeDiagnostics =
+        Environment.GetCommandLineArgs().Contains("--native-library-telex-diagnostics");
     private nint libraryModule;
     private nint libraryEditor;
     private nint libraryCanvas;
     private NativeEdit? libraryEditCallback;
     private LibrarySegment[] librarySegments = [];
     private NativeSpan[] librarySpans = [];
-    private (string Id, Cell? Cell, int Offset)? libraryCaret;
+    private LibrarySelection? librarySelection;
+    private bool libraryComposing;
+    private readonly Stack<LibraryHistory> libraryUndo = [];
+    private readonly Stack<LibraryHistory> libraryRedo = [];
 
     private bool TryProjectLibraryCanvas()
     {
@@ -43,7 +52,7 @@ public sealed partial class MainPage
                 libraryModule = NativeLibrary.Load(Path.Combine(Environment.SystemDirectory, "msftedit.dll"));
                 libraryEditor = NativeRichEditProbe.CreateVisible(WinRT.Interop.WindowNative.GetWindowHandle(window));
                 libraryEditCallback = ApplyLibraryCanvasEdit;
-                libraryCanvas = CreateLibraryCanvas(libraryEditor, libraryEditCallback);
+                libraryCanvas = CreateLibraryCanvas(libraryEditor, libraryEditCallback, libraryImeDiagnostics);
                 if (libraryCanvas == 0)
                     throw new InvalidOperationException("Unable to attach the native library canvas.");
             }
@@ -59,17 +68,11 @@ public sealed partial class MainPage
             }
             librarySpans = spans;
             librarySegments = segments;
-            if (libraryCaret is { } caret)
-            {
-                var index = Array.FindIndex(segments, span => span.Id == caret.Id && span.Cell == caret.Cell);
-                if (index >= 0)
-                {
-                    var span = spans[index];
-                    var position = span.Start + Math.Clamp(caret.Offset, 0, span.End - span.Start);
-                    SelectLibraryCanvas(libraryCanvas, position, position);
-                }
-            }
+            if (librarySelection is { } selection &&
+                ToNativePosition(selection.Anchor) is int anchor && ToNativePosition(selection.Active) is int activePosition)
+                SelectLibraryCanvas(libraryCanvas, anchor, activePosition);
             EditorScroll.Visibility = Visibility.Collapsed;
+            SetLibraryEditLock();
             PlaceLibraryCanvas();
             return true;
         }
@@ -194,22 +197,97 @@ public sealed partial class MainPage
         }
     }
 
-    private void ApplyLibraryCanvasEdit(CanvasCommand command, int anchor, int activePosition, nint nativeText)
+    private int? ToNativePosition(LibraryPoint position)
     {
+        var index = Array.FindIndex(librarySegments, segment => segment.Id == position.Id && segment.Cell == position.Cell);
+        if (index < 0) return null;
+        var span = librarySpans[index];
+        var offset = Math.Clamp(position.Offset, 0, span.End - span.Start);
+        if (librarySegments[index].Text is { } text) offset = ClampCaret(text, offset);
+        return span.Start + offset;
+    }
+
+    private LibrarySelection? ToLibrarySelection(int anchor, int activePosition)
+    {
+        LibraryPoint? Find(int position)
+        {
+            for (var index = 0; index < librarySpans.Length; index++)
+            {
+                var span = librarySpans[index];
+                if (position < span.Start || position > span.End) continue;
+                var segment = librarySegments[index];
+                var offset = position - span.Start;
+                if (segment.Text is { } text) offset = ClampCaret(text, offset);
+                return new LibraryPoint(segment.Id, segment.Cell, offset);
+            }
+            return null;
+        }
+        return Find(anchor) is { } first && Find(activePosition) is { } last ? new LibrarySelection(first, last) : null;
+    }
+
+    private void TraceLibraryIme(string message)
+    {
+        if (!libraryImeDiagnostics || dataRoot is null) return;
+        try { File.AppendAllText(Path.Combine(dataRoot, "native-library-telex.txt"), message + Environment.NewLine); }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+    }
+
+    private void TraceLibrarySelection(string message)
+    {
+        if (!libraryImeDiagnostics || libraryCanvas == 0) return;
+        var exact = GetLibraryCanvasSelection(libraryCanvas, out var span);
+        var selection = ToLibrarySelection(span.Start, span.End);
+        TraceLibraryIme($"{message} | revision={revision} | TOM {span.Start}->{span.End} exact={exact} | {selection}");
+    }
+
+    private bool ApplyLibraryCanvasEdit(CanvasCommand command, int anchor, int activePosition, nint nativeText)
+    {
+        var text = Marshal.PtrToStringUni(nativeText) ?? "";
+        if (command == CanvasCommand.ImeTrace)
+        {
+            TraceLibraryIme(text);
+            return true;
+        }
+        var originalSelection = ToLibrarySelection(anchor, activePosition);
+        if (command == CanvasCommand.ImeStart)
+        {
+            if (ReadOnlyNote || dialogOpen || originalSelection is not { } start ||
+                start.Anchor.Id != start.Active.Id || start.Anchor.Cell != start.Active.Cell ||
+                !librarySegments.Any(segment => segment.Id == start.Anchor.Id && segment.Cell == start.Anchor.Cell && !segment.Embed))
+                return false;
+            libraryComposing = true;
+            ResetAutoLock();
+            TraceLibrarySelection("Composition armed");
+            Report();
+            return true;
+        }
+        var settling = command is CanvasCommand.ImeCommit or CanvasCommand.ImeCancel;
+        if (settling)
+        {
+            libraryComposing = false;
+            librarySelection = originalSelection;
+            if (!TryProjectLibraryCanvas())
+                return false;
+            if (command == CanvasCommand.ImeCancel)
+                TraceLibrarySelection("Telex cancelled");
+            Report();
+        }
         Run(() =>
         {
             ResetAutoLock();
+            if (command == CanvasCommand.ImeCancel) return;
             if (ReadOnlyNote || dialogOpen || libraryCanvas == 0) return;
             if (command is CanvasCommand.Undo or CanvasCommand.Redo)
             {
                 History(command == CanvasCommand.Redo);
                 return;
             }
-            var text = Marshal.PtrToStringUni(nativeText) ?? "";
             var from = Math.Min(anchor, activePosition);
             var to = Math.Max(anchor, activePosition);
             var operations = new List<object>();
             var needsInsertion = text.Length != 0;
+            LibrarySelection? after = null;
             for (var index = 0; index < librarySegments.Length; index++)
             {
                 var span = librarySpans[index];
@@ -235,14 +313,57 @@ public sealed partial class MainPage
                 if (!insert && start == end)
                     continue;
                 var replacement = insert ? text : "";
-                if (insert || operations.Count == 0)
-                    libraryCaret = (segment.Id, segment.Cell, start + replacement.Length);
+                if (insert || after is null)
+                {
+                    var caret = new LibraryPoint(segment.Id, segment.Cell, start + replacement.Length);
+                    after = new LibrarySelection(caret, caret);
+                }
                 operations.Add(new { type = "replace", id = segment.Id, cell = segment.Cell, start, end, text = replacement });
                 needsInsertion &= !insert;
             }
-            if (operations.Count != 0 && !needsInsertion)
-                ApplyBatch([.. operations]);
+            if (operations.Count != 0 && !needsInsertion && offline is { } session)
+            {
+                var expected = revision;
+                Commit(() =>
+                {
+                    var update = session.Apply(expected, [.. operations], external: false);
+                    if (update.Patches.Length > 0)
+                    {
+                        libraryUndo.Push(new LibraryHistory(originalSelection, after));
+                        libraryRedo.Clear();
+                    }
+                    librarySelection = after;
+                    return update;
+                });
+                if (command == CanvasCommand.ImeCommit)
+                    TraceLibrarySelection($"Telex commit [{text}]");
+            }
         });
+        if (settling && pendingSyncReload && pending is null)
+            DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low,
+                () => Run(ReloadCurrentNotePreservingSelection));
+        return true;
+    }
+
+    private bool TryLibraryHistory(bool redo)
+    {
+        if (libraryCanvas == 0 || offline is not { } session) return false;
+        var from = redo ? libraryRedo : libraryUndo;
+        var to = redo ? libraryUndo : libraryRedo;
+        if (!from.TryPeek(out var entry)) return false;
+        var expected = revision;
+        Commit(() =>
+        {
+            var update = session.History(expected, redo);
+            if (update.Patches.Length > 0)
+            {
+                to.Push(from.Pop());
+                librarySelection = redo ? entry.After : entry.Before;
+            }
+            return update;
+        }, redo);
+        TraceLibrarySelection(redo ? "Rust redo" : "Rust undo");
+        return true;
     }
 
     private void PlaceLibraryCanvas()
@@ -260,6 +381,13 @@ public sealed partial class MainPage
             noActivate | (dialogOpen ? hide : show));
     }
 
+    private void SetLibraryEditLock()
+    {
+        const uint setReadOnly = 0x0400 + 31;
+        if (libraryEditor != 0)
+            SendLibraryMessage(libraryEditor, setReadOnly, ReadOnlyNote ? 1u : 0u, 0);
+    }
+
     private void ReleaseLibraryCanvas()
     {
         if (libraryCanvas != 0) CloseLibraryCanvas(libraryCanvas);
@@ -270,7 +398,10 @@ public sealed partial class MainPage
         libraryEditCallback = null;
         librarySegments = [];
         librarySpans = [];
-        libraryCaret = null;
+        librarySelection = null;
+        libraryComposing = false;
+        libraryUndo.Clear();
+        libraryRedo.Clear();
     }
 
     private void VerifyLibraryCanvas(string root)
@@ -287,6 +418,7 @@ public sealed partial class MainPage
             RequireCanvas(libraryCanvas != 0, "Empty note did not mount the native canvas.");
             var first = blockOrder[0];
             var firstText = "Trước bảng";
+            const string firstCell = "A1 Tiếng Việt 😀xy";
             ApplyBatch([
                 new { type = "replace", id = first, start = 0, end = 0, text = firstText },
                 new
@@ -295,7 +427,7 @@ public sealed partial class MainPage
                     tail_id = "body-after",
                     block = new { id = "body-table", kind = "table", rows = new[]
                     {
-                        new[] { new RichText("A1 Tiếng Việt 😀", [new Mark(0, 2, "bold")]), new RichText("A2", []) },
+                        new[] { new RichText(firstCell, [new Mark(0, 2, "bold")]), new RichText("A2", []) },
                         new[] { new RichText("B1", []), new RichText("B2", []) },
                     } },
                 },
@@ -317,18 +449,20 @@ public sealed partial class MainPage
             result.Add("Mixed note projected from the main editor snapshot");
 
             var cellIndex = Array.FindIndex(librarySegments, span => span.Id == "body-table" && span.Cell == new Cell(0, 0));
-            var caret = librarySpans[cellIndex].End;
+            var caret = librarySpans[cellIndex].End - 2;
+            var endOfCell = librarySpans[cellIndex].End;
             var beforeEdit = revision;
-            SelectLibraryCanvas(libraryCanvas, caret, caret);
+            SelectLibraryCanvas(libraryCanvas, endOfCell, caret);
             SendLibraryMessage(libraryEditor, 0x0102, '!', 0);
             RequireCanvas(libraryCanvas != 0 && revision == beforeEdit + 1 &&
                 blockData["body-table"].Rows![0][0].Text == "A1 Tiếng Việt 😀!",
                 "Native typing did not commit the exact table cell.");
             History(false);
             RequireCanvas(libraryCanvas != 0 && revision == beforeEdit + 2 &&
-                blockData["body-table"].Rows![0][0].Text == "A1 Tiếng Việt 😀",
-                "Main editor undo did not restore the exact table cell.");
-            result.Add("Native WM_CHAR in A1 and main Rust undo");
+                blockData["body-table"].Rows![0][0].Text == firstCell &&
+                GetLibraryCanvasSelection(libraryCanvas, out var restored) && restored == new NativeSpan(endOfCell, caret),
+                "Main editor undo did not restore the exact table cell and directed selection.");
+            result.Add("Native WM_CHAR in A1 and main Rust undo restored the directed selection");
 
             var embedIndices = Enumerable.Range(0, librarySegments.Length).Where(index => librarySegments[index].Embed).ToArray();
             SelectLibraryCanvas(libraryCanvas, librarySpans[embedIndices[0]].Start, librarySpans[embedIndices[^1]].End);
@@ -346,7 +480,7 @@ public sealed partial class MainPage
             var note = offline!.Call<NoteItem[]>(new { type = "find", query = firstText }).Single(item => item.Id == id);
             SetCurrent(note);
             RequireCanvas(libraryCanvas != 0 && librarySegments.Count(span => span.Embed) == 2 &&
-                blockData["body-table"].Rows![0][0].Text == "A1 Tiếng Việt 😀", "Reopening the main note lost data.");
+                blockData["body-table"].Rows![0][0].Text == firstCell, "Reopening the main note lost data.");
             result.Add("Main editor reopened the exact note after undo");
         }
         catch (Exception error)
@@ -363,7 +497,7 @@ public sealed partial class MainPage
     }
 
     [DllImport("NotesRichEditProbe.dll", ExactSpelling = true)]
-    private static extern nint CreateLibraryCanvas(nint editor, NativeEdit edit);
+    private static extern nint CreateLibraryCanvas(nint editor, NativeEdit edit, [MarshalAs(UnmanagedType.Bool)] bool diagnostics);
 
     [DllImport("NotesRichEditProbe.dll", ExactSpelling = true, CharSet = CharSet.Unicode)]
     [return: MarshalAs(UnmanagedType.Bool)]
@@ -375,6 +509,10 @@ public sealed partial class MainPage
 
     [DllImport("NotesRichEditProbe.dll", ExactSpelling = true)]
     private static extern void CloseLibraryCanvas(nint canvas);
+
+    [DllImport("NotesRichEditProbe.dll", ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetLibraryCanvasSelection(nint canvas, out NativeSpan selection);
 
     [DllImport("user32.dll", EntryPoint = "SendMessageW")]
     private static extern nint SendLibraryMessage(nint window, uint message, nuint parameter, nint value);

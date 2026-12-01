@@ -772,8 +772,8 @@ extern "C" __declspec(dllexport) void DetachProjection(void* projection)
     delete static_cast<EmbeddedProjection*>(projection);
 }
 
-enum class CanvasCommand { Insert, Undo, Redo, DeleteForward, DeleteBackward };
-using CanvasEdit = void (CALLBACK*)(CanvasCommand command, long anchor, long active, const wchar_t* text);
+enum class CanvasCommand { Insert, Undo, Redo, DeleteForward, DeleteBackward, ImeStart, ImeCommit, ImeCancel, ImeTrace };
+using CanvasEdit = BOOL (CALLBACK*)(CanvasCommand command, long anchor, long active, const wchar_t* text);
 
 struct LibraryCanvas
 {
@@ -783,15 +783,32 @@ struct LibraryCanvas
     PointerProjection pointer;
     CanvasEdit edit;
     wchar_t highSurrogate = 0;
+    std::wstring baseline;
+    CHARRANGE composingSelection{};
+    bool composing = false;
+    bool staged = false;
+    bool telexComposition = false;
+    bool complete = false;
+    bool cancel = false;
+    bool addSpace = false;
+    const bool diagnostics;
+    HHOOK keyHook = nullptr;
+    inline static thread_local LibraryCanvas* inputOwner = nullptr;
+    static constexpr UINT FinishIme = WM_APP + 34;
 
-    LibraryCanvas(HWND editor, CanvasEdit edit)
+    LibraryCanvas(HWND editor, CanvasEdit edit, bool diagnostics)
         : editor(editor), document(OpenDocument(editor)),
-          pointer{document.Get(), spans, -1, -1, false, false, {}}, edit(edit) {}
+          pointer{document.Get(), spans, -1, -1, false, false, {}}, edit(edit), diagnostics(diagnostics) {}
 
     ~LibraryCanvas()
     {
+        if (keyHook)
+            UnhookWindowsHookEx(keyHook);
+        if (inputOwner == this)
+            inputOwner = nullptr;
         RemoveWindowSubclass(editor, ProjectDrag, 1);
         RemoveWindowSubclass(editor, WindowProc, 2);
+        RemoveWindowSubclass(GetParent(editor), ParentProc, 4);
     }
 
     void Select(long anchor, long active)
@@ -812,10 +829,195 @@ struct LibraryCanvas
         pointer.active = (flags & tomSelStartActive) != 0 ? start : end;
     }
 
+    bool BeginIme(bool stage)
+    {
+        if (composing)
+            return true;
+        const auto anchor = pointer.anchor;
+        const auto active = pointer.active;
+        if (!edit(CanvasCommand::ImeStart, anchor, active, L""))
+            return false;
+        composing = true;
+        composingSelection = {anchor, active};
+        staged = stage;
+        telexComposition = stage;
+        if (!telexComposition)
+            TelexProfileStatus(false, telexComposition);
+        complete = cancel = addSpace = false;
+        if (staged)
+        {
+            const auto at = (std::min)(anchor, active);
+            Select(at, at);
+            SetTextAt(document.Get(), {at, at}, L"  ");
+            Select(at + 1, at + 1);
+        }
+        return true;
+    }
+
+    void Trace(const wchar_t* message)
+    {
+        if (diagnostics)
+            edit(CanvasCommand::ImeTrace, composingSelection.cpMin, composingSelection.cpMax, message);
+    }
+
+    void ImeStarted()
+    {
+        if (BeginIme(false))
+        {
+            Trace(L"IME start");
+            return;
+        }
+        // A native service can start before the window procedure sees its key.
+        // Discard that draft if the selection cannot map to one editable span.
+        composingSelection = {pointer.anchor, pointer.active};
+        composing = complete = cancel = true;
+        staged = telexComposition = addSpace = false;
+    }
+
+    void NoteCompletionKey(WPARAM key)
+    {
+        if (composing && (key == VK_ESCAPE || key == VK_RETURN || key == VK_SPACE))
+        {
+            complete = true;
+            cancel = cancel || key == VK_ESCAPE;
+            addSpace = key == VK_SPACE;
+        }
+    }
+
+    static LRESULT CALLBACK ReadInputMessage(int code, WPARAM removal, LPARAM data)
+    {
+        // Observe this canvas's completion keys before TSF can consume them.
+        if (code == HC_ACTION && removal == PM_REMOVE && inputOwner)
+        {
+            const auto message = reinterpret_cast<MSG*>(data);
+            if (message->hwnd == inputOwner->editor && message->message == WM_KEYDOWN)
+            {
+                const auto key = message->wParam == VK_PROCESSKEY ? ImmGetVirtualKey(message->hwnd) : message->wParam;
+                inputOwner->NoteCompletionKey(key);
+            }
+        }
+        return CallNextHookEx(nullptr, code, removal, data);
+    }
+
+    void RequestFinish(bool discard, bool space = false)
+    {
+        complete = true;
+        cancel = discard;
+        addSpace = space;
+        const auto context = ImmGetContext(editor);
+        if (context)
+        {
+            ImmNotifyIME(context, NI_COMPOSITIONSTR, discard ? CPS_CANCEL : CPS_COMPLETE, 0);
+            ImmReleaseContext(editor, context);
+        }
+        PostMessageW(editor, FinishIme, 0, 0);
+    }
+
+    void SettleIme()
+    {
+        if (!composing || (telexComposition && !complete))
+            return;
+        const auto first = (std::min)(composingSelection.cpMin, composingSelection.cpMax);
+        const auto last = (std::max)(composingSelection.cpMin, composingSelection.cpMax);
+        auto before = staged ? baseline.substr(0, first) + L" " : baseline.substr(0, first);
+        auto after = staged ? L" " + baseline.substr(first) : baseline.substr(last);
+        const auto incoming = ReadDocument(document.Get());
+        const bool valid = incoming.size() >= before.size() + after.size() &&
+            incoming.starts_with(before) && incoming.ends_with(after);
+        auto text = valid ? incoming.substr(before.size(), incoming.size() - before.size() - after.size()) : L"";
+        // A staged Telex word can turn out to be ordinary letters. Preserve those
+        // on a normal completion, and discard all view changes on Escape.
+        if (addSpace && valid && !text.ends_with(L" "))
+            text += L" ";
+        const auto command = cancel || !valid || text.empty() ? CanvasCommand::ImeCancel : CanvasCommand::ImeCommit;
+        const auto selection = composingSelection;
+        composing = false;
+        edit(command, selection.cpMin, selection.cpMax, text.c_str());
+    }
+
+    static LRESULT CALLBACK ParentProc(HWND parent, UINT message, WPARAM key, LPARAM position,
+        UINT_PTR, DWORD_PTR reference)
+    {
+        auto& canvas = *reinterpret_cast<LibraryCanvas*>(reference);
+        if (message == WM_NOTIFY && position)
+        {
+            const auto notification = reinterpret_cast<NMHDR*>(position);
+            if (notification->hwndFrom == canvas.editor)
+            {
+                try
+                {
+                    if (notification->code == EN_STARTCOMPOSITION)
+                        canvas.ImeStarted();
+                    if (notification->code == EN_ENDCOMPOSITION && canvas.composing)
+                    {
+                        const auto details = reinterpret_cast<ENDCOMPOSITIONNOTIFY*>(position);
+                        if ((details->dwCode & ECN_ENDCOMPOSITION) != 0)
+                        {
+                            if (GetAsyncKeyState(VK_ESCAPE) < 0)
+                                canvas.NoteCompletionKey(VK_ESCAPE);
+                            canvas.Trace(L"IME end");
+                            PostMessageW(canvas.editor, FinishIme, 0, 0);
+                        }
+                    }
+                }
+                catch (...) { if (canvas.composing) canvas.RequestFinish(true); }
+            }
+        }
+        return DefSubclassProc(parent, message, key, position);
+    }
+
     static LRESULT CALLBACK WindowProc(HWND editor, UINT message, WPARAM key, LPARAM position,
         UINT_PTR, DWORD_PTR reference)
     {
         auto& canvas = *reinterpret_cast<LibraryCanvas*>(reference);
+        if (message == WM_CUT || message == WM_PASTE || message == WM_CLEAR || message == WM_UNDO)
+            return 0;
+        try
+        {
+            if (message == FinishIme)
+            {
+                canvas.SettleIme();
+                return 0;
+            }
+            if (message == WM_IME_STARTCOMPOSITION)
+                canvas.ImeStarted();
+            if (message == WM_IME_ENDCOMPOSITION && canvas.composing)
+                PostMessageW(editor, FinishIme, 0, 0);
+            if (message == WM_KEYDOWN)
+            {
+                if (canvas.diagnostics && key == VK_F6)
+                {
+                    bool active = false;
+                    const auto report = TelexProfileStatus(true, active);
+                    canvas.Trace(report.c_str());
+                    return 0;
+                }
+                if (canvas.composing && (key == VK_ESCAPE || key == VK_RETURN || key == VK_SPACE))
+                {
+                    canvas.RequestFinish(key == VK_ESCAPE, key == VK_SPACE);
+                    return 0;
+                }
+                if (!canvas.composing && key >= 'A' && key <= 'Z' &&
+                    GetKeyState(VK_CONTROL) >= 0 && GetKeyState(VK_MENU) >= 0)
+                {
+                    bool telex = false;
+                    TelexProfileStatus(false, telex);
+                    if (telex)
+                        canvas.BeginIme(true);
+                }
+            }
+            if (canvas.composing)
+            {
+                if (message == WM_KILLFOCUS || message == WM_LBUTTONDOWN)
+                    canvas.RequestFinish(false);
+                if (message == WM_LBUTTONDOWN || message == WM_LBUTTONUP || message == WM_MOUSEMOVE)
+                    return 0;
+                if (message == WM_CHAR && canvas.complete && (key == ' ' || key == '\r' || key == VK_ESCAPE))
+                    return 0;
+                return DefSubclassProc(editor, message, key, position);
+            }
+        }
+        catch (...) { if (canvas.composing) canvas.RequestFinish(true); return 0; }
         if (message == WM_KEYDOWN)
         {
             const bool control = GetKeyState(VK_CONTROL) < 0;
@@ -875,19 +1077,24 @@ struct LibraryCanvas
             }
             return 0;
         }
-        if (message == WM_CUT || message == WM_PASTE || message == WM_CLEAR || message == WM_UNDO)
-            return 0;
         return DefSubclassProc(editor, message, key, position);
     }
 };
 
-extern "C" __declspec(dllexport) void* CreateLibraryCanvas(HWND editor, CanvasEdit edit)
+extern "C" __declspec(dllexport) void* CreateLibraryCanvas(HWND editor, CanvasEdit edit, BOOL diagnostics)
 {
     try
     {
-        auto canvas = std::make_unique<LibraryCanvas>(editor, edit);
+        auto canvas = std::make_unique<LibraryCanvas>(editor, edit, diagnostics != FALSE);
+        canvas->keyHook = SetWindowsHookExW(WH_GETMESSAGE, LibraryCanvas::ReadInputMessage, nullptr, GetCurrentThreadId());
+        if (!canvas->keyHook)
+            return nullptr;
+        LibraryCanvas::inputOwner = canvas.get();
+        SendMessageW(editor, EM_SETEDITSTYLE, SES_USECTF, SES_USECTF);
+        SendMessageW(editor, EM_SETEVENTMASK, 0, ENM_STARTCOMPOSITION | ENM_ENDCOMPOSITION);
         if (!SetWindowSubclass(editor, ProjectDrag, 1, reinterpret_cast<DWORD_PTR>(&canvas->pointer)) ||
-            !SetWindowSubclass(editor, LibraryCanvas::WindowProc, 2, reinterpret_cast<DWORD_PTR>(canvas.get())))
+            !SetWindowSubclass(editor, LibraryCanvas::WindowProc, 2, reinterpret_cast<DWORD_PTR>(canvas.get())) ||
+            !SetWindowSubclass(GetParent(editor), LibraryCanvas::ParentProc, 4, reinterpret_cast<DWORD_PTR>(canvas.get())))
             return nullptr;
         return canvas.release();
     }
@@ -926,7 +1133,7 @@ extern "C" __declspec(dllexport) BOOL LoadLibraryCanvas(void* handle, const char
         std::copy(canvas.spans.begin(), canvas.spans.end(), ranges);
         const auto first = canvas.spans.empty() ? 0 : canvas.spans[0].cpMin;
         canvas.Select(first, first);
-        SendMessageW(canvas.editor, EM_SETREADONLY, TRUE, 0);
+        canvas.baseline = ReadDocument(canvas.document.Get());
         return TRUE;
     }
     catch (...) { return FALSE; }
@@ -941,6 +1148,13 @@ extern "C" __declspec(dllexport) void SelectLibraryCanvas(void* handle, long anc
 extern "C" __declspec(dllexport) void CloseLibraryCanvas(void* handle)
 {
     delete static_cast<LibraryCanvas*>(handle);
+}
+
+extern "C" __declspec(dllexport) BOOL GetLibraryCanvasSelection(void* handle, CHARRANGE* selection)
+{
+    const auto& pointer = static_cast<LibraryCanvas*>(handle)->pointer;
+    *selection = {pointer.anchor, pointer.active};
+    return pointer.exact;
 }
 #endif
 

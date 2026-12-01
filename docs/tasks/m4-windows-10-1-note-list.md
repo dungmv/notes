@@ -31,3 +31,4 @@ Cột ghi chú và luồng `RefreshNotes`/lọc hiện tại của WinUI. Độc
 - Lượt desktop đã xác nhận các ca Shift+Phải và Telex trên prototype Rich Edit. Ca kiểm chứng focus danh sách sau `Ctrl+N` và `Ctrl+Shift+F` vẫn mở.
 - Lượt kiểm tra HWND nhúng dùng cửa sổ Debug riêng. Hai phím tắt của danh sách vẫn cần kiểm chứng ở cửa sổ thư viện.
 - Trong editor thư viện Debug bật native canvas, click vào hàng ghi chú đã mở đúng fixture và đưa focus vào Rich Edit nhúng. Cặp ca phím tắt tạo ghi chú và tìm kiếm vẫn mở.
+- Lượt IME dùng cờ Debug và kho riêng. Focus chuyển từ hàng ghi chú thử sang canvas để gõ Telex. Hai ca phím tắt của danh sách vẫn mở.

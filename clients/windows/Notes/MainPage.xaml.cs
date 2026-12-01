@@ -1063,6 +1063,9 @@ public sealed partial class MainPage : Page
     private void History(bool redo)
     {
         if (IsComposing || ReadOnlyNote) return;
+#if DEBUG
+        if (TryLibraryHistory(redo)) return;
+#endif
         var expected = revision;
         if (editor is not null) Project(editor.History(expected, redo), redo);
         else if (offline is not null && currentNote is not null)

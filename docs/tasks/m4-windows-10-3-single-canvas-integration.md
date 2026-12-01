@@ -36,4 +36,10 @@ HWND con layered đã hiển thị trong WinUI Debug. Kéo chọn bốn hướng
 
 Harness `--native-library-canvas --verify-native-library-canvas --data-dir <kho-mới>` đã qua projection ghi chú có bảng, ảnh và liên kết, sửa A1 cạnh emoji, xóa hai embed trong một revision, undo và mở lại note. Lượt desktop qua UI Automation thấy một tài liệu Rich Edit, và phím thật chèn `!` cạnh emoji rồi Ctrl+Z bỏ đúng ký tự đó. [Log nghiệm thu editor thư viện](../../target/w10-library-validated/acceptance/native-library-acceptance.txt)
 
-Còn nối composition vào adapter thư viện, giữ vùng chọn có hướng qua undo/patch, nối toolbar, Tab/Return và clipboard, cùng kiểm chứng resize/DPI, retry, sync và MSIX trước khi bật mặc định. [TD-026](../technical-debt.md)
+### IME trong editor thư viện
+
+- Adapter Debug nhận thông báo composition của Rich Edit và giữ bản nháp trong HWND. Phím kết thúc hoặc hủy được ghi nhận trên luồng UI trước khi TSF xử lý. Commit ánh xạ về đúng ID hàng/cột và gửi một batch Rust. Escape dựng lại từ snapshot hiện tại và giữ nguyên revision. Undo/redo lưu hai đầu vùng chọn theo ID block, ô và offset UTF-16 sau ACK.
+- Desktop Windows, Vietnamese Telex tích hợp. Trong A1 chứa `😀xy`, chọn ngược `xy` (`18→16`), gõ `tieengs` và Enter. Commit lưu `tiếng` ở revision `7→8`. Ctrl+Z lên `9`, phục hồi `xy` với cùng hướng `18→16` và TOM2 `31→29`. Gõ tiếp `tiee` rồi Escape giữ revision `9` và vùng chọn. Ctrl+Y và Ctrl+Z tiếp theo xác nhận lịch sử còn nguyên. Ca dấu cách ở revision `11→12` lưu `tiếng` kèm đúng một dấu cách, undo lên `13` và phục hồi `18→16`. [Log desktop Telex](../../target/w10-library-ime-final/desktop-store/native-library-telex.txt)
+- Để lặp lại, dùng `--native-library-canvas --native-library-telex-diagnostics --data-dir <kho-thử>`. `F6` kích hoạt profile Telex cho tiến trình thử. Bản Debug cần native DLL cùng build. Harness đã kiểm tra lại vùng chọn ngược trên đường lưu thường và undo. [Harness editor thư viện](../../target/w10-library-ime-final/desktop-store/native-library-acceptance.txt)
+
+Còn nối toolbar, hành vi Tab/Return ngoài composition và clipboard. Ca IME xuyên nhiều block, IME khác, khôi phục vùng chọn khi có patch đồng bộ, resize/DPI, retry và MSIX vẫn mở trước khi bật mặc định. [TD-026](../technical-debt.md)

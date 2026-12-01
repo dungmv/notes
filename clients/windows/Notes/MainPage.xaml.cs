@@ -100,6 +100,9 @@ public sealed partial class MainPage : Page
 
     private void ShowSnapshot(EditorSnapshot snapshot)
     {
+#if DEBUG
+        ReleaseLibraryCanvas();
+#endif
         revision = snapshot.Revision;
         projecting = true;
         try
@@ -127,6 +130,9 @@ public sealed partial class MainPage : Page
 
     private void SyncLayout(bool redo = false)
     {
+#if DEBUG
+        if (TryProjectLibraryCanvas()) return;
+#endif
         var desired = new List<FrameworkElement>();
         var groups = new List<(Canvas Canvas, List<string> Ids)>();
         Canvas? current = null;
@@ -160,6 +166,13 @@ public sealed partial class MainPage : Page
         foreach (var canvas in canvasList) ReorderChecklistLines(canvas);
         AssembleChildren(desired);
         foreach (var canvas in canvasList) ProjectCanvas(canvas, redo);
+    }
+
+    private void EditorSurfaceSizeChanged(object sender, SizeChangedEventArgs args)
+    {
+#if DEBUG
+        PlaceLibraryCanvas();
+#endif
     }
 
     private Canvas GetOrCreateCanvas(string headId)

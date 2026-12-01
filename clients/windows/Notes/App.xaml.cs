@@ -42,6 +42,12 @@ public partial class App : Application
     protected override void OnLaunched(Microsoft.UI.Xaml.LaunchActivatedEventArgs args)
     {
 #if DEBUG
+        if (Environment.GetCommandLineArgs().Contains("--embedded-rich-edit-prototype"))
+        {
+            _window = new EmbeddedRichEditPrototype();
+            _window.Activate();
+            return;
+        }
         if (Environment.GetCommandLineArgs().Contains("--rich-edit-prototype"))
         {
             _window = new RichEditPrototype();

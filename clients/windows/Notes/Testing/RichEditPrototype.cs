@@ -76,7 +76,7 @@ internal sealed class RichEditPrototype : Window
         catch (Exception error) { WriteError(error); }
     }
 
-    private static byte[] FixtureBytes()
+    internal static byte[] FixtureBytes()
     {
         var png = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "M1", "pixel.png"));
         var picture = $@"{{\pict\pngblip\picw1\pich1\picwgoal600\pichgoal600 {Convert.ToHexString(png)}}}";

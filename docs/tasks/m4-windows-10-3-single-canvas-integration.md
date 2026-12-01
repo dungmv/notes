@@ -29,3 +29,11 @@ Lượt sau đã nối phép chiếu TOM2 với C ABI Rust trên cùng host th�
 Host tương tác đã ghi nhận Shift+mũi tên thật qua hàng bảng và từ đoạn văn vào giữa ô A1 trong ca đang thử composition. Ca chọn độc lập và commit/hủy qua Windows Telex vẫn mở. Phiên desktop hiện chỉ cấu hình bộ gõ US, nên chưa thay editor chính.
 
 Host standalone đã qua Shift+Phải, commit và hủy Telex thật qua Rust, cùng ca gõ cạnh emoji trong ô. Build WinUI x64 Debug thành công. Cửa sổ WinUI Debug đã tạo được HWND con `RICHEDIT50W` với `ITextDocument2`, trong khi `RichEditBox` trả `E_NOINTERFACE`. Editor chính chưa chuyển host. Cần xác thực lifecycle, focus và mô hình giao dịch Rust cho toàn bộ block trước khi chuyển luồng mở ghi chú. [Kết quả prototype](./m4-windows-10-2-rich-edit-prototype.md) · [Log kiểm tra HWND con](../../target/w10-selection/winui-child/rich-edit-prototype.txt)
+
+HWND con layered đã hiển thị trong WinUI Debug. Kéo chọn bốn hướng và chuyển focus sang TextBox rồi về native đều có log. Xóa và undo ảnh/liên kết qua C ABI Rust đạt trên kho fixture. [Log host nhúng](../../target/w10-embedded-layered/embedded-probe.txt)
+
+Đã nối một nhánh trong editor thư viện, bật bằng `--native-library-canvas` ở bản Debug có DLL probe đi kèm. Khi mở note, `MainPage` dựng một Rich Edit từ `EditorSnapshot`, ánh xạ UTF-16 của đoạn, ô và embed về ID thật, rồi dựng lại từ trạng thái sau patch. Gõ ký tự thường, Backspace, Delete và undo/redo đi qua phiên Rust hiện tại. HWND tạm ẩn khi mở hộp thoại và giải phóng khi chuyển note hay hiện màn hình khóa. Luồng mặc định vẫn dùng editor hiện có. [Adapter editor thư viện](../../clients/windows/Notes/Testing/LibraryNativeCanvas.cs)
+
+Harness `--native-library-canvas --verify-native-library-canvas --data-dir <kho-mới>` đã qua projection ghi chú có bảng, ảnh và liên kết, sửa A1 cạnh emoji, xóa hai embed trong một revision, undo và mở lại note. Lượt desktop qua UI Automation thấy một tài liệu Rich Edit, và phím thật chèn `!` cạnh emoji rồi Ctrl+Z bỏ đúng ký tự đó. [Log nghiệm thu editor thư viện](../../target/w10-library-validated/acceptance/native-library-acceptance.txt)
+
+Còn nối composition vào adapter thư viện, giữ vùng chọn có hướng qua undo/patch, nối toolbar, Tab/Return và clipboard, cùng kiểm chứng resize/DPI, retry, sync và MSIX trước khi bật mặc định. [TD-026](../technical-debt.md)

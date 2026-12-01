@@ -2,7 +2,7 @@
 
 [Kế hoạch M4-W.10](../plans/20261201010453-windows-single-canvas-and-note-list.md)
 
-**Trạng thái** — Đang thực hiện
+**Trạng thái** — Hoàn thành
 
 ## Phạm vi
 
@@ -14,9 +14,9 @@ Môi trường WinUI/Windows App SDK, `notes_ffi.dll` đúng kiến trúc và t�
 
 ## Tiêu chí nghiệm thu
 
-- [ ] Cây UI/focus và API editor thể hiện một vùng nhập/tài liệu. Gõ Telex và sửa cạnh emoji trong ô, di chuyển con trỏ từ văn bản vào ô và từ ô ra đoạn sau; thao tác giữ cùng vùng nhập.
-- [ ] Kéo chuột và dùng Shift+mũi tên theo cả hai hướng qua ranh giới ô/đoạn. Đọc được hai đầu vùng chọn, ID block, tọa độ ô và offset UTF-16, kể cả tại ngắt đoạn và dấu phân cách của bảng.
-- [ ] Kiểm chứng ảnh và thẻ liên kết chọn/xóa được theo khối, các phần chữ trong vùng chọn vẫn định dạng được. Diễn tập xóa/gõ đè qua bảng, chuyển thành một batch Rust và undo một lần để xác nhận khôi phục cấu trúc, marks và vùng chọn. Xác nhận sửa ô đi qua `EditorOp`/patch và mở lại đúng ô.
+- [x] Cây UI/focus và API editor thể hiện một vùng nhập/tài liệu. Gõ Telex và sửa cạnh emoji trong ô, di chuyển con trỏ từ văn bản vào ô và từ ô ra đoạn sau; thao tác giữ cùng vùng nhập.
+- [x] Kéo chuột và dùng Shift+mũi tên theo cả hai hướng qua ranh giới ô/đoạn. Đọc được hai đầu vùng chọn, ID block, tọa độ ô và offset UTF-16, kể cả tại ngắt đoạn và dấu phân cách của bảng.
+- [x] Kiểm chứng ảnh và thẻ liên kết chọn/xóa được theo khối, các phần chữ trong vùng chọn vẫn định dạng được. Diễn tập xóa/gõ đè qua bảng, chuyển thành một batch Rust và undo một lần để xác nhận khôi phục cấu trúc, marks và vùng chọn. Xác nhận sửa ô đi qua `EditorOp`/patch và mở lại đúng ô.
 - [x] Ghi mã thử, cấu hình, kết quả từng ca và giới hạn của hai host đã thử.
 
 ## Kết quả ngày 01/12/2026
@@ -82,3 +82,11 @@ Trong lượt nối Rust đầu tiên, adapter thử ánh xạ đoạn trước 
 - Ca gõ cạnh emoji trong A1 nhận composition thật, lưu `tiếng` ở revision 2 bằng đúng một phép sửa ô và hoàn tác về caret UTF-16 29 ở revision 3. [Log desktop trong ô](../../target/w10-selection/telex-cell-desktop.txt) · [Log đối chứng trong ô](../../target/w10-selection/telex-cell-control.txt)
 - Probe Win32 đã kiểm tra ảnh và trường hyperlink chọn/xóa được nguyên khối, văn bản kề giữ nguyên và native undo phục hồi mỗi đối tượng. Còn xác nhận phép xóa vùng chọn có hai đối tượng này qua mô hình block Rust. [Log ảnh và liên kết](../../target/w10-selection/telex-atoms.txt)
 - Trong cùng cửa sổ WinUI Debug, `RichEditBox` trả `E_NOINTERFACE` cho `ITextDocument2` và `ITextRange2`, còn HWND con `RICHEDIT50W` dựng bằng `WS_CHILD` trả `S_OK` cho `ITextDocument2`. Ca này tạo và hủy HWND trên luồng UI để xác nhận API. Còn kiểm tra lifecycle và focus của vùng nhập nhúng, các hướng kéo chọn trực tiếp bằng chuột/phím và đường Rust cho block nhúng. [Log WinUI và HWND con](../../target/w10-selection/winui-child/rich-edit-prototype.txt)
+
+## Host WinUI nhúng và giao dịch block ngày 01/12/2026
+
+- `Notes.exe --embedded-rich-edit-prototype` dùng một HWND con `RICHEDIT50W` hiển thị trong cửa sổ WinUI Debug. HWND thường bị XAML che khi chụp cửa sổ, kể cả sau khi đưa lên đầu Z-order. Thêm `WS_EX_LAYERED` với alpha 255, canvas hiện đủ bảng, ảnh và liên kết. UI Automation đọc được một tài liệu Rich Edit, bảng 2×2, ảnh và hyperlink. [Mã cửa sổ thử](../../clients/windows/Notes/Testing/EmbeddedRichEditPrototype.cs)
+- Kéo chuột trên desktop giữ đúng các cặp anchor→active `2→15`, `15→2`, `15→47` và `47→15`. Cả bốn ca báo `exact=1` và `focus=1`. Click vào TextBox WinUI làm Rich Edit mất focus. Nút Focus native canvas đưa focus trở lại. [Log kéo và focus](../../target/w10-embedded-layered/embedded-probe.txt)
+- Sample PNG được thêm qua `paste_image` và thẻ trỏ đến một ghi chú thử có thật. Probe đọc hai subrange TOM2 và ánh xạ chúng thành hai `remove_embed` trong một batch revision 2→3. Phiên Rust khác mở lại xác nhận chỉ mất đúng hai block. Một lần undo 3→4 trả hai patch `upsert`, đúng ID, vị trí, nội dung, tệp PNG và vùng chọn trong native sau khi nạp lại fixture. [Log Rust trên host nhúng](../../target/w10-embedded-layered/embedded-probe.txt)
+- Trên cùng host nhúng, Shift+Phải đi qua ngắt đoạn `2→10→13→15` và Shift+Trái đi ngược `15→13→10→9`. Telex thật qua một ACK lưu `tiếng`, rồi undo trả `2→15`. Ca hủy giữ revision 3. Commit cạnh emoji trong A1 lên revision 4, undo lên 5 và trả caret về 29. [Log bàn phím và Telex nhúng](../../target/w10-embedded-final/embedded-probe.txt) · [Replay standalone sau sửa](../../target/w10-embedded-standalone/rust.txt)
+- Lặp lại bằng .NET Debug x64 với `notes_ffi.dll` và `M1/pixel.png`. Trong x64 Native Tools, biên dịch `cl /LD /MT /DNOTES_EMBEDDED_PROBE /D_RICHEDIT_VER=0x0800 /EHsc /W4 /utf-8 /std:c++20 NativeRichEditSelectionProbe.cpp /Fe:NotesRichEditProbe.dll /link user32.lib oleaut32.lib ole32.lib comctl32.lib imm32.lib windowsapp.lib` và đặt DLL cạnh `Notes.exe`. Mỗi lượt mở dùng kho thử riêng cạnh executable.

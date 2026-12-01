@@ -33,3 +33,9 @@ Lượt nối Rust trên cùng host đã qua gõ đè, mở lại, undo và repl
 Lượt chạy lại xác nhận đối chứng Rust vẫn đạt. Ca trực tiếp có phím thật đến control. Windows Telex chưa hoạt động và không có thông báo composition để chốt commit/hủy. MSIX vẫn chờ nghiệm thu. [Log desktop sau sửa](../../target/w10-selection/focused-retry.txt) · [Log đối chứng](../../target/w10-selection/focused-fixed-control.txt)
 
 Host standalone đã qua Shift+Phải độc lập, commit `tiếng` với một ACK, undo, hủy giữ revision và gõ cạnh emoji trong ô. Đây là bằng chứng trước tích hợp. Ma trận MSIX, UniKey, Narrator và sync khi composition vẫn mở. [Log Shift+mũi tên](../../target/w10-selection/telex-desktop.txt) · [Log commit và hủy](../../target/w10-selection/telex-bounded-desktop.txt) · [Log trong ô](../../target/w10-selection/telex-cell-desktop.txt)
+
+Build WinUI Debug x64 và DLL thử thành công. Cửa sổ WinUI Debug đã qua focus, kéo chọn bốn hướng, xóa/undo ảnh và liên kết qua Rust, rồi mở lại kho độc lập. UI Automation nhận một tài liệu với bảng, ảnh và hyperlink. [Log host nhúng](../../target/w10-embedded-layered/embedded-probe.txt)
+
+Nhánh Debug của editor thư viện đã qua mở ghi chú thật, sửa ô A1, xóa ảnh/liên kết trong một batch, undo và mở lại. Lượt desktop kiểm tra phím thật ghi ký tự và Ctrl+Z trong A1. Build Release x64 qua bước kiểm tra với `PublishReadyToRun=false` vì restore hiện có thiếu gói ReadyToRun. Bộ MSIX, nhịp dòng, Narrator, UniKey và sync vẫn chờ nghiệm thu. [Kết quả editor thư viện](../../target/w10-library-validated/acceptance/native-library-acceptance.txt)
+
+Replay M0 đạt revision 8 trên cùng bản Debug, chạy bằng `--m0-replay --m0-verify`. [Log M0](../../target/w10-library-validated/m0-replay-result.json)

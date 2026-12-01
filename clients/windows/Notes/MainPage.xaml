@@ -163,7 +163,7 @@
                 <Button x:Name="RetryButton" Grid.Column="2" Content="Thử lưu lại"
                         Click="RetryClick" Visibility="Collapsed" />
             </Grid>
-            <Grid Grid.Row="2">
+            <Grid x:Name="EditorSurface" Grid.Row="2" SizeChanged="EditorSurfaceSizeChanged">
                 <ScrollViewer x:Name="EditorScroll" HorizontalContentAlignment="Stretch"
                               HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled">
                     <StackPanel x:Name="Blocks" Spacing="0" />

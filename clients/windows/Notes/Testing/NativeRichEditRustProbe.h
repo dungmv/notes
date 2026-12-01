@@ -152,6 +152,8 @@ struct RustProbe
     const std::string& fixture;
     OfflineProbe& store;
     const bool interactive;
+    const bool embedded;
+    FILE* log;
     PointerProjection pointer;
     const std::wstring original;
     std::wstring note;
@@ -168,16 +170,17 @@ struct RustProbe
     bool failed = false;
 
     RustProbe(HWND window, HWND editor, ITextDocument* document, const TextSpans& spans,
-        const std::string& fixture, OfflineProbe& store, bool interactive)
+        const std::string& fixture, OfflineProbe& store, bool interactive, bool embedded = false, FILE* log = stdout)
         : window(window), editor(editor), document(document), spans(spans), fixture(fixture), store(store),
-          interactive(interactive),
-          pointer{document, spans, -1, -1, false, false, {}}, original(ReadDocument(document)) {}
+          interactive(interactive), embedded(embedded), log(log),
+          pointer{document, spans, -1, -1, false, false, {}, log}, original(ReadDocument(document)) {}
 
     void Report(const std::wstring& result)
     {
-        SetWindowTextW(window, (L"Notes TOM2 Rust probe | " + result).c_str());
-        puts(winrt::to_string(result).c_str());
-        fflush(stdout);
+        if (!embedded)
+            SetWindowTextW(window, (L"Notes TOM2 Rust probe | " + result).c_str());
+        fprintf(log, "%s\n", winrt::to_string(result).c_str());
+        fflush(log);
     }
 
     JsonObject Apply(const JsonArray& operations)
@@ -448,9 +451,9 @@ static LRESULT CALLBACK RustProbeKeys(HWND editor, UINT message, WPARAM keys, LP
         }
         if (message == WM_KEYDOWN)
         {
-            printf("WM_KEYDOWN %llu shift=%d ctrl=%d\n", static_cast<unsigned long long>(keys),
+            fprintf(state.log, "WM_KEYDOWN %llu shift=%d ctrl=%d\n", static_cast<unsigned long long>(keys),
                 GetKeyState(VK_SHIFT) < 0, GetKeyState(VK_CONTROL) < 0);
-            fflush(stdout);
+            fflush(state.log);
             switch (keys)
             {
             case VK_F2:
@@ -498,9 +501,9 @@ static LRESULT CALLBACK RustProbeKeys(HWND editor, UINT message, WPARAM keys, LP
                 state.Report(std::wstring(keys == VK_F3 ? L"IME complete requested" : L"IME cancel requested") +
                     L" | IMM notified=" + std::to_wstring(notified));
                 if (state.cancelIme || !state.observedIme)
-                    PostMessageW(state.window, SettleComposition, TRUE, 0);
+                    PostMessageW(state.window, SettleComposition, TRUE, reinterpret_cast<LPARAM>(&state));
                 else if (state.endedIme)
-                    PostMessageW(state.window, SettleComposition, FALSE, 0);
+                    PostMessageW(state.window, SettleComposition, FALSE, reinterpret_cast<LPARAM>(&state));
                 return 0;
             }
             if (!state.composing && (keys == VK_LEFT || keys == VK_RIGHT) && GetKeyState(VK_SHIFT) < 0)
@@ -532,8 +535,8 @@ static LRESULT CALLBACK RustProbeKeys(HWND editor, UINT message, WPARAM keys, LP
         }
         if (state.composing && message == WM_IME_COMPOSITION)
         {
-            printf("WM_IME_COMPOSITION flags=0x%llX\n", static_cast<unsigned long long>(position));
-            fflush(stdout);
+            fprintf(state.log, "WM_IME_COMPOSITION flags=0x%llX\n", static_cast<unsigned long long>(position));
+            fflush(state.log);
         }
         if (state.composing && message == WM_IME_STARTCOMPOSITION)
         {
@@ -546,7 +549,7 @@ static LRESULT CALLBACK RustProbeKeys(HWND editor, UINT message, WPARAM keys, LP
             const auto result = DefSubclassProc(editor, message, keys, position);
             state.endedIme = true;
             if (state.completeRequested)
-                PostMessageW(state.window, SettleComposition, FALSE, 0);
+                PostMessageW(state.window, SettleComposition, FALSE, reinterpret_cast<LPARAM>(&state));
             return result;
         }
         // The fixture spans are valid again after undo or after composition is settled.
@@ -577,11 +580,22 @@ static LRESULT CALLBACK RustProbeWindow(HWND window, UINT message, WPARAM keys, 
     {
         switch (message)
         {
-        case WM_SIZE: MoveWindow(state.editor, 0, 0, LOWORD(position), HIWORD(position), TRUE); return 0;
-        case WM_ACTIVATE: if (LOWORD(keys) != WA_INACTIVE) SetFocus(state.editor); break;
+        case WM_SIZE:
+            if (!state.embedded)
+            {
+                MoveWindow(state.editor, 0, 0, LOWORD(position), HIWORD(position), TRUE);
+                return 0;
+            }
+            break;
+        case WM_ACTIVATE:
+            if (!state.embedded && LOWORD(keys) != WA_INACTIVE)
+                SetFocus(state.editor);
+            break;
         case WM_NOTIFY:
         {
             const auto note = reinterpret_cast<NMHDR*>(position);
+            if (!note)
+                break;
             if (state.composing && note->hwndFrom == state.editor && note->code == EN_STARTCOMPOSITION)
             {
                 state.observedIme = true;
@@ -596,13 +610,25 @@ static LRESULT CALLBACK RustProbeWindow(HWND window, UINT message, WPARAM keys, 
                 {
                     state.endedIme = true;
                     if (state.completeRequested)
-                        PostMessageW(window, SettleComposition, FALSE, 0);
+                        PostMessageW(window, SettleComposition, FALSE, reinterpret_cast<LPARAM>(&state));
                 }
             }
             break;
         }
-        case SettleComposition: state.Settle(keys != 0); return 0;
-        case WM_DESTROY: PostQuitMessage(state.failed ? 1 : 0); return 0;
+        case SettleComposition:
+            if (position == reinterpret_cast<LPARAM>(&state))
+            {
+                state.Settle(keys != 0);
+                return 0;
+            }
+            break;
+        case WM_DESTROY:
+            if (!state.embedded)
+            {
+                PostQuitMessage(state.failed ? 1 : 0);
+                return 0;
+            }
+            break;
         }
     }
     catch (const std::exception& error)

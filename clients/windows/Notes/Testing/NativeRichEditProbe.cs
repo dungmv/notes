@@ -14,8 +14,26 @@ internal static class NativeRichEditProbe
     private const uint FindTextExUnicode = 0x0400 + 124;
     private const int SearchDown = 1;
     private const int FormatRtf = 2;
-    private const uint Multiline = 0x0004;
-    private const uint Child = 0x40000000;
+    internal const uint Multiline = 0x0004;
+    internal const uint Child = 0x40000000;
+
+    internal static nint CreateVisible(nint parent)
+    {
+        const uint layered = 0x00080000;
+        const uint visible = 0x10000000;
+        const uint tabStop = 0x00010000;
+        const uint noHideSelection = 0x0100;
+        var window = CreateWindowEx(layered, "RICHEDIT50W", "Native canvas",
+            Child | Multiline | visible | tabStop | noHideSelection, 0, 0, 1, 1, parent, 0, 0, 0);
+        if (window == 0)
+            throw new InvalidOperationException($"CreateWindowEx failed with {Marshal.GetLastPInvokeError()}.");
+        const uint alpha = 0x00000002;
+        if (SetLayeredWindowAttributes(window, 0, 255, alpha))
+            return window;
+        var error = Marshal.GetLastPInvokeError();
+        DestroyWindow(window);
+        throw new InvalidOperationException($"SetLayeredWindowAttributes failed with {error}.");
+    }
 
     internal static string[] Run(nint parent, byte[] rtf)
     {
@@ -119,12 +137,24 @@ internal static class NativeRichEditProbe
     }
 
     [DllImport("user32.dll", EntryPoint = "CreateWindowExW", CharSet = CharSet.Unicode, SetLastError = true)]
-    private static extern nint CreateWindowEx(uint extendedStyle, string className, string title, uint style,
+    internal static extern nint CreateWindowEx(uint extendedStyle, string className, string title, uint style,
         int x, int y, int width, int height, nint parent, nint menu, nint instance, nint parameter);
 
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool DestroyWindow(nint window);
+    internal static extern bool DestroyWindow(nint window);
+
+    [DllImport("user32.dll")]
+    internal static extern nint SetFocus(nint window);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool SetWindowPos(nint window, nint insertAfter, int x, int y, int width, int height,
+        uint flags);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetLayeredWindowAttributes(nint window, uint colorKey, byte opacity, uint flags);
 
     [DllImport("user32.dll", EntryPoint = "SendMessageW")]
     private static extern nint SendOle(nint window, uint message, nint parameter, out nint ole);

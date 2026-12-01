@@ -13,8 +13,10 @@
 #include <iterator>
 #include <memory>
 #include <stdexcept>
+#include <share.h>
 #include <string>
 #include <type_traits>
+#include <vector>
 #include <filesystem>
 #include <imm.h>
 #include <msctf.h>
@@ -237,9 +239,8 @@ static void ComparePointerSelection(HWND editor, ITextDocument* document, long a
     PrintSelection("After drag", selection.Get(), S_OK);
 }
 
-// This fixture strips row and cell delimiters from the visible selection.
-// The application still owns the logical anchor and active endpoint.
-using TextSpans = std::array<CHARRANGE, 6>;
+// Row and cell delimiters are excluded when projecting the directed selection.
+using TextSpans = std::vector<CHARRANGE>;
 
 static bool ProjectSelection(ITextDocument* document, const TextSpans& spans, long anchor, long active)
 {
@@ -250,15 +251,15 @@ static bool ProjectSelection(ITextDocument* document, const TextSpans& spans, lo
     ClearSelection(selection.Get(), selection2.Get());
     const auto first = (std::min)(anchor, active);
     const auto last = (std::max)(anchor, active);
-    std::array<CHARRANGE, 6> pieces{};
-    size_t count = 0;
+    TextSpans pieces;
     for (const auto& span : spans)
     {
         const auto start = (std::max)(first, span.cpMin);
         const auto end = (std::min)(last, span.cpMax);
         if (start < end)
-            pieces[count++] = {start, end};
+            pieces.push_back({start, end});
     }
+    const auto count = pieces.size();
     if (count == 0)
     {
         Check(selection->SetRange(active, active));
@@ -284,7 +285,7 @@ static bool ProjectSelection(ITextDocument* document, const TextSpans& spans, lo
     {
         CHARRANGE piece{};
         Check(selection2->GetSubrange(index, &piece.cpMin, &piece.cpMax));
-        if (std::none_of(pieces.begin(), pieces.begin() + count, [piece](CHARRANGE expected) {
+        if (std::none_of(pieces.begin(), pieces.end(), [piece](CHARRANGE expected) {
             return piece.cpMin == expected.cpMin && piece.cpMax == expected.cpMax;
         }))
             exact = false;
@@ -312,6 +313,7 @@ struct PointerProjection
     bool dragging = false;
     bool exact = false;
     std::string error;
+    FILE* log = stdout;
 };
 
 static long MoveEndpoint(ITextDocument* document, const TextSpans& spans, long cp, long direction)
@@ -345,8 +347,15 @@ static LRESULT CALLBACK ProjectDrag(HWND editor, UINT message, WPARAM keys, LPAR
     UINT_PTR, DWORD_PTR reference)
 {
     auto& state = *reinterpret_cast<PointerProjection*>(reference);
+    if (message == WM_SETFOCUS || message == WM_KILLFOCUS)
+    {
+        fputs(message == WM_SETFOCUS ? "Projection focus gained\n" : "Projection focus lost\n", state.log);
+        fflush(state.log);
+    }
     const bool extend = message == WM_KEYDOWN && state.anchor >= 0 &&
         (keys == VK_LEFT || keys == VK_RIGHT) && GetKeyState(VK_SHIFT) < 0;
+    if (message == WM_CAPTURECHANGED)
+        state.dragging = false;
     if (!extend && message != WM_LBUTTONDOWN &&
         !(state.dragging && (message == WM_LBUTTONUP || (message == WM_MOUSEMOVE && (keys & MK_LBUTTON)))))
         return DefSubclassProc(editor, message, keys, position);
@@ -361,6 +370,8 @@ static LRESULT CALLBACK ProjectDrag(HWND editor, UINT message, WPARAM keys, LPAR
         const auto cp = static_cast<long>(SendMessageW(editor, EM_CHARFROMPOS, 0, reinterpret_cast<LPARAM>(&point)));
         if (message == WM_LBUTTONDOWN)
         {
+            SetFocus(editor);
+            SetCapture(editor);
             state.anchor = cp;
             state.dragging = true;
         }
@@ -370,12 +381,21 @@ static LRESULT CALLBACK ProjectDrag(HWND editor, UINT message, WPARAM keys, LPAR
             state.exact = ProjectSelection(state.document, state.spans, state.anchor, state.active);
         }
         if (message == WM_LBUTTONUP)
+        {
             state.dragging = false;
+            if (GetCapture() == editor)
+                ReleaseCapture();
+            fprintf(state.log, "Pointer selection %ld -> %ld | exact=%d | focus=%d\n",
+                state.anchor, state.active, state.exact, GetFocus() == editor);
+            fflush(state.log);
+        }
     }
     catch (const std::exception& error)
     {
         state.error = error.what();
         state.dragging = false;
+        if (GetCapture() == editor)
+            ReleaseCapture();
     }
     return 0;
 }
@@ -490,7 +510,7 @@ static void CompareGroupedReplacement(HWND editor, ITextDocument* document, cons
     puts("  App-owned replacement cleared both spans, inserted at the start, and undid in one step.");
 }
 
-static void CompareEmbeddedDeletion(HWND editor, ITextDocument* document)
+static std::array<CHARRANGE, 2> FindEmbeddedSpans(HWND editor, ITextDocument* document)
 {
     const auto original = ReadDocument(document);
     const auto picture = original.find(L'\uFFFC');
@@ -499,14 +519,20 @@ static void CompareEmbeddedDeletion(HWND editor, ITextDocument* document)
     if (picture == std::wstring::npos || linkInstruction == std::wstring::npos)
         throw std::runtime_error("Expected native picture and hyperlink in the fixture");
 
+    return {{
+        {static_cast<long>(picture), static_cast<long>(picture + 1)},
+        {static_cast<long>(linkInstruction), link.cpMax},
+    }};
+}
+
+static void CompareEmbeddedDeletion(HWND editor, ITextDocument* document)
+{
+    const auto original = ReadDocument(document);
+    const auto atoms = FindEmbeddedSpans(editor, document);
     ComPtr<ITextSelection> selection;
     ComPtr<ITextRange2> selection2;
     Check(document->GetSelection(&selection));
     Check(selection.As(&selection2));
-    const std::array<CHARRANGE, 2> atoms{{
-        {static_cast<long>(picture), static_cast<long>(picture + 1)},
-        {static_cast<long>(linkInstruction), link.cpMax},
-    }};
     for (const auto atom : atoms)
     {
         ClearSelection(selection.Get(), selection2.Get());
@@ -530,6 +556,393 @@ static void CompareEmbeddedDeletion(HWND editor, ITextDocument* document)
 }
 
 #include "NativeRichEditRustProbe.h"
+
+#ifdef NOTES_EMBEDDED_PROBE
+static void CheckEmbedBatch(HWND editor, ITextDocument* document, const std::string& fixture,
+    const wchar_t* dll, const wchar_t* directory, const wchar_t* png)
+{
+    OfflineProbe store(dll, directory);
+    auto create = Request(L"create_note");
+    Put(create, L"folder", std::wstring(L"inbox"));
+    const std::wstring target = store.Send(create).GetString().c_str();
+    const std::wstring note = store.Send(create).GetString().c_str();
+    const auto initial = OpenFixtureNote(store, note);
+    const std::wstring first = initial.GetNamedArray(L"blocks").GetObjectAt(0).GetNamedString(L"id").c_str();
+    auto image = Request(L"paste_image");
+    Put(image, L"revision", 0);
+    Put(image, L"id", first);
+    Put(image, L"start", 0);
+    Put(image, L"end", 0);
+    Put(image, L"png", std::wstring(png));
+    store.Send(image);
+    const auto withImage = OpenFixtureNote(store, note).GetNamedArray(L"blocks");
+    const std::wstring imageId = withImage.GetObjectAt(1).GetNamedString(L"id").c_str();
+    const std::wstring afterImage = withImage.GetObjectAt(2).GetNamedString(L"id").c_str();
+
+    const auto apply = [&](long revision, const JsonArray& operations) {
+        auto request = Request(L"apply");
+        JsonObject batch;
+        Put(batch, L"revision", revision);
+        batch.Insert(L"operations", operations);
+        request.Insert(L"batch", batch);
+        const auto result = store.Send(request).GetObject();
+        if (result.GetNamedNumber(L"revision") != revision + 1)
+            throw std::runtime_error("Unexpected embedded edit revision");
+        return result.GetNamedArray(L"patches");
+    };
+    auto link = JsonObject::Parse(LR"({"id":"probe-link","kind":"note_link","label":"Thẻ liên kết"})");
+    Put(link, L"note_id", target);
+    auto insert = Request(L"insert_at");
+    Put(insert, L"id", afterImage);
+    Put(insert, L"start", 0);
+    Put(insert, L"end", 0);
+    Put(insert, L"tail_id", std::wstring(L"probe-tail"));
+    insert.Insert(L"block", link);
+    JsonArray seed;
+    const auto original = ReadDocument(document);
+    const auto atoms = FindEmbeddedSpans(editor, document);
+    seed.Append(Replacement(first, 0, 0, TextAt(document, Find(editor, L"Trước bảng"))));
+    seed.Append(insert);
+    seed.Append(Replacement(L"probe-tail", 0, 0, TextAt(document, Find(editor, L"Sau bảng"))));
+    apply(1, seed);
+    const auto seeded = OpenFixtureNote(store, note).GetNamedArray(L"blocks");
+
+    const std::array<std::wstring, 2> ids{imageId, L"probe-link"};
+    ComPtr<ITextSelection> selection;
+    ComPtr<ITextRange2> selection2;
+    Check(document->GetSelection(&selection));
+    Check(selection.As(&selection2));
+    const auto selectEmbeds = [&] {
+        ClearSelection(selection.Get(), selection2.Get());
+        Check(selection->SetRange(atoms[0].cpMin, atoms[0].cpMax));
+        Check(selection2->AddSubrange(atoms[1].cpMin, atoms[1].cpMax, tomTrue));
+        long count = 0;
+        Check(selection2->GetCount(&count));
+        if (count != static_cast<long>(atoms.size()))
+            throw std::runtime_error("TOM2 did not select both embedded blocks");
+        JsonArray removals;
+        for (long index = 0; index < count; ++index)
+        {
+            long start = 0, end = 0;
+            Check(selection2->GetSubrange(index, &start, &end));
+            const auto found = std::find_if(atoms.begin(), atoms.end(), [&](CHARRANGE atom) {
+                return start == atom.cpMin && end == atom.cpMax;
+            });
+            if (found == atoms.end())
+                throw std::runtime_error("TOM2 embedded selection included adjacent text");
+            auto remove = Request(L"remove_embed");
+            Put(remove, L"id", ids[found - atoms.begin()]);
+            removals.Append(remove);
+        }
+        return removals;
+    };
+    const auto removals = selectEmbeds();
+    const auto patches = apply(2, removals);
+    for (const auto& id : ids)
+    {
+        bool deleted = false;
+        for (const auto& value : patches)
+        {
+            const auto patch = value.GetObject();
+            deleted |= patch.GetNamedString(L"type") == L"delete" && patch.GetNamedString(L"id") == id;
+        }
+        if (!deleted)
+            throw std::runtime_error("Missing Rust delete patch for selected embed");
+    }
+    SendMessageW(editor, WM_CLEAR, 0, 0);
+    auto expected = original;
+    for (auto index = atoms.rbegin(); index != atoms.rend(); ++index)
+        expected.erase(index->cpMin, index->cpMax - index->cpMin);
+    if (ReadDocument(document) != expected)
+        throw std::runtime_error("Native delete changed text outside the two embedded spans");
+    const auto verifyPersisted = [&](long revision) {
+        OfflineProbe reopened(dll, directory);
+        const auto snapshot = OpenFixtureNote(reopened, note);
+        if (snapshot.GetNamedNumber(L"revision") != revision)
+            throw std::runtime_error("Reopened note did not retain embedded edit revision");
+        return snapshot.GetNamedArray(L"blocks");
+    };
+    const auto deleted = verifyPersisted(3);
+    if (deleted.Size() != 3 || deleted.GetObjectAt(0).Stringify() != seeded.GetObjectAt(0).Stringify() ||
+        deleted.GetObjectAt(1).Stringify() != seeded.GetObjectAt(2).Stringify() ||
+        deleted.GetObjectAt(2).Stringify() != seeded.GetObjectAt(4).Stringify())
+        throw std::runtime_error("Reopening did not preserve the surrounding Rust blocks");
+    auto undo = Request(L"history");
+    Put(undo, L"revision", 3);
+    undo.Insert(L"redo", JsonValue::CreateBooleanValue(false));
+    const auto restored = store.Send(undo).GetObject();
+    if (restored.GetNamedNumber(L"revision") != 4 || verifyPersisted(4).Stringify() != seeded.Stringify())
+        throw std::runtime_error("Rust undo did not restore the exact image, link, and neighboring blocks");
+    for (const auto index : {1u, 3u})
+    {
+        bool upserted = false;
+        for (const auto& value : restored.GetNamedArray(L"patches"))
+        {
+            const auto patch = value.GetObject();
+            upserted |= patch.GetNamedString(L"type") == L"upsert" && patch.GetNamedNumber(L"index") == index &&
+                patch.GetNamedObject(L"block").Stringify() == seeded.GetObjectAt(index).Stringify();
+        }
+        if (!upserted)
+            throw std::runtime_error("Rust undo patch omitted a restored embedded block");
+    }
+    auto imagePath = Request(L"image_path");
+    Put(imagePath, L"id", seeded.GetObjectAt(1).GetNamedString(L"attachment_id").c_str());
+    if (!std::filesystem::is_regular_file(std::wstring(store.Send(imagePath).GetString().c_str())))
+        throw std::runtime_error("Restored image bytes were unavailable");
+    LoadFixture(editor, fixture);
+    if (ReadDocument(document) != original)
+        throw std::runtime_error("Reload after undo did not restore the native objects");
+    if (selectEmbeds().Stringify() != removals.Stringify())
+        throw std::runtime_error("Undo did not restore the selected object IDs");
+    ClearSelection(selection.Get(), selection2.Get());
+    Check(selection->SetRange(0, 0));
+}
+
+struct EmbeddedProjection
+{
+    const HWND parent;
+    const HWND editor;
+    const std::string fixture;
+    const ComPtr<ITextDocument> document;
+    const TextSpans spans;
+    OfflineProbe store;
+    RustProbe state;
+    FILE* log = nullptr;
+    EmbeddedProjection(HWND editor, const std::string& fixture, const wchar_t* dll,
+        const wchar_t* directory, FILE* output)
+        : parent(GetParent(editor)), editor(editor), fixture(fixture), document(OpenDocument(editor)),
+          spans{Find(editor, L"Trước bảng"), Find(editor, L"A1 Tiếng Việt 😀"), Find(editor, L"A2"),
+                Find(editor, L"B1"), Find(editor, L"B2"), Find(editor, L"Sau bảng")},
+          store(dll, directory), state(parent, editor, document.Get(), spans, this->fixture, store, true, true, output) {}
+    ~EmbeddedProjection()
+    {
+        RemoveWindowSubclass(editor, RustProbeKeys, 2);
+        RemoveWindowSubclass(editor, ProjectDrag, 1);
+        RemoveWindowSubclass(parent, RustProbeWindow, 1);
+        if (log)
+        {
+            fflush(log);
+            fclose(log);
+        }
+    }
+};
+
+extern "C" __declspec(dllexport) void* AttachProjection(HWND editor, const char* bytes, int count,
+    const wchar_t* dll, const wchar_t* directory, const wchar_t* png, const wchar_t* log)
+{
+    auto* output = _wfsopen(log, L"w", _SH_DENYWR);
+    if (!output)
+        return nullptr;
+    try
+    {
+        const std::string fixture(bytes, count);
+        LoadFixture(editor, fixture);
+        const auto document = OpenDocument(editor);
+        CheckEmbedBatch(editor, document.Get(), fixture, dll, directory, png);
+        fputs("Rust embed PASS: TOM2 image + note_link, one batch 2 -> 3, reopen, one undo 3 -> 4, upserts, reopen, PNG and selection restored.\n", output);
+        SendMessageW(editor, EM_SETEDITSTYLE, SES_USECTF, SES_USECTF);
+        SendMessageW(editor, EM_SETEVENTMASK, 0, ENM_STARTCOMPOSITION | ENM_ENDCOMPOSITION);
+        auto projection = std::make_unique<EmbeddedProjection>(editor, fixture, dll, directory, output);
+        projection->state.Seed();
+        if (!SetWindowSubclass(projection->parent, RustProbeWindow, 1, reinterpret_cast<DWORD_PTR>(&projection->state)) ||
+            !SetWindowSubclass(editor, ProjectDrag, 1, reinterpret_cast<DWORD_PTR>(&projection->state.pointer)) ||
+            !SetWindowSubclass(editor, RustProbeKeys, 2, reinterpret_cast<DWORD_PTR>(&projection->state)))
+            throw std::runtime_error("Attach TOM2 projection");
+        const auto start = projection->spans[0].cpMin + 2;
+        projection->state.Select(start, start);
+        projection->state.Report(L"WinUI embedded probe ready for keyboard and Telex");
+        projection->log = output;
+        fflush(output);
+        return projection.release();
+    }
+    catch (const std::exception& error)
+    {
+        fprintf(output, "%s\n", error.what());
+    }
+    catch (const winrt::hresult_error& error)
+    {
+        fprintf(output, "%s\n", winrt::to_string(error.message()).c_str());
+    }
+    fclose(output);
+    return nullptr;
+}
+
+extern "C" __declspec(dllexport) void DetachProjection(void* projection)
+{
+    delete static_cast<EmbeddedProjection*>(projection);
+}
+
+enum class CanvasCommand { Insert, Undo, Redo, DeleteForward, DeleteBackward };
+using CanvasEdit = void (CALLBACK*)(CanvasCommand command, long anchor, long active, const wchar_t* text);
+
+struct LibraryCanvas
+{
+    HWND editor;
+    ComPtr<ITextDocument> document;
+    TextSpans spans;
+    PointerProjection pointer;
+    CanvasEdit edit;
+    wchar_t highSurrogate = 0;
+
+    LibraryCanvas(HWND editor, CanvasEdit edit)
+        : editor(editor), document(OpenDocument(editor)),
+          pointer{document.Get(), spans, -1, -1, false, false, {}}, edit(edit) {}
+
+    ~LibraryCanvas()
+    {
+        RemoveWindowSubclass(editor, ProjectDrag, 1);
+        RemoveWindowSubclass(editor, WindowProc, 2);
+    }
+
+    void Select(long anchor, long active)
+    {
+        pointer.anchor = anchor;
+        pointer.active = active;
+        pointer.exact = ProjectSelection(document.Get(), spans, anchor, active);
+    }
+
+    void ReadSelection()
+    {
+        ComPtr<ITextSelection> selection;
+        long start = 0, end = 0, flags = 0;
+        if (FAILED(document->GetSelection(&selection)) || FAILED(selection->GetStart(&start)) ||
+            FAILED(selection->GetEnd(&end)) || FAILED(selection->GetFlags(&flags)))
+            return;
+        pointer.anchor = (flags & tomSelStartActive) != 0 ? end : start;
+        pointer.active = (flags & tomSelStartActive) != 0 ? start : end;
+    }
+
+    static LRESULT CALLBACK WindowProc(HWND editor, UINT message, WPARAM key, LPARAM position,
+        UINT_PTR, DWORD_PTR reference)
+    {
+        auto& canvas = *reinterpret_cast<LibraryCanvas*>(reference);
+        if (message == WM_KEYDOWN)
+        {
+            const bool control = GetKeyState(VK_CONTROL) < 0;
+            if (control && (key == 'Z' || key == 'Y'))
+            {
+                canvas.edit(key == 'Z' ? CanvasCommand::Undo : CanvasCommand::Redo,
+                    canvas.pointer.anchor, canvas.pointer.active, L"");
+                return 0;
+            }
+            if (key == VK_DELETE)
+            {
+                canvas.edit(CanvasCommand::DeleteForward, canvas.pointer.anchor, canvas.pointer.active, L"");
+                return 0;
+            }
+            if ((key == VK_LEFT || key == VK_RIGHT) && !control && GetKeyState(VK_SHIFT) >= 0)
+            {
+                try
+                {
+                    auto cp = canvas.pointer.active;
+                    if (canvas.pointer.anchor != cp)
+                        cp = key == VK_LEFT ? (std::min)(canvas.pointer.anchor, cp) : (std::max)(canvas.pointer.anchor, cp);
+                    else
+                        cp = MoveEndpoint(canvas.document.Get(), canvas.spans, cp, key == VK_LEFT ? -1 : 1);
+                    canvas.Select(cp, cp);
+                }
+                catch (const std::exception&) {}
+                return 0;
+            }
+            if ((control && (key == 'A' || key == VK_LEFT || key == VK_RIGHT)) || key == VK_HOME || key == VK_END ||
+                key == VK_UP || key == VK_DOWN || key == VK_PRIOR || key == VK_NEXT)
+            {
+                const auto result = DefSubclassProc(editor, message, key, position);
+                canvas.ReadSelection();
+                return result;
+            }
+        }
+        if (message == WM_CHAR)
+        {
+            const auto previous = canvas.highSurrogate;
+            canvas.highSurrogate = 0;
+            if (key == 8)
+                canvas.edit(CanvasCommand::DeleteBackward, canvas.pointer.anchor, canvas.pointer.active, L"");
+            else if (key >= 0xD800 && key <= 0xDBFF)
+                canvas.highSurrogate = static_cast<wchar_t>(key);
+            else if (key >= 0xDC00 && key <= 0xDFFF)
+            {
+                if (previous)
+                {
+                    const wchar_t text[]{previous, static_cast<wchar_t>(key), L'\0'};
+                    canvas.edit(CanvasCommand::Insert, canvas.pointer.anchor, canvas.pointer.active, text);
+                }
+            }
+            else if (key >= 32 && key != 127)
+            {
+                const wchar_t text[]{static_cast<wchar_t>(key), L'\0'};
+                canvas.edit(CanvasCommand::Insert, canvas.pointer.anchor, canvas.pointer.active, text);
+            }
+            return 0;
+        }
+        if (message == WM_CUT || message == WM_PASTE || message == WM_CLEAR || message == WM_UNDO)
+            return 0;
+        return DefSubclassProc(editor, message, key, position);
+    }
+};
+
+extern "C" __declspec(dllexport) void* CreateLibraryCanvas(HWND editor, CanvasEdit edit)
+{
+    try
+    {
+        auto canvas = std::make_unique<LibraryCanvas>(editor, edit);
+        if (!SetWindowSubclass(editor, ProjectDrag, 1, reinterpret_cast<DWORD_PTR>(&canvas->pointer)) ||
+            !SetWindowSubclass(editor, LibraryCanvas::WindowProc, 2, reinterpret_cast<DWORD_PTR>(canvas.get())))
+            return nullptr;
+        return canvas.release();
+    }
+    catch (...) { return nullptr; }
+}
+
+extern "C" __declspec(dllexport) BOOL LoadLibraryCanvas(void* handle, const char* bytes, int count,
+    const wchar_t* marker, int segments, CHARRANGE* ranges)
+{
+    auto& canvas = *static_cast<LibraryCanvas*>(handle);
+    try
+    {
+        SendMessageW(canvas.editor, EM_SETREADONLY, FALSE, 0);
+        LoadFixture(canvas.editor, std::string(bytes, count));
+        const auto text = ReadDocument(canvas.document.Get());
+        const std::wstring_view token(marker);
+        TextSpans spans, markers;
+        size_t offset = 0;
+        for (int index = 0; index < segments; ++index)
+        {
+            const auto start = text.find(token, offset);
+            const auto end = start == std::wstring::npos ? start : text.find(token, start + token.size());
+            if (end == std::wstring::npos)
+                return FALSE;
+            markers.push_back({static_cast<long>(start), static_cast<long>(start + token.size())});
+            markers.push_back({static_cast<long>(end), static_cast<long>(end + token.size())});
+            const auto before = token.size() * size_t{2} * static_cast<size_t>(index);
+            spans.push_back({static_cast<long>(start - before), static_cast<long>(end - before - token.size())});
+            offset = end + token.size();
+        }
+        if (text.find(token, offset) != std::wstring::npos)
+            return FALSE;
+        for (auto mark = markers.rbegin(); mark != markers.rend(); ++mark)
+            SetTextAt(canvas.document.Get(), *mark, L"");
+        canvas.spans = std::move(spans);
+        std::copy(canvas.spans.begin(), canvas.spans.end(), ranges);
+        const auto first = canvas.spans.empty() ? 0 : canvas.spans[0].cpMin;
+        canvas.Select(first, first);
+        SendMessageW(canvas.editor, EM_SETREADONLY, TRUE, 0);
+        return TRUE;
+    }
+    catch (...) { return FALSE; }
+}
+
+extern "C" __declspec(dllexport) void SelectLibraryCanvas(void* handle, long anchor, long active)
+{
+    try { static_cast<LibraryCanvas*>(handle)->Select(anchor, active); }
+    catch (...) {}
+}
+
+extern "C" __declspec(dllexport) void CloseLibraryCanvas(void* handle)
+{
+    delete static_cast<LibraryCanvas*>(handle);
+}
+#endif
 
 int wmain(int argc, wchar_t* argv[])
 {

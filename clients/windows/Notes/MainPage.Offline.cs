@@ -90,8 +90,10 @@ public sealed partial class MainPage
         var verify = args.Contains("--verify-m1");
         var verifyM3 = args.Contains("--verify-m3");
         var verifyM4 = args.Contains("--verify-m4");
+        var verifyNativeCanvas = args.Contains("--verify-native-library-canvas");
         var m2 = args.SingleOrDefault(arg => arg.StartsWith("--m2-", StringComparison.Ordinal));
-        if ((verify || verifyM3 || verifyM4) && (index < 0 || File.Exists(Path.Combine(root, "notes.sqlite3"))))
+        if ((verify || verifyM3 || verifyM4 || verifyNativeCanvas) &&
+            (index < 0 || File.Exists(Path.Combine(root, "notes.sqlite3"))))
             throw new InvalidOperationException("--verify cần --data-dir trỏ tới thư mục thử nghiệm mới.");
         if (m2 is not null && (index < 0 || !File.Exists(Path.Combine(root, "notes.sqlite3"))))
             throw new InvalidOperationException("Nghiệm thu M2 cần --data-dir chứa fixture desktop.");
@@ -123,6 +125,7 @@ public sealed partial class MainPage
         if (verify) DispatcherQueue.TryEnqueue(() => _ = VerifyOffline(root));
         if (verifyM3) DispatcherQueue.TryEnqueue(() => _ = VerifyM3(root));
         if (verifyM4) DispatcherQueue.TryEnqueue(() => _ = VerifyM4(root));
+        if (verifyNativeCanvas) DispatcherQueue.TryEnqueue(() => VerifyLibraryCanvas(root));
         if (m2 is not null) DispatcherQueue.TryEnqueue(() => _ = VerifyM2(root, m2));
 #endif
     }
@@ -131,6 +134,9 @@ public sealed partial class MainPage
 
     internal void CloseSession()
     {
+#if DEBUG
+        ReleaseLibraryCanvas();
+#endif
         lifetime?.Cancel();
         if (refreshTimer is not null)
         {
@@ -230,6 +236,9 @@ public sealed partial class MainPage
             ? new EditorSnapshot(0, [])
             : offline!.Call<EditorSnapshot>(new { type = "open_note", id = note.Id });
         ShowSnapshot(snapshot);
+#if DEBUG
+        if (libraryCanvas != 0) NativeRichEditProbe.SetFocus(libraryEditor);
+#endif
         if (note is not null && savedSelections.TryGetValue(note.Id, out var selection) &&
             FieldFor(selection.Block, selection.Cell) is { } restored)
         {
@@ -1231,9 +1240,18 @@ public sealed partial class MainPage
     {
         if (dialogOpen) return;
         dialogOpen = true;
+#if DEBUG
+        PlaceLibraryCanvas();
+#endif
         try { await action(); }
         catch (Exception error) { Report(error.Message); }
-        finally { dialogOpen = false; }
+        finally
+        {
+            dialogOpen = false;
+#if DEBUG
+            PlaceLibraryCanvas();
+#endif
+        }
     }
 }
 

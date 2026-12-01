@@ -27,3 +27,5 @@ Chờ [M4-W.10.3](./m4-windows-10-3-single-canvas-integration.md) tích hợp ho
 Lượt desktop mới ghi nhận phím thật trong host thử. Nghiệm thu Telex còn bị chặn bởi cấu hình bộ gõ, nên chưa có host tích hợp để đo nhịp dòng.
 
 Đã xác nhận commit `tiếng`, hủy Telex và undo trên prototype standalone. Đo nhịp dòng trên cửa sổ và DPI vẫn phụ thuộc host của editor chính.
+
+Editor thư viện đã có nhánh Debug dựng RTF từ ghi chú thật trong một HWND con. Chưa đo 0 pt sau Body, khoảng cách dòng tự xuống hàng, đoạn trống và DPI trên nhánh này. Phép đo nghiệm thu dùng định dạng đoạn sau khi hoàn tất M4-W.10.3.

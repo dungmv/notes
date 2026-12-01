@@ -13,6 +13,9 @@ namespace Notes;
 
 public sealed partial class MainPage : Page
 {
+    private const double BodyFontSize = 16;
+    private const float TitleFontSizeInPoints = 21;
+
     // Bảng và block nhúng giữ control riêng; paragraph/checklist nằm chung canvas.
     private sealed record View(FrameworkElement Root, Field[] Fields, string Kind);
 
@@ -49,9 +52,11 @@ public sealed partial class MainPage : Page
         // Trạng thái định dạng đã áp lần trước để bỏ qua khi không đổi.
         internal string AppliedKind { get; set; } = "";
         internal string? AppliedStyle { get; set; }
+        internal int AppliedLegacyTitleLength { get; set; } = -1;
         internal int AppliedDepth { get; set; } = -1;
         internal bool AppliedChecked { get; set; }
         internal string AppliedPrefix { get; set; } = "";
+        internal string AppliedText { get; set; } = "";
         internal Mark[] AppliedMarks { get; set; } = [];
     }
 
@@ -285,6 +290,7 @@ public sealed partial class MainPage : Page
         var box = new RichEditBox
         {
             AcceptsReturn = true,
+            FontSize = BodyFontSize,
             MinHeight = 36,
         };
         if (!prototypeMode)
@@ -302,10 +308,15 @@ public sealed partial class MainPage : Page
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(box, "Nội dung ghi chú");
         }
         var canvas = new Canvas { Box = box };
+        box.Loaded += (_, _) =>
+        {
+            // RichEditBox initializes its control font when the template loads.
+            if (canvasList.Contains(canvas)) ProjectCanvas(canvas, refreshAppearance: true);
+        };
         box.GotFocus += (_, _) => SetActiveField(LineAtCaret(canvas));
         box.SelectionChanged += (_, _) =>
         {
-            if (!projecting) SetActiveField(LineAtCaret(canvas));
+            if (!projecting && box.FocusState != FocusState.Unfocused) SetActiveField(LineAtCaret(canvas));
         };
         box.TextChanging += (_, _) =>
         {
@@ -770,7 +781,7 @@ public sealed partial class MainPage : Page
 
     // ---- Chiếu core ra canvas ----
 
-    private void ProjectCanvas(Canvas canvas, bool advanceCaret = false)
+    private void ProjectCanvas(Canvas canvas, bool advanceCaret = false, bool refreshAppearance = false)
     {
         var previous = projecting;
         projecting = true;
@@ -795,7 +806,7 @@ public sealed partial class MainPage : Page
                     var change = Difference(current, expected);
                     doc.GetRange(change.Start, change.End).SetText(TextSetOptions.None, change.Text);
                     changeStart = change.Start;
-                    changeEnd = change.End;
+                    changeEnd = change.Start + change.Text.Length;
                     // Caret rơi đúng chỗ chèn prefix mới (Enter trong checklist,
                     // đánh số) hoặc bản vá redo được đi theo điểm chèn.
                     var followInsertion = (advanceCaret || PrefixFollowsCaret(canvas, change)) &&
@@ -809,21 +820,34 @@ public sealed partial class MainPage : Page
                 }
                 foreach (var line in canvas.Lines)
                 {
-                    var overlaps = changeStart < changeEnd && line.TomStart < changeEnd && changeStart <= line.TomEnd;
-                    var dirty = overlaps || line.AppliedKind != line.Kind || line.AppliedStyle != line.Style ||
+                    var overlaps = changeStart < changeEnd && line.TomStart - line.PrefixLen < changeEnd && changeStart <= line.TomEnd;
+                    var legacyTitleLength = 0;
+                    if (!prototypeMode && line.Kind == "paragraph" && line.Id == blockOrder[0])
+                    {
+                        var text = line.Field.Content.Text.AsSpan();
+                        var newline = text.IndexOf('\n');
+                        legacyTitleLength = newline < 0 ? text.Length : newline;
+                    }
+                    var dirty = refreshAppearance || overlaps || line.AppliedKind != line.Kind || line.AppliedStyle != line.Style ||
+                        line.AppliedLegacyTitleLength != legacyTitleLength ||
                         line.AppliedDepth != line.Depth || line.AppliedChecked != line.Checked ||
-                        line.AppliedPrefix != line.PrefixText ||
+                        line.AppliedPrefix != line.PrefixText || line.AppliedText != line.Field.Content.Text ||
                         !line.AppliedMarks.SequenceEqual(line.Field.Content.Marks);
                     if (!dirty) continue;
-                    ApplyLineAppearance(box, line);
+                    ApplyLineAppearance(box, line, legacyTitleLength);
                     line.AppliedKind = line.Kind;
                     line.AppliedStyle = line.Style;
+                    line.AppliedLegacyTitleLength = legacyTitleLength;
                     line.AppliedDepth = line.Depth;
                     line.AppliedChecked = line.Checked;
                     line.AppliedPrefix = line.PrefixText;
+                    line.AppliedText = line.Field.Content.Text;
                     line.AppliedMarks = line.Field.Content.Marks;
                 }
-                selection.SetRange(Math.Clamp(anchor, 0, expected.Length), Math.Clamp(end, 0, expected.Length));
+                anchor = Math.Clamp(anchor, 0, expected.Length);
+                end = Math.Clamp(end, 0, expected.Length);
+                if (selection.StartPosition != anchor || selection.EndPosition != end)
+                    selection.SetRange(anchor, end);
             }
             finally
             {
@@ -845,26 +869,38 @@ public sealed partial class MainPage : Page
         return false;
     }
 
-    private void ApplyLineAppearance(RichEditBox box, CanvasLine line)
+    private void ApplyLineAppearance(RichEditBox box, CanvasLine line, int legacyTitleLength)
     {
         // The paragraph terminator carries the style even when the line is empty.
         var range = box.Document.GetRange(line.TomStart - line.PrefixLen, line.TomEnd + 1);
-        var format = range.CharacterFormat;
-        format.Size = line.Style switch { "title" => 28, "heading" => 22, "subheading" => 18, _ => 15 };
-        format.Weight = line.Style is "title" or "heading" or "subheading" ? 600 : 400;
+        var format = range.CharacterFormat.GetClone();
         format.Name = line.Style == "monospaced" ? "Consolas" : "Segoe UI";
-        format.Bold = FormatEffect.Off;
+        format.Bold = line.Style is "title" or "heading" or "subheading" ? FormatEffect.On : FormatEffect.Off;
         format.Italic = FormatEffect.Off;
         format.Underline = UnderlineType.None;
         format.Strikethrough = FormatEffect.Off;
-        if (line.PrefixLen > 0)
+        format.Size = line.Style switch
         {
-            var glyph = box.Document.GetRange(line.TomStart - line.PrefixLen, line.TomStart).CharacterFormat;
-            if (line.Kind == "checklist")
-            {
-                glyph.Name = "Segoe UI Symbol";
-                glyph.Size = 14;
-            }
+            "title" => TitleFontSizeInPoints,
+            "heading" => 16,
+            "subheading" => 14,
+            _ => (float)BodyFontSize * .75f,
+        };
+        range.CharacterFormat = format;
+        if (legacyTitleLength > 0)
+        {
+            var title = box.Document.GetRange(line.TomStart, line.TomStart + legacyTitleLength);
+            var appearance = title.CharacterFormat;
+            appearance.Size = TitleFontSizeInPoints;
+            appearance.Bold = FormatEffect.On;
+            title.CharacterFormat = appearance;
+        }
+        if (line.Kind == "checklist" && line.PrefixLen > 0)
+        {
+            var prefix = box.Document.GetRange(line.TomStart - line.PrefixLen, line.TomStart);
+            var glyph = prefix.CharacterFormat;
+            glyph.Name = "Segoe UI Symbol";
+            prefix.CharacterFormat = glyph;
         }
         var paragraph = range.ParagraphFormat;
         var indent = (line.Style == "quote" ? 24 : 0) + line.Depth * 24;
@@ -874,13 +910,16 @@ public sealed partial class MainPage : Page
         if (prefixWidth > 0) paragraph.AddTab(indent + prefixWidth, TabAlignment.Left, TabLeader.Spaces);
         paragraph.SpaceBefore = 0;
         paragraph.SpaceAfter = line.Style is "title" or "heading" or "subheading" ? 3 : 0;
+        range.ParagraphFormat = paragraph;
         foreach (var mark in line.Field.Content.Marks)
         {
-            var marked = box.Document.GetRange(line.TomStart + mark.Start, line.TomStart + mark.End).CharacterFormat;
+            var markedRange = box.Document.GetRange(line.TomStart + mark.Start, line.TomStart + mark.End);
+            var marked = markedRange.CharacterFormat;
             if (mark.Style == "bold") marked.Bold = FormatEffect.On;
             if (mark.Style == "italic") marked.Italic = FormatEffect.On;
             if (mark.Style == "underline") marked.Underline = UnderlineType.Single;
             if (mark.Style == "strikethrough") marked.Strikethrough = FormatEffect.On;
+            markedRange.CharacterFormat = marked;
         }
         line.Field.ParagraphStyle = line.Style;
         line.Field.Checklist = line.Kind == "checklist";

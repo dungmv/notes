@@ -1,4 +1,5 @@
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Windows.Networking.Connectivity;
 using DispatcherQueueTimer = Microsoft.UI.Dispatching.DispatcherQueueTimer;
@@ -41,7 +42,7 @@ public sealed partial class MainPage
         }
         catch (Exception ex)
         {
-            SyncStatusText.Text = $"Lỗi khởi tạo đồng bộ: {ex.Message}";
+            SetSyncStatus($"Lỗi khởi tạo đồng bộ: {ex.Message}", showIndicator: true);
             return;
         }
 
@@ -150,38 +151,50 @@ public sealed partial class MainPage
         }
     }
 
-    private void UpdateSyncUi()
+    private void SetSyncStatus(string message, bool showIndicator = false)
+    {
+        SyncStatusText.Text = message;
+        AutomationProperties.SetName(SyncIndicator, message);
+        ToolTipService.SetToolTip(SyncIndicator, message);
+        SyncIndicator.Visibility = showIndicator ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void UpdateSyncUi(string? failure = null)
     {
         if (syncStatus is null || !syncStatus.Enabled)
         {
-            SyncStatusText.Text = "Chưa bật đồng bộ";
+            SetSyncStatus("Chưa bật đồng bộ");
             SyncNowButton.IsEnabled = false;
             return;
         }
         SyncNowButton.IsEnabled = syncStatus.Unlocked;
         if (!syncStatus.Unlocked)
         {
-            SyncStatusText.Text = "Cần đăng nhập lại";
+            SetSyncStatus("Cần đăng nhập lại", showIndicator: true);
         }
         else if (!IsNetworkAvailable())
         {
-            SyncStatusText.Text = "Chờ mạng";
+            SetSyncStatus("Chờ mạng", showIndicator: true);
         }
         else if (syncInFlight)
         {
-            SyncStatusText.Text = "Đang đồng bộ…";
+            SetSyncStatus("Đang đồng bộ…", showIndicator: true);
+        }
+        else if (failure is not null)
+        {
+            SetSyncStatus(failure, showIndicator: true);
         }
         else if (syncStatus.LastError is not null)
         {
-            SyncStatusText.Text = $"Lỗi đồng bộ: {syncStatus.LastError}";
+            SetSyncStatus($"Lỗi đồng bộ: {syncStatus.LastError}", showIndicator: true);
         }
         else if (syncStatus.PendingOutboxCount > 0)
         {
-            SyncStatusText.Text = $"Chờ gửi ({syncStatus.PendingOutboxCount})";
+            SetSyncStatus($"Chờ gửi ({syncStatus.PendingOutboxCount})", showIndicator: true);
         }
         else
         {
-            SyncStatusText.Text = "Đã đồng bộ";
+            SetSyncStatus("Đã đồng bộ");
         }
     }
 
@@ -231,6 +244,7 @@ public sealed partial class MainPage
 
         syncInFlight = true;
         UpdateSyncUi();
+        string? failure = null;
         try
         {
             var result = await CallSyncAsync<SyncRunResultDto>(new { type = "sync_now" });
@@ -247,16 +261,16 @@ public sealed partial class MainPage
         }
         catch (SyncNetworkException)
         {
-            SyncStatusText.Text = "Chờ mạng";
+            failure = "Chờ mạng";
         }
         catch (Exception ex)
         {
-            SyncStatusText.Text = $"Lỗi đồng bộ: {ex.Message}";
+            failure = $"Lỗi đồng bộ: {ex.Message}";
         }
         finally
         {
             syncInFlight = false;
-            UpdateSyncUi();
+            UpdateSyncUi(failure);
             if (syncQueued)
             {
                 syncQueued = false;
@@ -314,6 +328,7 @@ public sealed partial class MainPage
     private async void SyncAccountClick(object sender, RoutedEventArgs args)
     {
         if (syncWorker is null || dataRoot is null) return;
+        SettingsFlyout.Hide();
         await RunDialog(async () =>
         {
             syncStatus = await CallSyncAsync<SyncStatusDto>(new { type = "sync_status" });

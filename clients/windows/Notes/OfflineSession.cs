@@ -156,8 +156,9 @@ public sealed record NoteItem(string Id, string FolderId, string Title, string S
 {
     public string DisplayTitle => Title.Length == 0 ? "Ghi chú chưa có tiêu đề" : Title;
     public DateTime? UpdatedDate => UpdatedAt is { } timestamp ? DateTimeOffset.FromUnixTimeMilliseconds(timestamp).LocalDateTime : null;
-    public string Preview => string.Join(" · ", new[] { UpdatedDate?.ToString("d"), Locked ? null : Snippet }
-        .Where(value => !string.IsNullOrWhiteSpace(value)));
+    public string Preview => Locked ? "" : Snippet;
+    public Microsoft.UI.Xaml.Visibility PreviewVisibility => Preview.Length == 0
+        ? Microsoft.UI.Xaml.Visibility.Collapsed : Microsoft.UI.Xaml.Visibility.Visible;
     public Microsoft.UI.Xaml.Visibility PinGlyph => Pinned ? Microsoft.UI.Xaml.Visibility.Visible : Microsoft.UI.Xaml.Visibility.Collapsed;
     public Microsoft.UI.Xaml.Visibility LockGlyph => Locked ? Microsoft.UI.Xaml.Visibility.Visible : Microsoft.UI.Xaml.Visibility.Collapsed;
     public override string ToString() => DisplayTitle;

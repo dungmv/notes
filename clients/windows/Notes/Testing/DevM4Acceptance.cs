@@ -17,6 +17,7 @@ public sealed partial class MainPage
         try
         {
             TraceM4(root, "start");
+            Require(TagsSection.Visibility == Visibility.Collapsed, "Empty Tags section is hidden");
 
             // 1. Bảng: chèn, thêm hàng, sửa ô, di chuyển, xóa hàng.
             CreateNote();
@@ -54,8 +55,10 @@ public sealed partial class MainPage
             // 2. Tag inline + Tag Browser.
             var tags = offline!.Call<TagCountDto[]>(new { type = "tags_list" });
             Require(tags.Any(tag => tag.Tag == "kiem-tra-m4"), "Tag extracted to note_tags");
-            RefreshTags();
-            Require(TagList.Items.Count > 0, "Tag browser populated");
+            for (var attempt = 0; TagsSection.Visibility == Visibility.Collapsed && attempt < 100; attempt++)
+                await Task.Delay(25);
+            Require(TagsSection.Visibility == Visibility.Visible && TagList.Items.Count > 0,
+                "The tag browser appears after editing a note with its first tag");
             Require(offline.Call<NoteItem[]>(new { type = "find", query = "#kiem-tra-m4" })
                 .Any(item => item.Id == note.Id), "Find by #tag");
             passed.Add("Inline tag, tag browser and #tag search");
@@ -193,6 +196,7 @@ public sealed partial class MainPage
         await EnterAcceptanceText(title, "Tiêu đề 😀\rMột\rHai\rViệc cần làm\rSau bảng");
         Require(blockOrder.Count == 5 && title.Content.Text == "Tiêu đề 😀" &&
             TextField(blockOrder[1]).ParagraphStyle is null, "Title split creates Body and keeps Unicode");
+        Require(GetNote(note.Id).Preview == "Một", "The list shows only the first body line");
         var first = TextField(blockOrder[1]);
         var second = TextField(blockOrder[2]);
         var checklist = TextField(blockOrder[3]);
@@ -213,6 +217,12 @@ public sealed partial class MainPage
         ApplyParagraphStyle("checklist");
         ToggleChecklist(checklist);
         Require(ChecklistButton.IsChecked == true && checklist.Line is { Checked: true }, "Checklist toolbar and checkbox state");
+        var titleFormat = title.Control.Document.GetRange(title.Line!.TomStart, title.Line.TomEnd).CharacterFormat;
+        var bodyFormat = first.Control.Document.GetRange(first.Line!.TomStart, first.Line.TomEnd).CharacterFormat;
+        var checklistFormat = checklist.Control.Document.GetRange(checklist.Line!.TomStart, checklist.Line.TomEnd).CharacterFormat;
+        Require(titleFormat.Bold == FormatEffect.On && titleFormat.Size > bodyFormat.Size &&
+            bodyFormat.Size == checklistFormat.Size,
+            $"Title is larger and bold, and body and list sizes match ({titleFormat.Size}, {titleFormat.Bold}, {bodyFormat.Size}, {checklistFormat.Size})");
         passed.Add("Title to Body, paragraph/list toolbar, numbering, checklist and undo");
 
         var after = TextField(blockOrder[^1]);
@@ -238,7 +248,24 @@ public sealed partial class MainPage
         Require(rows.Length == 3 && rows[0][1].Text == "Ô cũ có dấu 😀" && rows[1][2].Text == "Ô mới 😀" &&
             blockData[blockOrder[0]].Style == "title" && CanvasProjectionMatchesCore(),
             "Reopen preserves table dimensions, Unicode and editor styles");
+        var reopened = TextField(blockOrder[0]);
+        for (var attempt = 0; !reopened.Control.IsLoaded && attempt < 100; attempt++) await Task.Delay(25);
+        var reopenedFormat = reopened.Control.Document.GetRange(reopened.Line!.TomStart, reopened.Line.TomEnd).CharacterFormat;
+        Require(reopened.Control.IsLoaded && reopenedFormat.Bold == FormatEffect.On && reopenedFormat.Size > bodyFormat.Size,
+            $"Title stays large and bold after the reopened control loads ({reopenedFormat.Size}, {reopenedFormat.Bold})");
         passed.Add("Canvas table insertion, contextual row/column commands, focus, undo/redo and reopen");
+
+        CreateNote();
+        var legacy = TextField(blockOrder[0]);
+        RestoreSelection(legacy, 0, 0);
+        ApplyParagraphStyle("body");
+        Apply(Replace(legacy, 0, 0, "Ghi chú cũ\nDòng đầu\nDòng sau"));
+        var legacyStart = legacy.Line!.TomStart;
+        var legacyTitle = legacy.Control.Document.GetRange(legacyStart, legacyStart + "Ghi chú cũ".Length).CharacterFormat;
+        var legacyBody = legacy.Control.Document.GetRange(legacyStart + "Ghi chú cũ\n".Length, legacy.Line.TomEnd).CharacterFormat;
+        Require(legacyTitle.Bold == FormatEffect.On && legacyTitle.Size > legacyBody.Size &&
+            legacyBody.Size == bodyFormat.Size, "Only the first line of a legacy paragraph displays as the title");
+        passed.Add("Legacy first-line title and normal body size");
     }
 
     private static object CellText(string text) =>

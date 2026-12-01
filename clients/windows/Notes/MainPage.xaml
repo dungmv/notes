@@ -6,6 +6,13 @@
     xmlns:local="using:Notes">
     <Page.Resources>
         <CollectionViewSource x:Name="NoteGroups" IsSourceGrouped="True" />
+        <Style x:Key="ToolbarButtonStyle" TargetType="Button">
+            <Setter Property="Width" Value="32" />
+            <Setter Property="Height" Value="32" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+        </Style>
         <Style x:Key="CanvasTableGridStyle" TargetType="Grid">
             <Setter Property="Background" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
             <Setter Property="Padding" Value="1" />
@@ -40,18 +47,21 @@
                 </StackPanel>
                 <Button Content="+ Smart Folder" Click="CreateSmartFolderClick" />
             </StackPanel>
-            <Grid Grid.Row="1" RowSpacing="8">
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="*" />
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="160" />
-                </Grid.RowDefinitions>
-                <ListView x:Name="Folders" Grid.Row="0" AutomationProperties.Name="Thư mục"
-                          SelectionChanged="FolderChanged" />
-                <TextBlock Grid.Row="1" Text="Tags" Style="{StaticResource SubtitleTextBlockStyle}" />
-                <ListView x:Name="TagList" Grid.Row="2" AutomationProperties.Name="Tags"
-                          SelectionMode="Single" SelectionChanged="TagChanged" />
-            </Grid>
+            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollMode="Disabled">
+                <StackPanel Spacing="12">
+                    <ListView x:Name="Folders" AutomationProperties.Name="Thư mục"
+                              ScrollViewer.VerticalScrollMode="Disabled" ScrollViewer.VerticalScrollBarVisibility="Disabled"
+                              SelectionChanged="FolderChanged" />
+                    <StackPanel x:Name="TagsSection" Spacing="4" Visibility="Collapsed">
+                        <TextBlock Text="Tags" Margin="8,0,0,0"
+                                   Style="{StaticResource BodyStrongTextBlockStyle}"
+                                   AutomationProperties.HeadingLevel="Level2" />
+                        <ListView x:Name="TagList" AutomationProperties.Name="Tags"
+                                  ScrollViewer.VerticalScrollMode="Disabled" ScrollViewer.VerticalScrollBarVisibility="Disabled"
+                                  SelectionMode="Single" SelectionChanged="TagChanged" />
+                    </StackPanel>
+                </StackPanel>
+            </ScrollViewer>
         </Grid>
         <Grid x:Name="NotePane" Grid.Column="1" Background="{ThemeResource ApplicationPageBackgroundThemeBrush}"
               Padding="12" RowSpacing="12">
@@ -103,8 +113,10 @@
                                 <FontIcon Grid.Column="2" Glyph="&#xE72E;" FontSize="12" Visibility="{x:Bind LockGlyph}"
                                           AutomationProperties.Name="Đã khóa" />
                             </Grid>
-                            <TextBlock Text="{x:Bind Preview}" Opacity=".72" TextWrapping="Wrap"
-                                       MaxLines="2" TextTrimming="CharacterEllipsis" />
+                            <TextBlock Text="{x:Bind Preview}" Visibility="{x:Bind PreviewVisibility}"
+                                       Style="{StaticResource CaptionTextBlockStyle}"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                       MaxLines="1" TextTrimming="CharacterEllipsis" />
                         </StackPanel>
                     </DataTemplate>
                 </ListView.ItemTemplate>
@@ -116,8 +128,8 @@
         <Grid Grid.Column="2" Background="{ThemeResource ApplicationPageBackgroundThemeBrush}" Padding="18" RowSpacing="12">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
-                <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
             <StackPanel Spacing="8">
                 <StackPanel x:Name="PrototypeActions" Orientation="Horizontal" Spacing="8" Visibility="Collapsed">
@@ -125,22 +137,16 @@
                     <Button Content="Patch active (F7)" Click="PatchActiveClick" />
                     <Button Content="Replay fixture" Click="ReplayClick" />
                 </StackPanel>
-                <ScrollViewer HorizontalScrollMode="Enabled" HorizontalScrollBarVisibility="Auto" VerticalScrollMode="Disabled">
-                    <StackPanel x:Name="NoteActions" Orientation="Horizontal" Spacing="6">
-                        <Button x:Name="MoveButton" Content="Di chuyển" Click="MoveClick" />
-                        <Button x:Name="DeleteButton" Content="Xóa" Click="DeleteClick" />
-                        <Button x:Name="LockButton" Content="Khóa ghi chú" Click="LockClick" />
-                        <Button x:Name="RelockButton" Content="Khóa lại" Click="RelockClick" Visibility="Collapsed" />
-                        <Button Content="Xuất" Click="ExportClick" />
-                        <Button Content="Nhập" Click="ImportClick" />
-                        <CheckBox x:Name="ChecklistSort" Content="Tự sắp checklist" Click="ChecklistSortClick" />
-                        <Button x:Name="SyncNowButton" Content="Đồng bộ ngay" Click="SyncNowClick" />
-                        <Button x:Name="SyncAccountButton" Content="Tài khoản" Click="SyncAccountClick" />
-                    </StackPanel>
-                </ScrollViewer>
-                <ScrollViewer HorizontalScrollMode="Enabled" HorizontalScrollBarVisibility="Auto" VerticalScrollMode="Disabled">
-                    <StackPanel x:Name="EditActions" Orientation="Horizontal" Spacing="6">
-                        <Button x:Name="ParagraphMenuButton" Content="Kiểu đoạn" Padding="8,5">
+                <Grid ColumnSpacing="8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <ScrollViewer HorizontalScrollMode="Enabled" HorizontalScrollBarVisibility="Auto" VerticalScrollMode="Disabled">
+                      <StackPanel x:Name="EditActions" Orientation="Horizontal" Spacing="2">
+                        <Button x:Name="ParagraphMenuButton" Style="{StaticResource ToolbarButtonStyle}"
+                                AutomationProperties.Name="Kiểu đoạn" ToolTipService.ToolTip="Kiểu đoạn">
+                            <FontIcon Glyph="&#xE8E9;" FontSize="16" />
                             <Button.Flyout>
                                 <MenuFlyout Opening="EditorMenuOpening" Closed="EditorMenuClosed">
                                     <ToggleMenuFlyoutItem Text="Đoạn văn" Tag="body" Click="StyleClick" />
@@ -152,7 +158,9 @@
                                 </MenuFlyout>
                             </Button.Flyout>
                         </Button>
-                        <Button x:Name="ListMenuButton" Content="Danh sách" Padding="8,5">
+                        <Button x:Name="ListMenuButton" Style="{StaticResource ToolbarButtonStyle}"
+                                AutomationProperties.Name="Danh sách" ToolTipService.ToolTip="Danh sách">
+                            <FontIcon Glyph="&#xE8FD;" FontSize="16" />
                             <Button.Flyout>
                                 <MenuFlyout Opening="EditorMenuOpening" Closed="EditorMenuClosed">
                                     <ToggleMenuFlyoutItem Text="Dấu đầu dòng" Tag="bullet" Click="StyleClick" />
@@ -161,8 +169,14 @@
                                 </MenuFlyout>
                             </Button.Flyout>
                         </Button>
-                        <ToggleButton x:Name="ChecklistButton" Content="Checklist" Padding="8,5" Tag="checklist" Click="StyleClick" />
-                        <Button x:Name="TableMenuButton" Content="Bảng" Padding="8,5">
+                        <ToggleButton x:Name="ChecklistButton" Width="32" Height="32" Padding="0" BorderThickness="0"
+                                      Tag="checklist" Click="StyleClick" AutomationProperties.Name="Checklist"
+                                      ToolTipService.ToolTip="Checklist">
+                            <FontIcon Glyph="&#xE73A;" FontSize="16" />
+                        </ToggleButton>
+                        <Button x:Name="TableMenuButton" Style="{StaticResource ToolbarButtonStyle}"
+                                AutomationProperties.Name="Bảng" ToolTipService.ToolTip="Bảng">
+                            <FontIcon Glyph="&#xF0E2;" FontSize="16" />
                             <Button.Flyout>
                                 <MenuFlyout Opening="EditorMenuOpening" Closed="EditorMenuClosed">
                                     <MenuFlyoutItem Text="Chèn bảng" Click="InsertTableClick" />
@@ -177,15 +191,76 @@
                                 </MenuFlyout>
                             </Button.Flyout>
                         </Button>
-                        <Button Content="B" FontWeight="Bold" Tag="bold" Click="FormatClick" AutomationProperties.Name="In đậm" />
-                        <Button Content="I" FontStyle="Italic" Tag="italic" Click="FormatClick" AutomationProperties.Name="In nghiêng" />
-                        <Button Content="U" Tag="underline" Click="FormatClick" AutomationProperties.Name="Gạch chân" />
-                        <Button Content="S" Tag="strikethrough" Click="FormatClick" AutomationProperties.Name="Gạch ngang" />
-                        <Button Content="Liên kết" Click="LinkClick" />
-                        <Button Content="Hoàn tác" Click="UndoClick" />
-                        <Button Content="Làm lại" Click="RedoClick" />
+                        <Button Style="{StaticResource ToolbarButtonStyle}" Click="FormatClick" Tag="bold"
+                                AutomationProperties.Name="In đậm" ToolTipService.ToolTip="In đậm">
+                            <FontIcon Glyph="&#xE8DD;" FontSize="16" />
+                        </Button>
+                        <Button Style="{StaticResource ToolbarButtonStyle}" Click="FormatClick" Tag="italic"
+                                AutomationProperties.Name="In nghiêng" ToolTipService.ToolTip="In nghiêng">
+                            <FontIcon Glyph="&#xE8DB;" FontSize="16" />
+                        </Button>
+                        <Button Style="{StaticResource ToolbarButtonStyle}" Click="FormatClick" Tag="underline"
+                                AutomationProperties.Name="Gạch chân" ToolTipService.ToolTip="Gạch chân">
+                            <FontIcon Glyph="&#xE8DC;" FontSize="16" />
+                        </Button>
+                        <Button Style="{StaticResource ToolbarButtonStyle}" Click="FormatClick" Tag="strikethrough"
+                                AutomationProperties.Name="Gạch ngang" ToolTipService.ToolTip="Gạch ngang">
+                            <FontIcon Glyph="&#xEDE0;" FontSize="16" />
+                        </Button>
+                        <Button Style="{StaticResource ToolbarButtonStyle}" Click="LinkClick"
+                                AutomationProperties.Name="Liên kết" ToolTipService.ToolTip="Liên kết">
+                            <FontIcon Glyph="&#xE71B;" FontSize="16" />
+                        </Button>
+                        <Button Style="{StaticResource ToolbarButtonStyle}" Click="UndoClick"
+                                AutomationProperties.Name="Hoàn tác" ToolTipService.ToolTip="Hoàn tác">
+                            <FontIcon Glyph="&#xE7A7;" FontSize="16" />
+                        </Button>
+                        <Button Style="{StaticResource ToolbarButtonStyle}" Click="RedoClick"
+                                AutomationProperties.Name="Làm lại" ToolTipService.ToolTip="Làm lại">
+                            <FontIcon Glyph="&#xE7A6;" FontSize="16" />
+                        </Button>
+                      </StackPanel>
+                    </ScrollViewer>
+                    <StackPanel x:Name="NoteActions" Grid.Column="1" Orientation="Horizontal" Spacing="2" VerticalAlignment="Top">
+                        <FontIcon x:Name="SyncIndicator" Glyph="&#xE895;" FontSize="16" Width="24"
+                                  Visibility="Collapsed" AutomationProperties.LiveSetting="Polite" />
+                        <Button Style="{StaticResource ToolbarButtonStyle}" AutomationProperties.Name="Thao tác ghi chú"
+                                ToolTipService.ToolTip="Thao tác ghi chú">
+                            <FontIcon Glyph="&#xE712;" FontSize="16" />
+                            <Button.Flyout>
+                                <MenuFlyout>
+                                    <MenuFlyoutItem x:Name="MoveButton" Text="Di chuyển" Click="MoveClick" />
+                                    <MenuFlyoutItem x:Name="DeleteButton" Text="Xóa" Click="DeleteClick" />
+                                    <MenuFlyoutItem Text="Khóa ghi chú" Click="LockClick" />
+                                    <MenuFlyoutItem x:Name="RelockButton" Text="Khóa lại" Click="RelockClick" Visibility="Collapsed" />
+                                    <MenuFlyoutSeparator />
+                                    <MenuFlyoutItem Text="Nhập" Click="ImportClick" />
+                                    <MenuFlyoutItem Text="Xuất" Click="ExportClick" />
+                                </MenuFlyout>
+                            </Button.Flyout>
+                        </Button>
+                        <Button Style="{StaticResource ToolbarButtonStyle}" AutomationProperties.Name="Cài đặt"
+                                ToolTipService.ToolTip="Cài đặt">
+                            <FontIcon Glyph="&#xE713;" FontSize="16" />
+                            <Button.Flyout>
+                                <Flyout x:Name="SettingsFlyout" Placement="BottomEdgeAlignedRight">
+                                    <StackPanel Spacing="8" Width="252">
+                                        <TextBlock Text="Cài đặt" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                                        <CheckBox x:Name="ChecklistSort" Content="Tự sắp checklist" Click="ChecklistSortClick" />
+                                        <TextBlock Text="Đồng bộ" Style="{StaticResource BodyStrongTextBlockStyle}" Margin="0,4,0,0" />
+                                        <TextBlock x:Name="SyncStatusText" TextWrapping="Wrap"
+                                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                   AutomationProperties.LiveSetting="Polite" />
+                                        <StackPanel Orientation="Horizontal" Spacing="8">
+                                            <Button x:Name="SyncNowButton" Content="Đồng bộ ngay" Click="SyncNowClick" IsEnabled="False" />
+                                            <Button Content="Tài khoản" Click="SyncAccountClick" />
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Flyout>
+                            </Button.Flyout>
+                        </Button>
                     </StackPanel>
-                </ScrollViewer>
+                </Grid>
                 <StackPanel x:Name="FindBar" Orientation="Horizontal" Spacing="6" Visibility="Collapsed">
                     <TextBox x:Name="FindQuery" Width="200" PlaceholderText="Tìm trong ghi chú"
                              AutomationProperties.Name="Tìm trong ghi chú" KeyDown="FindKeyDown" />
@@ -193,20 +268,18 @@
                     <Button Content="Đóng tìm kiếm" Click="CloseFindClick" />
                 </StackPanel>
             </StackPanel>
-            <Grid Grid.Row="1" ColumnSpacing="10">
+            <Grid Grid.Row="2" ColumnSpacing="10">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
                 <TextBlock x:Name="Status" TextWrapping="Wrap" VerticalAlignment="Center"
+                           FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                            AutomationProperties.LiveSetting="Polite" />
-                <TextBlock x:Name="SyncStatusText" Grid.Column="1" Opacity="0.75" VerticalAlignment="Center"
-                           AutomationProperties.LiveSetting="Polite" />
-                <Button x:Name="RetryButton" Grid.Column="2" Content="Thử lưu lại"
+                <Button x:Name="RetryButton" Grid.Column="1" Content="Thử lưu lại"
                         Click="RetryClick" Visibility="Collapsed" />
             </Grid>
-            <Grid x:Name="EditorSurface" Grid.Row="2" SizeChanged="EditorSurfaceSizeChanged">
+            <Grid x:Name="EditorSurface" Grid.Row="1" SizeChanged="EditorSurfaceSizeChanged">
                 <ScrollViewer x:Name="EditorScroll" HorizontalContentAlignment="Stretch"
                               HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled">
                     <StackPanel x:Name="Blocks" Spacing="0" />

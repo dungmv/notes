@@ -304,6 +304,33 @@ fn image_dedup_and_link_round_trip_and_undo() {
 }
 
 #[test]
+fn preview_uses_one_body_line_for_new_and_existing_notes() {
+    let root = tempfile::tempdir().unwrap();
+    let mut store = Store::open(root.path()).unwrap();
+    let id = store.create_note(INBOX).unwrap();
+    let mut note = store.open_note(&id).unwrap();
+    let block = note.snapshot().blocks[0].id.clone();
+    store
+        .apply(&mut note, batch(0, vec![replace(&block, 0, 0, "Tiêu đề\n\nDòng đầu 😀\nDòng sau")]))
+        .unwrap();
+    let listed = serde_json::to_value(&store.notes(ALL).unwrap()[0]).unwrap();
+    assert_eq!(listed["snippet"], "Dòng đầu 😀");
+    store.set_deleted(&id, true).unwrap();
+    drop(store);
+
+    let conn = db(root.path());
+    conn.execute("UPDATE notes SET snippet='Dòng đầu 😀 Dòng sau' WHERE id=?1", [&id])
+        .unwrap();
+    conn.pragma_update(None, "user_version", 6).unwrap();
+    drop(conn);
+
+    let store = Store::open(root.path()).unwrap();
+    let trashed = serde_json::to_value(&store.notes(TRASH).unwrap()[0]).unwrap();
+    assert_eq!(trashed["title"], "Tiêu đề");
+    assert_eq!(trashed["snippet"], "Dòng đầu 😀");
+}
+
+#[test]
 fn v1_migrates_from_m0_document_and_rolls_back_on_sql_error() {
     let root = tempfile::tempdir().unwrap();
     let conn = db(root.path());

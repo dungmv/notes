@@ -23,9 +23,10 @@ $triple = @{
 if (!$triple) { throw "Unsupported Windows architecture $architecture" }
 $platform = if ($architecture -eq 'arm64') { 'ARM64' } else { $architecture }
 $previousDll = $env:M0CoreDll
+$previousTelemetryOptOut = $env:DOTNET_CLI_TELEMETRY_OPTOUT
 $appArguments = @()
 if ($StandaloneOutput) {
-    if ($Run -or $VerifyM1 -or $ReplayM0) { throw 'StandaloneOutput builds without launching the app' }
+    if ($ReplayM0 -and !$Run) { throw 'ReplayM0 requires -Run with -StandaloneOutput' }
     $StandaloneOutput = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($StandaloneOutput)
 }
 if ($DataDirectory) {
@@ -42,6 +43,8 @@ if ($VerifyM1) {
 
 Push-Location $root
 try {
+    # The CLI can fail while looking up its telemetry device ID in restricted terminals.
+    if (!$previousTelemetryOptOut) { $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1' }
     # The DLL must load on a clean Windows install before any VC runtime is installed.
     $staticCrt = "target.$triple.rustflags = ['-C', 'target-feature=+crt-static']"
     cargo build --locked --release -p notes-ffi --features c-editor --target $triple --target-dir target --config $staticCrt
@@ -49,12 +52,28 @@ try {
     $env:M0CoreDll = Join-Path $root "target/$triple/release/notes_ffi.dll"
     Push-Location (Join-Path $root 'clients/windows/Notes')
     try {
-        if ($Run) { dotnet run -c Debug -p:Platform=$platform -p:WinAppRunDevTools=off -- @appArguments }
-        elseif ($StandaloneOutput) {
+        if ($StandaloneOutput) {
             dotnet build -c Debug -p:Platform=$platform -p:WindowsPackageType=None -p:WindowsAppSDKSelfContained=true --self-contained -o $StandaloneOutput
         }
+        elseif ($Run) { dotnet run -c Debug -p:Platform=$platform -p:WinAppRunDevTools=off -- @appArguments }
         else { dotnet build -p:Platform=$platform }
         if ($LASTEXITCODE) { throw 'WinUI build or launch failed' }
+
+        if ($Run -and $StandaloneOutput) {
+            $launch = @{
+                FilePath = Join-Path $StandaloneOutput 'Notes.exe'
+                WorkingDirectory = $StandaloneOutput
+                Wait = $true
+                PassThru = $true
+            }
+            if ($appArguments.Count) {
+                # Start-Process joins arguments into one command line. Preserve paths with spaces.
+                $launch.ArgumentList = @($appArguments | ForEach-Object { '"{0}"' -f ($_ -replace '(\\+)$', '$1$1') })
+            }
+            if ($VerifyM1) { $launch.WindowStyle = 'Hidden' }
+            $process = Start-Process @launch
+            if ($process.ExitCode) { throw "Notes.exe exited with code $($process.ExitCode)" }
+        }
         if ($VerifyM1) {
             $report = Get-Content -Raw -LiteralPath (Join-Path $absoluteDataDirectory 'winui-acceptance.json') |
                 ConvertFrom-Json
@@ -66,5 +85,6 @@ try {
 }
 finally {
     $env:M0CoreDll = $previousDll
+    $env:DOTNET_CLI_TELEMETRY_OPTOUT = $previousTelemetryOptOut
     Pop-Location
 }

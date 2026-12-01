@@ -192,6 +192,7 @@ public sealed partial class MainPage
                 .ThenByDescending(note => note.UpdatedAt)
                 .GroupBy(note => NoteGroup(note, today)).ToArray();
             NoteList.SelectedItem = notes.FirstOrDefault(note => note.Id == currentNote?.Id);
+            RefreshTags(query);
         }
         finally { refreshing = false; }
         EmptyNoteList.Text = query.Length == 0 ? "Chưa có ghi chú" : "Không tìm thấy ghi chú";
@@ -231,7 +232,7 @@ public sealed partial class MainPage
             SetEditLock();
             MoveButton.IsEnabled = note.Deleted == false;
             DeleteButton.IsEnabled = true;
-            DeleteButton.Content = note.Deleted ? "Khôi phục" : "Xóa";
+            DeleteButton.Text = note.Deleted ? "Khôi phục" : "Xóa";
             Report();
             return;
         }
@@ -252,7 +253,7 @@ public sealed partial class MainPage
         SetEditLock();
         MoveButton.IsEnabled = note?.Deleted == false;
         DeleteButton.IsEnabled = note is not null;
-        DeleteButton.Content = note?.Deleted == true ? "Khôi phục" : "Xóa";
+        DeleteButton.Text = note?.Deleted == true ? "Khôi phục" : "Xóa";
         Report();
     }
 
@@ -868,7 +869,6 @@ public sealed partial class MainPage
             GlobalSearch.Text = "";
             RefreshFolders(id);
             SetCurrent(null);
-            RefreshTags();
             RefreshNotes();
             Report("Đã tạo Smart Folder.");
         });
@@ -879,15 +879,13 @@ public sealed partial class MainPage
         public override string ToString() => $"#{Tag} ({Notes})";
     }
 
-    private void RefreshTags()
+    private void RefreshTags(string query)
     {
-        if (offline is null) return;
-        refreshing = true;
-        try
-        {
-            TagList.ItemsSource = offline.Call<TagCountDto[]>(new { type = "tags_list" });
-        }
-        finally { refreshing = false; }
+        var tags = offline!.Call<TagCountDto[]>(new { type = "tags_list" });
+        if (TagList.ItemsSource is not TagCountDto[] displayed || !displayed.SequenceEqual(tags))
+            TagList.ItemsSource = tags;
+        TagList.SelectedItem = TagList.Items.Cast<TagCountDto>().FirstOrDefault(tag => query == $"#{tag.Tag}");
+        TagsSection.Visibility = tags.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void TagChanged(object sender, SelectionChangedEventArgs args)
@@ -954,7 +952,6 @@ public sealed partial class MainPage
             GlobalSearch.Text = "";
             RefreshFolders("all");
             RefreshNotes();
-            RefreshTags();
             Report($"Đã nhập {count.Length} ghi chú.");
         });
     }

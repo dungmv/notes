@@ -44,17 +44,20 @@ File cài là `target/macos-release/Notes-arm64.dmg`. Mở DMG và kéo `Notes.a
 
 ## Windows
 
-Cần .NET SDK 11, Rust stable với target MSVC và công cụ C++ của Visual Studio Build Tools. Chạy từ root repo.
+Cần .NET SDK 11, Rust stable với target MSVC và công cụ C++ của Visual Studio Build Tools. Từ thư mục gốc của repo, build và mở Notes với kho thử riêng.
 
 ```powershell
-./scripts/build-windows-core.ps1 -Run
+.\scripts\build-windows-core.ps1 -Run -StandaloneOutput target/windows-app -DataDirectory target/windows-dev-data
 ```
 
-App lưu dữ liệu trong `%LOCALAPPDATA%\Notes`. Dùng thư mục riêng khi chạy thử.
+Script build Rust DLL và mở `target/windows-app/Notes.exe` trực tiếp. Bỏ `-Run` nếu chỉ cần build. Bản standalone mặc định dùng `%LOCALAPPDATA%\Notes` khi bỏ `-DataDirectory`.
+
+`-Run` dùng riêng sẽ mở bản packaged thông qua WinApp CLI. Nếu bước mở bản packaged báo `Access was denied` (`0x80070005`), dùng lệnh standalone ở trên. Để chạy lại bản standalone đã build với cùng kho thử:
 
 ```powershell
-./scripts/build-windows-core.ps1 -Run -DataDirectory target/m1-native
-./scripts/build-windows-core.ps1 -Run -ReplayM0
+$app = (Resolve-Path .\target\windows-app).Path
+$data = (Resolve-Path .\target\windows-dev-data).Path
+Start-Process (Join-Path $app 'Notes.exe') -WorkingDirectory $app -ArgumentList '--data-dir', ('"{0}"' -f $data)
 ```
 
 [Luồng nghiệm thu M1 Windows](fixtures/m1/README.md)

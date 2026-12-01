@@ -15,7 +15,7 @@ use uuid::Uuid;
 pub const ALL: &str = "all";
 pub const INBOX: &str = "inbox";
 pub const TRASH: &str = "trash";
-const SCHEMA_VERSION: u32 = 6;
+const SCHEMA_VERSION: u32 = 7;
 const NOTE_COLUMNS: &str = "n.id,n.folder_id,n.title,n.snippet,n.deleted_at IS NOT NULL,n.is_locked,n.is_pinned,n.updated_at";
 
 #[derive(Debug, thiserror::Error)]
@@ -1099,6 +1099,22 @@ fn migrate(db: &mut Connection) -> Result<(), OfflineError> {
             update_tags(&tx, &id, &text)?;
             reindex(&tx, &id)?;
         }
+    }
+    if version < 7 {
+        // Recover line boundaries from the search cache, including for notes in Trash.
+        let ids = {
+            let mut query = tx.prepare("SELECT id FROM notes WHERE is_locked=0 AND snippet<>''")?;
+            query
+                .query_map([], |row| row.get::<_, String>(0))?
+                .collect::<Result<Vec<_>, _>>()?
+        };
+        let mut read = tx.prepare("SELECT plain_text_cache FROM notes WHERE id=?1")?;
+        let mut update = tx.prepare("UPDATE notes SET snippet=?1 WHERE id=?2")?;
+        for id in ids {
+            let text: String = read.query_row([&id], |row| row.get(0))?;
+            let (_, snippet) = summary_title_and_snippet(&text);
+            update.execute(params![snippet, id])?;
+        }
         tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     }
     tx.commit()?;
@@ -1125,17 +1141,16 @@ impl Store {
     }
 }
 
+fn summary_title_and_snippet(text: &str) -> (String, String) {
+    let mut lines = text.lines().map(str::trim).filter(|line| !line.is_empty());
+    let title = lines.next().unwrap_or_default().chars().take(160).collect();
+    let snippet = lines.next().unwrap_or_default().chars().take(240).collect();
+    (title, snippet)
+}
+
 pub(crate) fn summarize_note_snapshot(snapshot: &Snapshot) -> (String, String, String, bool, bool) {
     let text = plain_text(snapshot);
-    let mut lines = text.lines().map(str::trim).filter(|line| !line.is_empty());
-    let title: String = lines.next().unwrap_or_default().chars().take(160).collect();
-    let snippet: String = lines
-        .take(2)
-        .collect::<Vec<_>>()
-        .join(" ")
-        .chars()
-        .take(240)
-        .collect();
+    let (title, snippet) = summary_title_and_snippet(&text);
     let checklist = snapshot
         .blocks
         .iter()

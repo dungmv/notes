@@ -1,0 +1,17 @@
+# UX.3 · Thanh công cụ soạn thảo
+
+[Kế hoạch UI/UX desktop](../plans/20261201140657-desktop-ui-ux.md)
+
+## Phạm vi
+
+Sắp xếp lệnh soạn thảo và lệnh ngữ cảnh của bảng trên editor mặc định macOS và Windows.
+
+## Phụ thuộc
+
+[UX.1](./desktop-ux-1-baseline-and-design.md) và [spec editor](../specs/03-features-and-editor.md).
+
+## Tiêu chí nghiệm thu
+
+- [ ] Thấy các nhóm **Kiểu đoạn**, **Danh sách**, **Checklist** và **Bảng**. Nút có nhãn truy cập được và thể hiện kiểu hiện hành khi con trỏ ở đoạn thường, Title hoặc mục danh sách.
+- [ ] Có một đường gọi rõ ràng đến **Thêm hàng sau** và **Thêm cột sau** khi con trỏ ở ô hợp lệ. Thao tác bằng menu hoặc bàn phím xác định đúng ô đích. Ở cửa sổ hẹp, lệnh chính vẫn truy cập được và vùng soạn thảo còn dùng được.
+- [ ] Mở menu, chọn lệnh định dạng hoặc hủy trả focus và vùng chọn đúng về canvas. Dùng các lệnh trên văn bản có tiếng Việt và emoji rồi undo/redo để đối chiếu.

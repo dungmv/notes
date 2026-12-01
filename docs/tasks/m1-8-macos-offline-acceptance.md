@@ -13,4 +13,8 @@ Chạy bản build ứng viên trên macOS với mạng tắt. Tập hợp fixtu
 - [ ] Đo độ trễ từ thao tác hoàn tất đến ACK qua app thật trên fixture và tài liệu dài. Ghi số mẫu, p50/p95, macOS, cấu hình máy, bản build và kết luận về chính sách commit. Cập nhật TD-001, TD-006, TD-009 và TD-010 theo kết quả có được.
 - [ ] Bàn giao cho M2 API offline và lỗi FFI, giao thức lưu, phiên bản schema/tài liệu, bộ ca và fixture có thể tái tạo gồm SQLite, ảnh và kết quả kỳ vọng. Có quy trình chuẩn bị bản sao nhất quán của DB và blob để chạy kiểm thử hai chiều.
 
-[Kế hoạch M1](../plans/20261128101843-m1-macos-offline.md) · [Kế hoạch M2](../plans/20261128095337-m2-desktop-offline.md) · [Sổ nợ kỹ thuật](../technical-debt.md)
+## Tiến độ 01/12/2026
+
+**Đang thực hiện.** Bản Release TextKit 1 trên Apple Silicon đã qua các ca Swift/UniFFI, mở lại ảnh đúng byte và chuyển kho SQLCipher. Tổng hợp ca M0.6 theo adapter hiện hành. Cần chạy lại toàn bộ ma trận offline trên bản ứng viên, bổ sung hai lượt dừng cưỡng bức ngay sau ACK, ca lỗi ghi và bộ bàn giao cho M2. [Bằng chứng macOS](./macos-desktop-offline.md) · [Kết quả TextKit 1](./macos-single-canvas-acceptance.md)
+
+[Kế hoạch đóng M1.8 và M2](../plans/20261201135148-close-m1-8-and-m2-acceptance.md) · [Kế hoạch M1](../plans/20261128101843-m1-macos-offline.md) · [Kế hoạch M2](../plans/20261128095337-m2-desktop-offline.md) · [Sổ nợ kỹ thuật](../technical-debt.md)

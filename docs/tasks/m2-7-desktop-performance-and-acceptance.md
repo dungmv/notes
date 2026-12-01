@@ -13,6 +13,8 @@
 - [ ] Biên bản ghi kết quả và bằng chứng từng ca trên cả hai OS, gồm FFI, tương thích hai chiều, offline và mở lại sau dừng cưỡng bức. Các ca bắt buộc đều đạt trước khi đóng M2.
 - [ ] Cập nhật trạng thái nợ kỹ thuật liên quan theo bằng chứng. Mục đã xử lý có ngày hoàn thành, mục còn mở có giới hạn và hướng xử lý.
 
-Đã ghi số đo WinUI cho tám lượt khởi động tiến trình và 40 lần sửa tài liệu 130.000 byte. Còn số đo từ input thực, IME, frame hiển thị và lượt macOS. [Biên bản M2 Windows](../m2-windows-acceptance.md)
+## Tiến độ 01/12/2026
 
-[Kế hoạch M2](../plans/20261128095337-m2-desktop-offline.md) · [Số đo M0](../m0-editor-prototype-results.md) · [Sổ nợ kỹ thuật](../technical-debt.md)
+**Bị chặn đến khi M1.8, M2.5 và M2.6 đạt.** Đã ghi baseline WinUI cho tám lượt khởi động tiến trình và 40 lần sửa tài liệu 130.000 byte. Hiện có số đo sửa đoạn thường ở macOS TextKit 1. Cần đo lại trên ứng viên cùng fixture và cùng điểm bắt đầu, kết thúc cho input, IME và ACK trước khi so sánh hai OS. [Biên bản M2 Windows](../m2-windows-acceptance.md) · [Số đo TextKit 1](./macos-single-canvas-acceptance.md)
+
+[Kế hoạch đóng M1.8 và M2](../plans/20261201135148-close-m1-8-and-m2-acceptance.md) · [Kế hoạch M2](../plans/20261128095337-m2-desktop-offline.md) · [Số đo M0](../m0-editor-prototype-results.md) · [Sổ nợ kỹ thuật](../technical-debt.md)

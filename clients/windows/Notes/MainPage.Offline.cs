@@ -36,6 +36,7 @@ public sealed partial class MainPage
     private string? lockedSessionNoteId;
     private DispatcherQueueTimer? autoLockTimer;
     private const int AutoLockMinutes = 5;
+    private const double CompactLibraryWidth = 900;
 
     private bool ReadOnlyNote => !prototypeMode && (currentNote?.Deleted != false || pending is not null);
     private bool IsComposing =>
@@ -49,9 +50,9 @@ public sealed partial class MainPage
     {
         if (prototypeMode)
         {
-            FolderColumn.Width = new GridLength(0);
+            LibraryLayout.IsPaneOpen = false;
             NoteColumn.Width = new GridLength(0);
-            FolderPane.Visibility = NotePane.Visibility = NoteActions.Visibility = Visibility.Collapsed;
+            NotePane.Visibility = NoteActions.Visibility = Visibility.Collapsed;
             PrototypeActions.Visibility = Visibility.Visible;
             Run(Reset);
 #if DEBUG
@@ -157,7 +158,9 @@ public sealed partial class MainPage
 
     private void RefreshFolders(string id)
     {
-        folders = offline!.Call<FolderItem[]>(new { type = "folders" });
+        var stored = offline!.Call<FolderItem[]>(new { type = "folders" });
+        var byParent = stored.OrderBy(folder => folder.Kind == "normal").ToLookup(folder => folder.ParentId);
+        folders = OrderFolders(byParent, null, 0).ToArray();
         currentFolder = folders.FirstOrDefault(folder => folder.Id == id) ?? folders[0];
         refreshing = true;
         try
@@ -166,12 +169,48 @@ public sealed partial class MainPage
             Folders.SelectedItem = currentFolder;
         }
         finally { refreshing = false; }
-        UpdateFolderActions();
+        UpdateNewNoteAvailability();
     }
 
-    private void UpdateFolderActions()
+    private static IEnumerable<FolderItem> OrderFolders(ILookup<string?, FolderItem> byParent, string? parent, int depth)
     {
-        RenameFolderButton.IsEnabled = currentFolder?.Kind == "normal";
+        foreach (var folder in byParent[parent])
+        {
+            yield return folder with { Depth = depth };
+            foreach (var child in OrderFolders(byParent, folder.Id, depth + 1))
+                yield return child;
+        }
+    }
+
+    private void LibrarySizeChanged(object sender, SizeChangedEventArgs args)
+    {
+        if (prototypeMode) return;
+        var compact = args.NewSize.Width < CompactLibraryWidth;
+        var mode = compact ? SplitViewDisplayMode.Overlay : SplitViewDisplayMode.Inline;
+        if (LibraryLayout.DisplayMode == mode) return;
+        LibraryLayout.DisplayMode = mode;
+        LibraryLayout.IsPaneOpen = !compact;
+        FolderToggle.Visibility = CompactFolderBackdrop.Visibility = compact ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void FolderToggleClick(object sender, RoutedEventArgs args)
+    {
+        LibraryLayout.IsPaneOpen = true;
+        if (Folders.SelectedItem is { } folder && Folders.ContainerFromItem(folder) is ListViewItem selected)
+            selected.Focus(FocusState.Programmatic);
+        else
+            Folders.Focus(FocusState.Programmatic);
+    }
+
+    private void CloseCompactFolders()
+    {
+        if (LibraryLayout.DisplayMode != SplitViewDisplayMode.Overlay || !LibraryLayout.IsPaneOpen) return;
+        LibraryLayout.IsPaneOpen = false;
+        GlobalSearch.Focus(FocusState.Programmatic);
+    }
+
+    private void UpdateNewNoteAvailability()
+    {
         NewNoteButton.IsEnabled = currentFolder is not null &&
             (currentFolder.Kind != "trash" || GlobalSearch.Text.Trim().Length > 0);
     }
@@ -180,7 +219,6 @@ public sealed partial class MainPage
     {
         if (offline is null || currentFolder is null) return;
         var query = GlobalSearch.Text.Trim();
-        ClearSearchButton.IsEnabled = GlobalSearch.Text.Length != 0;
         var notes = query.Length == 0
             ? offline.Call<NoteItem[]>(new { type = "notes", folder = currentFolder.Id })
             : offline.Call<NoteItem[]>(new { type = "find", query });
@@ -197,7 +235,7 @@ public sealed partial class MainPage
         finally { refreshing = false; }
         EmptyNoteList.Text = query.Length == 0 ? "Chưa có ghi chú" : "Không tìm thấy ghi chú";
         EmptyNoteList.Visibility = notes.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
-        UpdateFolderActions();
+        UpdateNewNoteAvailability();
     }
 
     private static string NoteGroup(NoteItem note, DateTime today)
@@ -280,22 +318,15 @@ public sealed partial class MainPage
             GlobalSearch.Text = "";
             SetCurrent(null);
             RefreshNotes();
+            CloseCompactFolders();
         });
     }
 
     private void SearchChanged(object sender, TextChangedEventArgs args)
     {
-        ClearSearchButton.IsEnabled = GlobalSearch.Text.Length != 0;
         if (offline is null) return;
         refreshTimer?.Stop();
         refreshTimer?.Start();
-    }
-
-    private void ClearSearchClick(object sender, RoutedEventArgs args)
-    {
-        GlobalSearch.Focus(FocusState.Programmatic);
-        TagList.SelectedItem = null;
-        GlobalSearch.Text = "";
     }
 
     private void NoteChanged(object sender, SelectionChangedEventArgs args)
@@ -308,33 +339,57 @@ public sealed partial class MainPage
         });
     }
 
-    private async void CreateFolderClick(object sender, RoutedEventArgs args) =>
-        await EditFolderName(null);
+    private void FolderContainerChanging(ListViewBase sender, ContainerContentChangingEventArgs args)
+    {
+        if (args.InRecycleQueue)
+        {
+            args.ItemContainer.ContextFlyout = null;
+            return;
+        }
 
-    private async void RenameFolderClick(object sender, RoutedEventArgs args) =>
-        await EditFolderName(currentFolder);
+        var folder = (FolderItem)args.Item;
+        var menu = new MenuFlyout();
+        AddFolderCommand(menu, "Thư mục mới", CreateFolderClick);
+        if (folder.Kind == "normal" && !folder.IsSmartFolder)
+            AddFolderCommand(menu, "Thư mục con mới", async (_, _) => await EditFolderName(parent: folder));
+        AddFolderCommand(menu, "Smart Folder mới", CreateSmartFolderClick);
+        if (folder.Kind == "normal")
+            AddFolderCommand(menu, "Đổi tên", async (_, _) => await EditFolderName(folder));
+        args.ItemContainer.ContextFlyout = menu;
+    }
 
-    private async Task EditFolderName(FolderItem? folder)
+    private static void AddFolderCommand(MenuFlyout menu, string text, RoutedEventHandler handler)
+    {
+        var item = new MenuFlyoutItem { Text = text };
+        item.Click += handler;
+        menu.Items.Add(item);
+    }
+
+    private async void CreateFolderClick(object sender, RoutedEventArgs args) => await EditFolderName();
+
+    private async Task EditFolderName(FolderItem? folder = null, FolderItem? parent = null)
     {
         if (offline is null || !TryCloseEditor()) return;
         await RunDialog(async () =>
         {
             var input = new TextBox { Header = "Tên thư mục", Text = folder?.Name ?? "", MaxLength = 160 };
-            var dialog = Dialog(folder is null ? "Thư mục mới" : "Đổi tên thư mục", input, "Lưu");
+            var title = folder is not null ? "Đổi tên thư mục" : parent is not null ? "Thư mục con mới" : "Thư mục mới";
+            var dialog = Dialog(title, input, "Lưu");
             input.TextChanged += (_, _) => dialog.IsPrimaryButtonEnabled = input.Text.Trim().Length > 0;
             dialog.IsPrimaryButtonEnabled = input.Text.Trim().Length > 0;
             if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
             if (folder is null)
             {
-                var id = offline.Call<string>(new { type = "create_folder", name = input.Text });
+                var id = offline.Call<string>(new { type = "create_folder", name = input.Text, parent = parent?.Id });
                 GlobalSearch.Text = "";
                 SetCurrent(null);
                 RefreshFolders(id);
+                CloseCompactFolders();
             }
             else
             {
                 offline.Call(new { type = "rename_folder", id = folder.Id, name = input.Text });
-                RefreshFolders(folder.Id);
+                RefreshFolders(currentFolder!.Id);
             }
             RefreshNotes();
         });
@@ -836,7 +891,7 @@ public sealed partial class MainPage
 
     private async void CreateSmartFolderClick(object sender, RoutedEventArgs args)
     {
-        if (offline is null) return;
+        if (offline is null || !TryCloseEditor()) return;
         await RunDialog(async () =>
         {
             var name = new TextBox { Header = "Tên Smart Folder", MaxLength = 160 };
@@ -870,6 +925,7 @@ public sealed partial class MainPage
             RefreshFolders(id);
             SetCurrent(null);
             RefreshNotes();
+            CloseCompactFolders();
             Report("Đã tạo Smart Folder.");
         });
     }
@@ -892,6 +948,7 @@ public sealed partial class MainPage
     {
         if (refreshing || offline is null || TagList.SelectedItem is not TagCountDto tag) return;
         GlobalSearch.Text = $"#{tag.Tag}";
+        CloseCompactFolders();
         GlobalSearch.Focus(FocusState.Programmatic);
     }
 

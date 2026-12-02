@@ -87,6 +87,16 @@ public sealed partial class MainPage
             SetCurrent(null);
             SetCurrent(GetNote(note.Id));
 
+            // Folder hierarchy is built from the persisted folder data.
+            var parent = offline.Call<string>(new { type = "create_folder", name = "M4 folder" });
+            var child = offline.Call<string>(new { type = "create_folder", name = "M4 child", parent });
+            RefreshFolders("all");
+            var parentIndex = Array.FindIndex(folders, folder => folder.Id == parent);
+            Require(parentIndex >= 0 && parentIndex + 1 < folders.Length &&
+                folders[parentIndex + 1] is { Depth: 1 } nested && nested.Id == child,
+                "Child immediately follows its parent with one level of indentation");
+            passed.Add("Nested folders in sidebar order");
+
             // 4. Locked Notes: khóa, scrub, mở bằng UI, khóa lại, gỡ bảo vệ.
             offline.Call(new { type = "lock_note", id = note.Id, passphrase = "m4-pass" });
             var locked = GetNote(note.Id);
@@ -155,17 +165,17 @@ public sealed partial class MainPage
             GlobalSearch.Text = "nevermatchingquery";
             RefreshNotes();
             Require(NoteList.Items.Count == 0 && EmptyNoteList.Visibility == Visibility.Visible &&
-                ClearSearchButton.IsEnabled, "Empty result keeps search and clear available");
-            ClearSearchClick(ClearSearchButton, new RoutedEventArgs());
+                GlobalSearch.IsEnabled, "Empty result keeps search available");
+            GlobalSearch.Text = "";
             RefreshNotes();
-            Require(GlobalSearch.Text.Length == 0 && !ClearSearchButton.IsEnabled &&
+            Require(GlobalSearch.Text.Length == 0 &&
                 EmptyNoteList.Visibility == Visibility.Collapsed &&
                 NoteList.SelectedItem is NoteItem selected && selected.Id == note.Id,
                 "Clear restores the list and the selected note");
             RefreshFolders(smart);
             GlobalSearch.Text = "nevermatchingquery";
             RefreshNotes();
-            ClearSearchClick(ClearSearchButton, new RoutedEventArgs());
+            GlobalSearch.Text = "";
             RefreshNotes();
             var smartIds = offline.Call<NoteItem[]>(new { type = "smart_folder_notes", id = smart })
                 .Select(item => item.Id).ToHashSet();

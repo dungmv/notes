@@ -28,31 +28,44 @@
             <Setter Property="TextWrapping" Value="Wrap" />
         </Style>
     </Page.Resources>
-    <Grid ColumnSpacing="1" Background="{ThemeResource CardStrokeColorDefaultBrush}">
-        <Grid.ColumnDefinitions>
-            <ColumnDefinition x:Name="FolderColumn" Width="200" />
-            <ColumnDefinition x:Name="NoteColumn" Width="260" />
-            <ColumnDefinition Width="*" />
-        </Grid.ColumnDefinitions>
-        <Grid x:Name="FolderPane" Background="{ThemeResource LayerFillColorDefaultBrush}" Padding="12" RowSpacing="12">
-            <Grid.RowDefinitions>
-                <RowDefinition Height="Auto" />
-                <RowDefinition Height="*" />
-            </Grid.RowDefinitions>
-            <StackPanel Spacing="8">
-                <TextBlock Text="Thư mục" Style="{StaticResource SubtitleTextBlockStyle}" />
-                <StackPanel Orientation="Horizontal" Spacing="6">
-                    <Button Content="+ Thư mục" Click="CreateFolderClick" />
-                    <Button x:Name="RenameFolderButton" Content="Đổi tên" Click="RenameFolderClick" />
-                </StackPanel>
-                <Button Content="+ Smart Folder" Click="CreateSmartFolderClick" />
-            </StackPanel>
-            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollMode="Disabled">
-                <StackPanel Spacing="12">
+    <SplitView x:Name="LibraryLayout" OpenPaneLength="200" DisplayMode="Inline" IsPaneOpen="True"
+               PaneBackground="{ThemeResource LayerFillColorDefaultBrush}"
+               SizeChanged="LibrarySizeChanged">
+        <SplitView.Pane>
+          <Grid>
+            <Border x:Name="CompactFolderBackdrop" Visibility="Collapsed"
+                    Background="{ThemeResource SolidBackgroundFillColorBaseBrush}" />
+            <Grid Background="Transparent" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                  BorderThickness="0,0,1,0" Padding="10,12">
+                <Grid.ContextFlyout>
+                    <MenuFlyout>
+                        <MenuFlyoutItem Text="Thư mục mới" Click="CreateFolderClick" />
+                        <MenuFlyoutItem Text="Smart Folder mới" Click="CreateSmartFolderClick" />
+                    </MenuFlyout>
+                </Grid.ContextFlyout>
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollMode="Disabled">
+                <StackPanel Spacing="4">
+                    <TextBlock Text="Thư mục" Margin="8,0,0,0"
+                               Style="{StaticResource BodyStrongTextBlockStyle}"
+                               AutomationProperties.HeadingLevel="Level2" />
                     <ListView x:Name="Folders" AutomationProperties.Name="Thư mục"
                               ScrollViewer.VerticalScrollMode="Disabled" ScrollViewer.VerticalScrollBarVisibility="Disabled"
-                              SelectionChanged="FolderChanged" />
-                    <StackPanel x:Name="TagsSection" Spacing="4" Visibility="Collapsed">
+                              SelectionChanged="FolderChanged" ContainerContentChanging="FolderContainerChanging">
+                        <ListView.ItemTemplate>
+                            <DataTemplate x:DataType="local:FolderItem">
+                                <Grid ColumnSpacing="8" Margin="{x:Bind Indent}">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <FontIcon Glyph="{x:Bind Glyph}" FontSize="16" />
+                                    <TextBlock Grid.Column="1" Text="{x:Bind DisplayName}"
+                                               TextTrimming="CharacterEllipsis" />
+                                </Grid>
+                            </DataTemplate>
+                        </ListView.ItemTemplate>
+                    </ListView>
+                    <StackPanel x:Name="TagsSection" Spacing="4" Margin="0,8,0,0" Visibility="Collapsed">
                         <TextBlock Text="Tags" Margin="8,0,0,0"
                                    Style="{StaticResource BodyStrongTextBlockStyle}"
                                    AutomationProperties.HeadingLevel="Level2" />
@@ -61,29 +74,41 @@
                                   SelectionMode="Single" SelectionChanged="TagChanged" />
                     </StackPanel>
                 </StackPanel>
-            </ScrollViewer>
-        </Grid>
-        <Grid x:Name="NotePane" Grid.Column="1" Background="{ThemeResource ApplicationPageBackgroundThemeBrush}"
+                </ScrollViewer>
+            </Grid>
+          </Grid>
+        </SplitView.Pane>
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition x:Name="NoteColumn" Width="260" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+        <Grid x:Name="NotePane" Background="{ThemeResource LayerFillColorDefaultBrush}"
+              BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="0,0,1,0"
               Padding="12" RowSpacing="12">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
             </Grid.RowDefinitions>
-            <StackPanel Spacing="8">
-                <Grid ColumnSpacing="6">
+                <Grid>
                     <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
-                    <TextBox x:Name="GlobalSearch" PlaceholderText="Tìm tất cả ghi chú"
+                    <Button x:Name="FolderToggle" Width="32" Height="32" Padding="0" Margin="0,0,6,0"
+                            Visibility="Collapsed" Click="FolderToggleClick"
+                            AutomationProperties.Name="Mở thư mục và Tags" ToolTipService.ToolTip="Mở thư mục và Tags">
+                        <FontIcon Glyph="&#xE700;" FontSize="16" />
+                    </Button>
+                    <TextBox x:Name="GlobalSearch" Grid.Column="1" PlaceholderText="Tìm tất cả ghi chú"
                              AutomationProperties.Name="Tìm tất cả ghi chú" TextChanged="SearchChanged" />
-                    <Button x:Name="ClearSearchButton" Grid.Column="1" IsEnabled="False"
-                            AutomationProperties.Name="Xóa tìm kiếm" Click="ClearSearchClick">
-                        <FontIcon Glyph="&#xE711;" FontSize="12" />
+                    <Button x:Name="NewNoteButton" Grid.Column="2" Width="32" Height="32" Padding="0" Margin="6,0,0,0"
+                            IsEnabled="False" Click="CreateNoteClick"
+                            AutomationProperties.Name="Thêm ghi chú" ToolTipService.ToolTip="Thêm ghi chú">
+                        <FontIcon Glyph="&#xE70F;" FontSize="16" />
                     </Button>
                 </Grid>
-                <Button x:Name="NewNoteButton" Content="+ Ghi chú" Click="CreateNoteClick" />
-            </StackPanel>
             <ListView x:Name="NoteList" Grid.Row="1" AutomationProperties.Name="Ghi chú"
                       ItemsSource="{Binding Source={StaticResource NoteGroups}}" SelectionChanged="NoteChanged">
                 <ListView.GroupStyle>
@@ -125,13 +150,13 @@
                        HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center"
                        AutomationProperties.LiveSetting="Polite" />
         </Grid>
-        <Grid Grid.Column="2" Background="{ThemeResource ApplicationPageBackgroundThemeBrush}" Padding="18" RowSpacing="12">
+        <Grid Grid.Column="1" Background="{ThemeResource ApplicationPageBackgroundThemeBrush}">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
-            <StackPanel Spacing="8">
+            <StackPanel Spacing="8" Padding="12,6">
                 <StackPanel x:Name="PrototypeActions" Orientation="Horizontal" Spacing="8" Visibility="Collapsed">
                     <Button Content="Patch other (F6)" Click="PatchOtherClick" />
                     <Button Content="Patch active (F7)" Click="PatchActiveClick" />
@@ -142,7 +167,8 @@
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
-                    <ScrollViewer HorizontalScrollMode="Enabled" HorizontalScrollBarVisibility="Auto" VerticalScrollMode="Disabled">
+                    <ScrollViewer HorizontalScrollMode="Enabled" HorizontalScrollBarVisibility="Auto"
+                                  VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Disabled">
                       <StackPanel x:Name="EditActions" Orientation="Horizontal" Spacing="2">
                         <Button x:Name="ParagraphMenuButton" Style="{StaticResource ToolbarButtonStyle}"
                                 AutomationProperties.Name="Kiểu đoạn" ToolTipService.ToolTip="Kiểu đoạn">
@@ -268,7 +294,7 @@
                     <Button Content="Đóng tìm kiếm" Click="CloseFindClick" />
                 </StackPanel>
             </StackPanel>
-            <Grid Grid.Row="2" ColumnSpacing="10">
+            <Grid Grid.Row="2" ColumnSpacing="10" Padding="12,4">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
@@ -300,5 +326,6 @@
                 </StackPanel>
             </Grid>
         </Grid>
-    </Grid>
+        </Grid>
+    </SplitView>
 </Page>

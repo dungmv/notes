@@ -37,6 +37,6 @@ Cập nhật 02/12/2026 · **Đang thực hiện** · **0/4 task đạt đủ ti
 | Task | Trạng thái | Kết quả kiểm chứng hoặc vướng mắc | Bước tiếp theo |
 | --- | --- | --- | --- |
 | UI.1 | Chưa bắt đầu | Baseline từ mã nguồn có danh sách một cột và tìm kiếm cố định. | Gom nhóm sidebar, bổ sung menu ngữ cảnh và kiểm tra cửa sổ hẹp. |
-| UI.2 | Đang thực hiện | Đã có ca WinUI cho preview, Tags, toolbar hẹp và mở Cài đặt. | Đối chiếu canvas, hai theme và các trạng thái sync với listener hoạt động. |
+| UI.2 | Đang thực hiện | WinUI đã gom sidebar, đặt tìm kiếm và tạo ghi chú cùng hàng, dùng overlay dưới 900 đơn vị bố cục và cho canvas lấp cột editor. Đã xác nhận cửa sổ 814 px và cuộn toolbar ở 660 px với theme tối. M1 đạt 6/6, M2 Windows đạt 12/12 và M4 Debug đạt 10/10. | Kiểm tra theme sáng và menu ngữ cảnh với đầu vào thật (TD-030), xử lý xóa thư mục (TD-029) và đối chiếu các trạng thái sync với listener hoạt động (TD-027). |
 | UI.3 | Chưa bắt đầu | Đã có luồng khóa và các điểm vào Quick Note. Windows hiện có cửa sổ nhập văn bản riêng. | Hoàn thiện hai cửa sổ Quick Note theo mockup rồi chạy ca khóa và lưu. |
 | UI.4 | Chưa bắt đầu | Có bằng chứng một phần từ UX.5 và lượt kiểm tra WinUI. | Tái dùng fixture và chạy ma trận ở các mốc tương ứng. |

@@ -145,10 +145,25 @@ internal sealed record DeviceInfoDto(
     long CreatedAt,
     bool IsCurrent);
 
-internal sealed record FolderItem(string Id, string? ParentId, string Name, string Kind, JsonElement? SmartQuery)
+public sealed record FolderItem(string Id, string? ParentId, string Name, string Kind, JsonElement? SmartQuery)
 {
     public bool IsSmartFolder => SmartQuery is not null && SmartQuery.Value.ValueKind == JsonValueKind.Object;
-    public override string ToString() => Name;
+    internal int Depth { get; init; }
+    public Microsoft.UI.Xaml.Thickness Indent => new(Math.Min(Depth, 5) * 12, 0, 0, 0);
+    public string DisplayName => Kind switch
+    {
+        "inbox" => "Hộp thư",
+        "trash" => "Đã xóa",
+        _ => Name,
+    };
+    public string Glyph => Kind switch
+    {
+        "all" => "\uE8A5",
+        "inbox" => "\uE715",
+        "trash" => "\uE74D",
+        _ => IsSmartFolder ? "\uE71C" : "\uE8B7",
+    };
+    public override string ToString() => DisplayName;
 }
 
 public sealed record NoteItem(string Id, string FolderId, string Title, string Snippet, bool Deleted,

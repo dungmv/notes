@@ -236,6 +236,7 @@ public sealed partial class MainPage
         EmptyNoteList.Text = query.Length == 0 ? "Chưa có ghi chú" : "Không tìm thấy ghi chú";
         EmptyNoteList.Visibility = notes.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         UpdateNewNoteAvailability();
+        RefreshSyncOutbox();
     }
 
     private static string NoteGroup(NoteItem note, DateTime today)
@@ -354,7 +355,11 @@ public sealed partial class MainPage
             AddFolderCommand(menu, "Thư mục con mới", async (_, _) => await EditFolderName(parent: folder));
         AddFolderCommand(menu, "Smart Folder mới", CreateSmartFolderClick);
         if (folder.Kind == "normal")
+        {
             AddFolderCommand(menu, "Đổi tên", async (_, _) => await EditFolderName(folder));
+            menu.Items.Add(new MenuFlyoutSeparator());
+            AddFolderCommand(menu, "Xóa thư mục", async (_, _) => await ConfirmFolderDeletion(folder));
+        }
         args.ItemContainer.ContextFlyout = menu;
     }
 
@@ -395,12 +400,39 @@ public sealed partial class MainPage
         });
     }
 
+    private async Task ConfirmFolderDeletion(FolderItem folder)
+    {
+        if (offline is null || !TryCloseEditor()) return;
+        await RunDialog(async () =>
+        {
+            var consequence = folder.IsSmartFolder
+                ? "Bộ lọc này sẽ bị gỡ khỏi sidebar. Ghi chú giữ nguyên."
+                : "Ghi chú trực tiếp sẽ chuyển về Hộp thư. Thư mục con sẽ được đưa lên một cấp.";
+            var description = new TextBlock { Text = consequence, TextWrapping = TextWrapping.Wrap };
+            var dialog = Dialog($"Xóa “{folder.DisplayName}”?", description, "Xóa thư mục");
+            dialog.DefaultButton = ContentDialogButton.Close;
+            if (await dialog.ShowAsync() == ContentDialogResult.Primary)
+                DeleteFolder(folder);
+        });
+    }
+
+    private void DeleteFolder(FolderItem folder)
+    {
+        offline!.Call(new { type = "delete_folder", id = folder.Id });
+        var wasSelected = currentFolder?.Id == folder.Id;
+        if (wasSelected) GlobalSearch.Text = "";
+        RefreshFolders(wasSelected ? (folder.IsSmartFolder ? "all" : "inbox") : currentFolder!.Id);
+        if (currentNote is not null) currentNote = GetNote(currentNote.Id);
+        RefreshNotes();
+    }
+
     private void CreateNoteClick(object sender, RoutedEventArgs args) => Run(CreateNote);
 
     private void CreateNote()
     {
         if (offline is null || currentFolder is null || !TryCloseEditor()) return;
-        var folder = currentFolder.Kind is "normal" or "inbox" ? currentFolder.Id : "inbox";
+        var folder = !currentFolder.IsSmartFolder && currentFolder.Kind is "normal" or "inbox"
+            ? currentFolder.Id : "inbox";
         var id = offline.Call<string>(new { type = "create_note", folder });
         if (currentFolder.Kind == "trash") RefreshFolders("all");
         GlobalSearch.Text = "";
@@ -419,7 +451,7 @@ public sealed partial class MainPage
             var list = new ComboBox
             {
                 Header = "Thư mục đích",
-                ItemsSource = folders.Where(folder => folder.Kind is "normal" or "inbox").ToArray(),
+                ItemsSource = folders.Where(folder => !folder.IsSmartFolder && folder.Kind is "normal" or "inbox").ToArray(),
                 SelectedIndex = 0,
             };
             if (await Dialog("Di chuyển ghi chú", list, "Di chuyển").ShowAsync() != ContentDialogResult.Primary ||

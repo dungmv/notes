@@ -15,7 +15,7 @@ use uuid::Uuid;
 pub const ALL: &str = "all";
 pub const INBOX: &str = "inbox";
 pub const TRASH: &str = "trash";
-const SCHEMA_VERSION: u32 = 7;
+const SCHEMA_VERSION: u32 = 8;
 const NOTE_COLUMNS: &str = "n.id,n.folder_id,n.title,n.snippet,n.deleted_at IS NOT NULL,n.is_locked,n.is_pinned,n.updated_at";
 
 #[derive(Debug, thiserror::Error)]
@@ -203,7 +203,7 @@ impl Store {
 
     pub fn folders(&self) -> Result<Vec<Folder>, OfflineError> {
         let mut query = self.db.prepare(
-            "SELECT id,parent_id,name,kind,smart_query_json FROM folders
+            "SELECT id,parent_id,name,kind,smart_query_json FROM folders WHERE deleted_at IS NULL
             ORDER BY sort_order,name,id",
         )?;
         Ok(query
@@ -240,11 +240,14 @@ impl Store {
         let id = new_id();
         let ts = now();
         let valid = valid_name(name)?.to_owned();
+        let tx = self
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let parent_id = match parent {
             None => None,
             Some(value) if value == "inbox" || value == "all" => None,
             Some(value) => {
-                let exists: bool = self.db.query_row(
+                let exists: bool = tx.query_row(
                     "SELECT EXISTS(SELECT 1 FROM folders
                     WHERE id=?1 AND kind='normal' AND deleted_at IS NULL AND smart_query_json IS NULL)",
                     [value],
@@ -256,15 +259,12 @@ impl Store {
                 Some(value.to_owned())
             }
         };
-        let tx = self
-            .db
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
         tx.execute(
             "INSERT INTO folders(id,parent_id,name,kind,sort_order,created_at,updated_at)
             VALUES(?1,?2,?3,'normal',2,?4,?4)",
             params![id, parent_id, valid, ts],
         )?;
-        crate::sync::enqueue_folder_upsert(&tx, &id, &valid, "normal", 2, ts, ts)?;
+        crate::sync::enqueue_folder_upsert(&tx, &id)?;
         tx.commit()?;
         Ok(id)
     }
@@ -358,15 +358,33 @@ impl Store {
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         changed(tx.execute(
-            "UPDATE folders SET name=?2,updated_at=?3 WHERE id=?1 AND kind='normal'",
+            "UPDATE folders SET name=?2,updated_at=?3 WHERE id=?1 AND kind='normal' AND deleted_at IS NULL",
             params![id, valid, ts],
         )?)?;
-        let (kind, sort_order, created_at): (String, i64, i64) = tx.query_row(
-            "SELECT kind, sort_order, created_at FROM folders WHERE id=?1",
-            [id],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-        )?;
-        crate::sync::enqueue_folder_upsert(&tx, id, &valid, &kind, sort_order, created_at, ts)?;
+        crate::sync::enqueue_folder_upsert(&tx, id)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn delete_folder(&mut self, id: &str) -> Result<(), OfflineError> {
+        let tx = self
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let kind: String = tx.query_row("SELECT kind FROM folders WHERE id=?1", [id], |row| row.get(0))
+            .optional()?
+            .ok_or(OfflineError::Missing)?;
+        if kind != "normal" {
+            return Err(OfflineError::Invalid);
+        }
+        let timestamp = now();
+        if let Some(notes) = tombstone_folder(&tx, id, timestamp)? {
+            crate::sync::enqueue_folder_upsert(&tx, id)?;
+            for (note, locked) in notes {
+                if !locked {
+                    crate::sync::enqueue_folder_note_move(&tx, &note, id, timestamp)?;
+                }
+            }
+        }
         tx.commit()?;
         Ok(())
     }
@@ -375,7 +393,7 @@ impl Store {
         let smart: Option<String> = self
             .db
             .query_row(
-                "SELECT smart_query_json FROM folders WHERE id=?1",
+                "SELECT smart_query_json FROM folders WHERE id=?1 AND deleted_at IS NULL",
                 [folder],
                 |row| row.get(0),
             )
@@ -950,7 +968,7 @@ fn valid_name(name: &str) -> Result<&str, OfflineError> {
 fn require_folder(db: &Connection, id: &str) -> Result<(), OfflineError> {
     let exists: bool = db.query_row(
         "SELECT EXISTS(SELECT 1 FROM folders
-        WHERE id=?1 AND kind IN ('normal','inbox') AND deleted_at IS NULL)",
+        WHERE id=?1 AND kind IN ('normal','inbox') AND deleted_at IS NULL AND smart_query_json IS NULL)",
         [id],
         |row| row.get(0),
     )?;
@@ -959,6 +977,56 @@ fn require_folder(db: &Connection, id: &str) -> Result<(), OfflineError> {
     } else {
         Err(OfflineError::Missing)
     }
+}
+
+/// Preserve the tombstone and its parent so a late child can find the next live ancestor.
+pub(crate) fn live_folder_parent(
+    db: &Connection,
+    folder: &str,
+    parent: Option<&str>,
+) -> Result<Option<String>, OfflineError> {
+    let Some(parent) = parent else { return Ok(None) };
+    Ok(db.query_row(
+        "WITH RECURSIVE chain(id,parent_id,deleted_at) AS (
+            SELECT id,parent_id,deleted_at FROM folders
+            WHERE id=?1 AND id<>?2 AND kind='normal' AND smart_query_json IS NULL
+            UNION
+            SELECT f.id,f.parent_id,f.deleted_at FROM folders f JOIN chain c ON f.id=c.parent_id
+            WHERE c.deleted_at IS NOT NULL AND f.id<>?2 AND f.kind='normal' AND f.smart_query_json IS NULL
+         )
+         SELECT id FROM chain WHERE deleted_at IS NULL",
+        params![parent, folder],
+        |row| row.get(0),
+    ).optional()?)
+}
+
+pub(crate) fn tombstone_folder(
+    tx: &Transaction<'_>,
+    id: &str,
+    timestamp: i64,
+) -> Result<Option<Vec<(String, bool)>>, OfflineError> {
+    let folder: Option<(Option<String>, bool)> = tx.query_row(
+        "SELECT parent_id,smart_query_json IS NOT NULL FROM folders
+         WHERE id=?1 AND kind='normal' AND deleted_at IS NULL",
+        [id],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    ).optional()?;
+    let Some((parent, smart)) = folder else { return Ok(None) };
+    tx.execute("UPDATE folders SET deleted_at=?2 WHERE id=?1", params![id, timestamp])?;
+    if smart {
+        return Ok(Some(Vec::new()));
+    }
+    let parent = live_folder_parent(tx, id, parent.as_deref())?;
+    tx.execute(
+        "UPDATE folders SET parent_id=?2 WHERE parent_id=?1 AND deleted_at IS NULL",
+        params![id, parent],
+    )?;
+    let mut move_notes = tx.prepare(
+        "UPDATE notes SET folder_id='inbox' WHERE folder_id=?1 RETURNING id,is_locked",
+    )?;
+    let notes = move_notes.query_map([id], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(Some(notes))
 }
 
 fn note_locked(db: &Connection, id: &str) -> Result<bool, OfflineError> {
@@ -1115,6 +1183,9 @@ fn migrate(db: &mut Connection) -> Result<(), OfflineError> {
             let (_, snippet) = summary_title_and_snippet(&text);
             update.execute(params![snippet, id])?;
         }
+    }
+    if version < 8 {
+        tx.execute_batch(include_str!("offline/schema-v8.sql"))?;
         tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     }
     tx.commit()?;

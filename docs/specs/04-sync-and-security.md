@@ -29,6 +29,12 @@ Client thực hiện push rồi pull trong cùng lượt đồng bộ. Push gử
 
 ---
 
+### 1.4. Đồng bộ cây thư mục và xóa thư mục
+
+- Xóa thư mục thường ghi dấu xóa, chuyển ghi chú trực tiếp về Hộp thư và đưa thư mục con trực tiếp lên một cấp trong cùng giao dịch SQLite với outbox. Giữ nguyên ID, nội dung, ghim, khóa và trạng thái Đã xóa của ghi chú. Xóa Smart Folder chỉ gỡ bộ lọc cục bộ. Thư mục hệ thống được bảo vệ.
+- Payload v1 `folder_upsert` có thêm `parent_id` và `deleted_at` tùy chọn. Dấu xóa thắng đổi tên đến muộn. Một thư mục con đến muộn dùng tổ tiên còn hiệu lực gần nhất. Ghi chú mới hoặc thao tác di chuyển đến thư mục đã xóa được đưa về Hộp thư. Thao tác di chuyển hợp lệ tới thư mục còn tồn tại vẫn đi theo quy tắc LWW của vị trí ghi chú.
+- Client cũ đọc được payload v1 và nhận `note_move` tương thích cho các ghi chú đã biết tại thời điểm xóa. Nó vẫn có thể hiển thị thư mục cũ và cây con theo cách cũ. Client mới bỏ qua các lượt di chuyển có `deleted_folder_id` và áp dụng dấu xóa để xử lý cả ghi chú đến muộn. Khi mở kho v7, v8 đọc lại metadata thư mục qua cursor cũ một lần, rồi tiếp tục nhận các bản ghi mới. Trong phần lịch sử đã nhận, nội dung ghi chú và blob được giữ nguyên.
+
 ## 2. Mô hình Bảo mật & Mã hóa (Security & E2EE)
 
 > **Đặc tả mật mã chi tiết** (Threat Model, Cipher Suite, Wire Format, AAD, Streaming Blobs, Recovery Key, Key Rotation và Kiểm thử bảo mật) được định nghĩa đầy đủ tại [07-e2ee-cryptography.md](./07-e2ee-cryptography.md). Dưới đây là tóm tắt tổng quan:

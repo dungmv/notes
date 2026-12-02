@@ -417,6 +417,107 @@ impl SyncTransport for MockTransport {
 const TINY_PNG: &[u8] = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f\x15c4";
 
 #[test]
+fn folder_deletion_converges_with_offline_writes_and_v7_replay() {
+    let server = Arc::new(MockTransport::new());
+    let a = tempdir().unwrap();
+    let b = tempdir().unwrap();
+    let mut first = Store::open(a.path()).unwrap();
+    let mut second = Store::open(b.path()).unwrap();
+    let root = first.create_folder("Parent", None).unwrap();
+    let removed = first.create_folder("Removed", Some(&root)).unwrap();
+    let child = first.create_folder("Existing child", Some(&removed)).unwrap();
+    let other = first.create_folder("Other", None).unwrap();
+    let edited = first.create_note(&removed).unwrap();
+    let moved = first.create_note(&removed).unwrap();
+    let smart = first.create_smart_folder("Device filter", r#"{"tag":"test"}"#).unwrap();
+    let mut one = SyncClient::with_transport(server.clone());
+    let mut two = SyncClient::with_transport(server);
+    one.register(&mut first, "https://mock.local", "folders@example.com", "fixture-pass",
+        "A", "windows").unwrap();
+    one.sync_now(&mut first).unwrap();
+    two.login(&mut second, "https://mock.local", "folders@example.com", "fixture-pass",
+        "B", "windows").unwrap();
+    two.sync_now(&mut second).unwrap();
+    assert!(!second.folders().unwrap().iter().any(|folder| folder.id == smart));
+    assert_eq!(second.folders().unwrap().iter().find(|folder| folder.id == child).unwrap().parent_id.as_deref(),
+        Some(removed.as_str()));
+
+    first.delete_folder(&removed).unwrap();
+    one.sync_now(&mut first).unwrap();
+    second.rename_folder(&removed, "Offline rename").unwrap();
+    let late_child = second.create_folder("Offline child", Some(&removed)).unwrap();
+    let late_note = second.create_note(&removed).unwrap();
+    second.move_note(&moved, &other).unwrap();
+    let mut editor = second.open_note(&edited).unwrap();
+    let block = editor.snapshot().blocks[0].id.clone();
+    let revision = editor.snapshot().revision;
+    second.apply(&mut editor, Batch {
+        revision,
+        operations: vec![Operation::Replace {
+            id: block, cell: None, start: 0, end: 0, text: "Offline edit".to_owned(),
+        }],
+        external: false,
+    }).unwrap();
+    let result = two.sync_now(&mut second).unwrap();
+    assert!(result.folders_changed && result.notes_list_changed);
+    assert!(result.changed_note_ids.contains(&edited));
+    one.sync_now(&mut first).unwrap();
+    assert_eq!(one.sync_now(&mut first).unwrap().pushed, 0);
+
+    let assert_converged = |store: &Store| {
+        let folders = store.folders().unwrap();
+        assert!(!folders.iter().any(|folder| folder.id == removed));
+        for id in [&child, &late_child] {
+            assert_eq!(folders.iter().find(|folder| &folder.id == id).unwrap().parent_id.as_deref(),
+                Some(root.as_str()));
+        }
+        for id in [&edited, &late_note] {
+            assert_eq!(serde_json::to_value(store.note(id).unwrap()).unwrap()["folder_id"], "inbox");
+        }
+        assert_eq!(serde_json::to_value(store.note(&moved).unwrap()).unwrap()["folder_id"], other);
+        assert_eq!(store.note(&edited).unwrap().title(), "Offline edit");
+    };
+    assert_converged(&first);
+    assert_converged(&second);
+
+    // v7 readers recognize the operation and ignore the new fields.
+    #[derive(serde::Deserialize)]
+    #[serde(tag = "op", rename_all = "snake_case")]
+    enum LegacyFolderOps {
+        FolderUpsert { id: String, name: String },
+        NoteMove { id: String, folder_id: String },
+    }
+    let connection = rusqlite::Connection::open(a.path().join("notes.sqlite3")).unwrap();
+    let tombstone: String = connection.query_row(
+        "SELECT payload_json FROM sync_outbox WHERE entity_id=?1 AND json_extract(payload_json,'$.deleted_at') IS NOT NULL",
+        [&removed], |row| row.get(0),
+    ).unwrap();
+    assert!(matches!(serde_json::from_str::<LegacyFolderOps>(&tombstone).unwrap(),
+        LegacyFolderOps::FolderUpsert { id, name } if id == removed && name == "Removed"));
+    let move_payload: String = connection.query_row(
+        "SELECT payload_json FROM sync_outbox WHERE entity_id=?1 AND json_extract(payload_json,'$.deleted_folder_id')=?2",
+        (&edited, &removed), |row| row.get(0),
+    ).unwrap();
+    assert!(matches!(serde_json::from_str::<LegacyFolderOps>(&move_payload).unwrap(),
+        LegacyFolderOps::NoteMove { id, folder_id } if id == edited && folder_id == "inbox"));
+
+    // Simulate a v7 store with its cursor past the new fields.
+    let cursor = two.status(&second).unwrap().last_server_cursor;
+    drop(second);
+    let legacy = rusqlite::Connection::open(b.path().join("notes.sqlite3")).unwrap();
+    legacy.execute("UPDATE folders SET deleted_at=NULL WHERE id=?1", [&removed]).unwrap();
+    legacy.execute("UPDATE folders SET parent_id=NULL WHERE id=?1 OR id=?2", (&child, &late_child)).unwrap();
+    legacy.execute("UPDATE notes SET folder_id=?1 WHERE id=?2", (&removed, &late_note)).unwrap();
+    legacy.execute_batch("ALTER TABLE sync_config DROP COLUMN folder_replay_until; PRAGMA user_version=7;").unwrap();
+    drop(legacy);
+    let mut upgraded = Store::open(b.path()).unwrap();
+    assert_eq!(two.status(&upgraded).unwrap().last_server_cursor, 0);
+    assert_eq!(two.sync_now(&mut upgraded).unwrap().status.last_server_cursor, cursor);
+    assert_converged(&upgraded);
+    assert!(two.sync_now(&mut upgraded).unwrap().empty_pull);
+}
+
+#[test]
 fn two_devices_converge_with_offline_edits_blobs_and_recovery() {
     let transport = Arc::new(MockTransport::new());
     let dir_a = tempdir().unwrap();

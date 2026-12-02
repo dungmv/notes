@@ -2,6 +2,8 @@
 
 [Kế hoạch hoàn thiện giao diện desktop](../plans/20261202154010-desktop-mockup-parity.md)
 
+Các task Windows ghi rõ chênh lệch và điều kiện nghiệm thu của từng trạng thái. [UI.W.2 · Màn hình khóa](./windows-mockup-lock-screen.md) · [UI.W.3 · Quick Note](./windows-mockup-quick-note.md)
+
 ## Phạm vi
 
 Hoàn thiện màn hình ghi chú khóa và cửa sổ Quick Note native trên macOS và Windows theo hai mockup trạng thái. Dùng đường lưu cục bộ hiện hành để ghi chú xuất hiện trong thư viện.

@@ -60,6 +60,24 @@ fn test_db_key() -> String {
 }
 
 #[test]
+fn folder_deletion_keeps_locked_note_protected_through_ffi() {
+    let temp = tempfile::tempdir().unwrap();
+    let key = test_db_key();
+    let mut client = Client::open_with_key(temp.path(), Some(&key));
+    let folder = client.call(json!({"type":"create_folder","name":"Private"}));
+    let note = client.call(json!({"type":"create_note","folder":folder}));
+    client.call(json!({"type":"lock_note","id":note,"passphrase":"local fixture passphrase"}));
+    client.call(json!({"type":"delete_folder","id":folder}));
+    drop(client);
+    let mut client = Client::open_with_key(temp.path(), Some(&key));
+    let summary = client.call(json!({"type":"note","id":note}));
+    assert_eq!(summary["folder_id"], "inbox");
+    assert_eq!(summary["locked"], true);
+    assert_eq!(summary["snippet"], "");
+    client.call_error(json!({"type":"open_note","id":note}), "note_locked");
+}
+
+#[test]
 fn locked_notes_flow_through_ffi() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path();

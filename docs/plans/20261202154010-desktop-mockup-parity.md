@@ -2,6 +2,8 @@
 
 [Roadmap phát triển Notes](../roadmap.md) · [Bộ mockup UI/UX](../ui-ux/README.md)
 
+Phần Windows của UI.2–UI.4 có kế hoạch triển khai và ma trận nghiệm thu riêng. [Hoàn thiện WinUI theo mockup Windows](./20261202162013-windows-mockup-completion.md)
+
 ## Mục tiêu và phạm vi
 
 Hoàn thiện màn hình chính và các trạng thái trong sáu mockup macOS và Windows. Theo dõi bằng chứng trên app native theo mốc M1–M4. M1.8 và M2 kiểm tra bố cục và luồng offline cốt lõi. Lượt M4 kiểm tra thêm thao tác Smart Folder trong sidebar. Các ca editor chi tiết tiếp tục theo [UX.2–UX.5](./20261201140657-desktop-ui-ux.md). Việc nghiệm thu adapter Windows mới theo [M4-W.10](./20261201010453-windows-single-canvas-and-note-list.md).
@@ -32,11 +34,11 @@ Hoàn thiện màn hình chính và các trạng thái trong sáu mockup macOS v
 
 ## Trạng thái và tiến độ
 
-Cập nhật 02/12/2026 · **Đang thực hiện** · **0/4 task đạt đủ tiêu chí** theo bằng chứng hiện có.
+Cập nhật 02/12/2026 · **Đang thực hiện** · **1/4 task đạt đủ tiêu chí**. UI.2 đã hoàn thành.
 
 | Task | Trạng thái | Kết quả kiểm chứng hoặc vướng mắc | Bước tiếp theo |
 | --- | --- | --- | --- |
 | UI.1 | Chưa bắt đầu | Baseline từ mã nguồn có danh sách một cột và tìm kiếm cố định. | Gom nhóm sidebar, bổ sung menu ngữ cảnh và kiểm tra cửa sổ hẹp. |
-| UI.2 | Đang thực hiện | WinUI đã gom sidebar, đặt tìm kiếm và tạo ghi chú cùng hàng, dùng overlay dưới 900 đơn vị bố cục và cho canvas lấp cột editor. Đã xác nhận cửa sổ 814 px và cuộn toolbar ở 660 px với theme tối. M1 đạt 6/6, M2 Windows đạt 12/12 và M4 Debug đạt 10/10. | Kiểm tra theme sáng và menu ngữ cảnh với đầu vào thật (TD-030), xử lý xóa thư mục (TD-029) và đối chiếu các trạng thái sync với listener hoạt động (TD-027). |
+| UI.2 | Hoàn thành | WinUI đã đối chiếu hai theme, cửa sổ hẹp, menu thư mục gồm xóa và Cài đặt. M2 đạt 12/12 và M3 HTTP đạt 7/7, gồm đồng bộ xóa thư mục. | Đưa ảnh và báo cáo Windows vào ma trận UI.4. |
 | UI.3 | Chưa bắt đầu | Đã có luồng khóa và các điểm vào Quick Note. Windows hiện có cửa sổ nhập văn bản riêng. | Hoàn thiện hai cửa sổ Quick Note theo mockup rồi chạy ca khóa và lưu. |
 | UI.4 | Chưa bắt đầu | Có bằng chứng một phần từ UX.5 và lượt kiểm tra WinUI. | Tái dùng fixture và chạy ma trận ở các mốc tương ứng. |

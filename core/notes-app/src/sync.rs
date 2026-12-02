@@ -1,6 +1,7 @@
 use crate::editor::{Editor, encode_state};
 use crate::offline::{
-    OfflineError, Store, new_uuid_v7, now_ms, reindex_tx, summarize_note_snapshot,
+    INBOX, OfflineError, Store, live_folder_parent, new_uuid_v7, now_ms, reindex_tx,
+    summarize_note_snapshot, tombstone_folder,
 };
 use base64::{Engine as _, engine::general_purpose::STANDARD as B64};
 use notes_crypto::{
@@ -49,6 +50,10 @@ pub enum SyncPayload {
         sort_order: i64,
         created_at: i64,
         updated_at: i64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        parent_id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        deleted_at: Option<i64>,
     },
     NoteCreate {
         id: String,
@@ -68,6 +73,8 @@ pub enum SyncPayload {
         id: String,
         folder_id: String,
         updated_at: i64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        deleted_folder_id: Option<String>,
     },
     NotePin {
         id: String,
@@ -515,11 +522,10 @@ impl SyncClient {
 
     pub fn sync_now(&mut self, store: &mut Store) -> Result<SyncRunResult, SyncError> {
         let started = std::time::Instant::now();
+        self.last_error = None;
         let res = self.sync_now_inner(store, started);
         if let Err(err) = &res {
             self.last_error = Some(err.to_string());
-        } else {
-            self.last_error = None;
         }
         res
     }
@@ -549,6 +555,11 @@ impl SyncClient {
         let mut changed_note_ids = HashSet::new();
         let mut folders_changed = false;
         let mut notes_list_changed = false;
+        let folder_replay_until: i64 = store.db().query_row(
+            "SELECT folder_replay_until FROM sync_config WHERE id = 1",
+            [],
+            |row| row.get(0),
+        ).map_err(OfflineError::from)?;
 
         loop {
             let page = self.with_token(&transport, device_id, |token| {
@@ -560,6 +571,10 @@ impl SyncClient {
             let page_len = page.deltas.len();
             let mut decrypted_batch = Vec::with_capacity(page_len);
             for d in &page.deltas {
+                // A v7 client already applied the note history. Only replay folder metadata.
+                if d.server_seq <= folder_replay_until && d.entity_type != "folder" {
+                    continue;
+                }
                 let env = B64
                     .decode(&d.encrypted_payload_b64)
                     .map_err(|e| SyncError::InvalidData(e.to_string()))?;
@@ -598,7 +613,9 @@ impl SyncClient {
                 )?;
             }
             tx.execute(
-                "UPDATE sync_config SET last_server_cursor = ?1, last_synced_at = ?2 WHERE id = 1",
+                "UPDATE sync_config SET last_server_cursor = ?1, last_synced_at = ?2,
+                    folder_replay_until = CASE WHEN ?1 >= folder_replay_until THEN 0 ELSE folder_replay_until END
+                 WHERE id = 1",
                 params![page.next_cursor, now_ms()],
             )
             .map_err(OfflineError::from)?;
@@ -966,16 +983,47 @@ fn apply_pulled_payload(
             sort_order,
             created_at,
             updated_at,
+            parent_id,
+            deleted_at,
         } => {
+            if kind != "normal" || matches!(id.as_str(), "all" | "inbox" | "trash") {
+                return Ok(());
+            }
+            let parent = live_folder_parent(tx, &id, parent_id.as_deref())?;
+            let existing = tx.execute(
+                "INSERT INTO folders(id,parent_id,name,kind,sort_order,created_at,updated_at)
+                 VALUES(?1,?2,?3,?4,?5,?6,?7) ON CONFLICT(id) DO NOTHING",
+                params![id, parent, name, kind, sort_order, created_at, updated_at],
+            ).map_err(OfflineError::from)? > 0;
+            *folders_changed |= existing;
             if lww_accept(tx, "folder", &id, "upsert", updated_at, client_op_id)? {
                 tx.execute(
-                    "INSERT INTO folders(id, name, kind, sort_order, created_at, updated_at)
-                     VALUES(?1, ?2, ?3, ?4, ?5, ?6)
-                     ON CONFLICT(id) DO UPDATE SET name = excluded.name, updated_at = excluded.updated_at",
-                    params![id, name, kind, sort_order, created_at, updated_at],
+                    "UPDATE folders SET name=?2, updated_at=?3
+                     WHERE id=?1 AND deleted_at IS NULL AND smart_query_json IS NULL",
+                    params![id, name, updated_at],
                 )
                 .map_err(OfflineError::from)?;
                 *folders_changed = true;
+            }
+            // A legacy payload's omitted parent must not flatten a known child on rename.
+            if parent_id.is_some() {
+                *folders_changed |= tx.execute(
+                    "UPDATE folders SET parent_id=?2 WHERE id=?1 AND deleted_at IS NULL
+                     AND smart_query_json IS NULL AND parent_id IS NOT ?2",
+                    params![id, parent],
+                ).map_err(OfflineError::from)? > 0;
+            }
+            if let Some(timestamp) = deleted_at {
+                let syncable: bool = tx.query_row(
+                    "SELECT smart_query_json IS NULL FROM folders WHERE id=?1",
+                    [&id],
+                    |row| row.get(0),
+                ).map_err(OfflineError::from)?;
+                if syncable && let Some(moved) = tombstone_folder(tx, &id, timestamp)? {
+                    *folders_changed = true;
+                    *notes_list_changed |= !moved.is_empty();
+                    changed_notes.extend(moved.into_iter().map(|(note, _)| note));
+                }
             }
         }
         SyncPayload::NoteCreate {
@@ -1126,7 +1174,13 @@ fn apply_pulled_payload(
             id,
             folder_id,
             updated_at,
+            deleted_folder_id,
         } => {
+            // v1 readers consume this as an ordinary inbox move. Current readers apply the
+            // folder tombstone instead, preserving concurrent moves to live folders.
+            if deleted_folder_id.is_some() {
+                return Ok(());
+            }
             if lww_accept(tx, "note", &id, "folder_id", updated_at, client_op_id)? {
                 let target = if folder_exists(tx, &folder_id)? {
                     folder_id
@@ -1212,7 +1266,8 @@ fn lww_accept(
 
 fn folder_exists(tx: &Transaction<'_>, id: &str) -> Result<bool, OfflineError> {
     Ok(tx.query_row(
-        "SELECT EXISTS(SELECT 1 FROM folders WHERE id = ?1 AND deleted_at IS NULL)",
+        "SELECT EXISTS(SELECT 1 FROM folders WHERE id=?1 AND deleted_at IS NULL
+         AND kind IN ('normal','inbox') AND smart_query_json IS NULL)",
         [id],
         |row| row.get(0),
     )?)
@@ -1220,38 +1275,22 @@ fn folder_exists(tx: &Transaction<'_>, id: &str) -> Result<bool, OfflineError> {
 
 fn bootstrap_outbox_tx(tx: &Transaction<'_>) -> Result<(), OfflineError> {
     let ts = now_ms();
-    let folders: Vec<(String, String, String, i64, i64, i64)> = {
+    let folders = {
         let mut stmt = tx.prepare(
-            "SELECT id, name, kind, sort_order, created_at, updated_at FROM folders WHERE kind = 'normal' AND deleted_at IS NULL",
+            "WITH RECURSIVE tree(id, depth) AS (
+                SELECT id,0 FROM folders WHERE parent_id IS NULL
+                UNION ALL
+                SELECT f.id,t.depth+1 FROM folders f JOIN tree t ON f.parent_id=t.id
+             )
+             SELECT f.id,f.name,f.kind,f.sort_order,f.created_at,f.updated_at,f.parent_id,f.deleted_at
+             FROM folders f LEFT JOIN tree t ON t.id=f.id
+             WHERE f.kind='normal' AND f.smart_query_json IS NULL ORDER BY t.depth,f.id",
         )?;
-        stmt.query_map([], |row| {
-            Ok((
-                row.get(0)?,
-                row.get(1)?,
-                row.get(2)?,
-                row.get(3)?,
-                row.get(4)?,
-                row.get(5)?,
-            ))
-        })?
+        stmt.query_map([], read_folder_payload)?
         .collect::<Result<Vec<_>, _>>()?
     };
-    for (id, name, kind, sort_order, created_at, updated_at) in folders {
-        insert_outbox_raw(
-            tx,
-            "folder",
-            &id,
-            &SyncPayload::FolderUpsert {
-                id: id.clone(),
-                name,
-                kind,
-                sort_order,
-                created_at,
-                updated_at,
-            },
-            &[],
-            ts,
-        )?;
+    for (id, payload) in folders {
+        insert_outbox_raw(tx, "folder", &id, &payload, &[], ts)?;
     }
 
     struct BootstrapNoteRow {
@@ -1405,33 +1444,34 @@ fn load_note_attachments(
     Ok(rows)
 }
 
-pub(crate) fn enqueue_folder_upsert(
-    tx: &Transaction<'_>,
-    id: &str,
-    name: &str,
-    kind: &str,
-    sort_order: i64,
-    created_at: i64,
-    updated_at: i64,
-) -> Result<(), OfflineError> {
+fn read_folder_payload(row: &rusqlite::Row<'_>) -> rusqlite::Result<(String, SyncPayload)> {
+    let id: String = row.get(0)?;
+    Ok((id.clone(), SyncPayload::FolderUpsert {
+        id,
+        name: row.get(1)?,
+        kind: row.get(2)?,
+        sort_order: row.get(3)?,
+        created_at: row.get(4)?,
+        updated_at: row.get(5)?,
+        parent_id: row.get(6)?,
+        deleted_at: row.get(7)?,
+    }))
+}
+
+pub(crate) fn enqueue_folder_upsert(tx: &Transaction<'_>, id: &str) -> Result<(), OfflineError> {
     if !sync_enabled(tx)? {
         return Ok(());
     }
-    insert_outbox_raw(
-        tx,
-        "folder",
-        id,
-        &SyncPayload::FolderUpsert {
-            id: id.to_string(),
-            name: name.to_string(),
-            kind: kind.to_string(),
-            sort_order,
-            created_at,
-            updated_at,
-        },
-        &[],
-        updated_at,
-    )
+    let row = tx.query_row(
+        "SELECT id,name,kind,sort_order,created_at,updated_at,parent_id,deleted_at FROM folders
+         WHERE id=?1 AND kind='normal' AND smart_query_json IS NULL",
+        [id],
+        read_folder_payload,
+    ).optional()?;
+    if let Some((id, payload)) = row {
+        insert_outbox_raw(tx, "folder", &id, &payload, &[], now_ms())?;
+    }
+    Ok(())
 }
 
 pub(crate) fn enqueue_note_create(
@@ -1478,10 +1518,28 @@ pub(crate) fn enqueue_note_move(
             id: id.to_string(),
             folder_id: folder_id.to_string(),
             updated_at,
+            deleted_folder_id: None,
         },
         &[],
         updated_at,
     )
+}
+
+pub(crate) fn enqueue_folder_note_move(
+    tx: &Transaction<'_>,
+    id: &str,
+    deleted_folder_id: &str,
+    updated_at: i64,
+) -> Result<(), OfflineError> {
+    if !sync_enabled(tx)? {
+        return Ok(());
+    }
+    insert_outbox_raw(tx, "note", id, &SyncPayload::NoteMove {
+        id: id.to_owned(),
+        folder_id: INBOX.to_owned(),
+        updated_at,
+        deleted_folder_id: Some(deleted_folder_id.to_owned()),
+    }, &[], updated_at)
 }
 
 pub(crate) fn enqueue_note_pin(

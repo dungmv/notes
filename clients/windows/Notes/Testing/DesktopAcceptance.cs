@@ -112,8 +112,12 @@ public sealed partial class MainPage
                 "Table cell accepts focus");
             Trace(root, "verify:table-edit");
             await EnterAcceptanceText(table, "Mộta");
+            for (var attempt = 0; active != table && attempt < 100; attempt++) await Task.Delay(25);
+            Require(active == table, "WinUI dispatched focus to the edited table cell");
             table.Control.Document.Selection.SetRange(0, 3);
             Format("italic");
+            Require(table.Content.Marks is [var italic] && italic == new Mark(0, 3, "italic"),
+                "Formatting command applies to the selected table text");
             History(false);
             Require(table.Content.Marks.Length == 0, "Undo table formatting");
             History(true);

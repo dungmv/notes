@@ -16,6 +16,17 @@ public sealed partial class MainWindow : Window
     {
         InitializeComponent();
 
+#if DEBUG
+        if (Content is FrameworkElement root && Environment.GetEnvironmentVariable("NOTES_VERIFY_THEME") is { } theme)
+        {
+            root.RequestedTheme = theme switch
+            {
+                "light" => ElementTheme.Light,
+                "dark" => ElementTheme.Dark,
+                _ => ElementTheme.Default,
+            };
+        }
+#endif
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(AppTitleBar);
 

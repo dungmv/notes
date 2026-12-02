@@ -17,6 +17,7 @@ public sealed partial class MainPage
     private bool syncInFlight;
     private bool syncQueued;
     private bool pendingSyncReload;
+    private string? syncFailure;
     private NetworkStatusChangedEventHandler? networkHandler;
 
     private async void InitializeSync(string root)
@@ -42,7 +43,7 @@ public sealed partial class MainPage
         }
         catch (Exception ex)
         {
-            SetSyncStatus($"Lỗi khởi tạo đồng bộ: {ex.Message}", showIndicator: true);
+            SetSyncStatus($"Lỗi khởi tạo đồng bộ: {ex.Message}", "\uE7BA");
             return;
         }
 
@@ -59,6 +60,7 @@ public sealed partial class MainPage
         networkHandler = _ => DispatcherQueue.TryEnqueue(() =>
         {
             UpdatePollTimer();
+            UpdateSyncUi();
             if (IsNetworkAvailable() && syncStatus is { Enabled: true, Unlocked: true })
                 _ = TriggerSyncAsync();
         });
@@ -151,50 +153,71 @@ public sealed partial class MainPage
         }
     }
 
-    private void SetSyncStatus(string message, bool showIndicator = false)
+    private void SetSyncStatus(string message, string? indicatorGlyph = null)
     {
         SyncStatusText.Text = message;
+        if (indicatorGlyph is not null) SyncIndicator.Glyph = indicatorGlyph;
         AutomationProperties.SetName(SyncIndicator, message);
         ToolTipService.SetToolTip(SyncIndicator, message);
-        SyncIndicator.Visibility = showIndicator ? Visibility.Visible : Visibility.Collapsed;
+        SyncIndicator.Visibility = indicatorGlyph is null ? Visibility.Collapsed : Visibility.Visible;
     }
 
-    private void UpdateSyncUi(string? failure = null)
+    private void RefreshSyncOutbox()
+    {
+        if (offline is null || syncStatus is not { Enabled: true }) return;
+        var pendingCount = offline.Call<SyncStatusDto>(new { type = "sync_status" }).PendingOutboxCount;
+        if (syncStatus.PendingOutboxCount == pendingCount) return;
+        syncStatus = syncStatus with { PendingOutboxCount = pendingCount };
+        UpdateSyncUi();
+        if (pendingCount > 0 && IsNetworkAvailable() && postCommitSyncTimer?.IsRunning == false)
+            ScheduleSyncAfterCommit();
+    }
+
+    private void UpdateSyncUi()
     {
         if (syncStatus is null || !syncStatus.Enabled)
         {
             SetSyncStatus("Chưa bật đồng bộ");
             SyncNowButton.IsEnabled = false;
+            SyncLastRunText.Visibility = Visibility.Collapsed;
             return;
         }
-        SyncNowButton.IsEnabled = syncStatus.Unlocked;
+        SyncNowButton.IsEnabled = syncStatus.Unlocked && !syncInFlight;
+        SyncLastRunText.Visibility = syncStatus.LastSyncedAt > 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (syncStatus.LastSyncedAt > 0)
+        {
+            var lastRun = DateTimeOffset.FromUnixTimeMilliseconds(syncStatus.LastSyncedAt).ToLocalTime();
+            SyncLastRunText.Text = $"Lần đồng bộ gần nhất: {lastRun:g}";
+        }
         if (!syncStatus.Unlocked)
         {
-            SetSyncStatus("Cần đăng nhập lại", showIndicator: true);
-        }
-        else if (!IsNetworkAvailable())
-        {
-            SetSyncStatus("Chờ mạng", showIndicator: true);
+            SetSyncStatus("Cần đăng nhập lại", "\uE7BA");
         }
         else if (syncInFlight)
         {
-            SetSyncStatus("Đang đồng bộ…", showIndicator: true);
+            SetSyncStatus("Đang đồng bộ…", "\uE895");
         }
-        else if (failure is not null)
+        else if (syncFailure is not null)
         {
-            SetSyncStatus(failure, showIndicator: true);
+            SetSyncStatus(syncFailure, "\uE7BA");
         }
         else if (syncStatus.LastError is not null)
         {
-            SetSyncStatus($"Lỗi đồng bộ: {syncStatus.LastError}", showIndicator: true);
+            SetSyncStatus($"Lỗi đồng bộ: {syncStatus.LastError}", "\uE7BA");
+        }
+        else if (!IsNetworkAvailable())
+        {
+            var pendingCount = syncStatus.PendingOutboxCount;
+            SetSyncStatus(pendingCount > 0 ? $"Chờ mạng · {pendingCount} mục chờ gửi" : "Chờ mạng",
+                pendingCount > 0 ? "\uE895" : null);
         }
         else if (syncStatus.PendingOutboxCount > 0)
         {
-            SetSyncStatus($"Chờ gửi ({syncStatus.PendingOutboxCount})", showIndicator: true);
+            SetSyncStatus($"Chờ gửi ({syncStatus.PendingOutboxCount})", "\uE895");
         }
         else
         {
-            SetSyncStatus("Đã đồng bộ");
+            SetSyncStatus("Đã kết nối E2EE · 0 mục chờ đồng bộ");
         }
     }
 
@@ -244,12 +267,13 @@ public sealed partial class MainPage
 
         syncInFlight = true;
         UpdateSyncUi();
-        string? failure = null;
         try
         {
             var result = await CallSyncAsync<SyncRunResultDto>(new { type = "sync_now" });
             syncStatus = result.Status;
+            syncFailure = null;
             ApplySyncResultToUi(result);
+            RefreshSyncOutbox();
         }
         catch (SyncUnauthorizedException)
         {
@@ -261,16 +285,16 @@ public sealed partial class MainPage
         }
         catch (SyncNetworkException)
         {
-            failure = "Chờ mạng";
+            syncFailure = "Chờ mạng";
         }
         catch (Exception ex)
         {
-            failure = $"Lỗi đồng bộ: {ex.Message}";
+            syncFailure = $"Lỗi đồng bộ: {ex.Message}";
         }
         finally
         {
             syncInFlight = false;
-            UpdateSyncUi(failure);
+            UpdateSyncUi();
             if (syncQueued)
             {
                 syncQueued = false;
@@ -282,9 +306,10 @@ public sealed partial class MainPage
     private void ApplySyncResultToUi(SyncRunResultDto result)
     {
         if (offline is null) return;
+        var selectedFolderId = currentFolder?.Id;
         if (result.FoldersChanged)
-            RefreshFolders(currentFolder?.Id ?? "all");
-        if (result.NotesListChanged)
+            RefreshFolders(selectedFolderId ?? "all");
+        if (result.NotesListChanged || currentFolder?.Id != selectedFolderId)
             RefreshNotes();
 
         if (currentNote is not null && result.ChangedNoteIds.Contains(currentNote.Id))
@@ -418,6 +443,7 @@ public sealed partial class MainPage
 
                 await SecureKeyStore.SaveAsync(dataRoot!, auth.AmkB64, auth.RefreshToken);
                 syncStatus = auth.Status;
+                syncFailure = null;
                 pendingRecoveryKey = auth.RecoveryKey;
                 UpdateSyncUi();
                 UpdatePollTimer();
@@ -504,6 +530,7 @@ public sealed partial class MainPage
         {
             SecureKeyStore.Delete(dataRoot!);
             syncStatus = await CallSyncAsync<SyncStatusDto>(new { type = "sync_clear" });
+            syncFailure = null;
             UpdateSyncUi();
             UpdatePollTimer();
         }
@@ -575,12 +602,15 @@ public sealed partial class MainPage
         CancellationTokenSource? serverCts = null;
         try
         {
-            while (syncWorker is null) await Task.Delay(25);
-            if (SyncStatusText.Text != "Chưa bật đồng bộ" || SyncNowButton.IsEnabled)
+            for (var attempt = 0; syncStatus is null && attempt < 400; attempt++) await Task.Delay(25);
+            if (SyncStatusText.Text != "Chưa bật đồng bộ" || SyncNowButton.IsEnabled ||
+                SyncIndicator.Visibility != Visibility.Collapsed || SyncLastRunText.Visibility != Visibility.Collapsed)
                 throw new InvalidOperationException($"Trạng thái UI ban đầu sai: {SyncStatusText.Text}");
             passed.Add("Initial WinUI sync status and button state verified");
 
             var liveServer = Environment.GetEnvironmentVariable("NOTES_M3_LIVE_SERVER");
+            var failureMarker = Path.Combine(root, "m3-hold-server");
+            var canInterruptServer = string.IsNullOrWhiteSpace(liveServer);
             string baseUrl;
             var deltasCount = 0;
 
@@ -621,6 +651,17 @@ public sealed partial class MainPage
                             using var reader = new StreamReader(ctx.Request.InputStream);
                             var body = await reader.ReadToEndAsync();
                             var path = ctx.Request.Url!.AbsolutePath;
+                            if (path.StartsWith("/v1/sync/", StringComparison.Ordinal) && File.Exists(failureMarker))
+                            {
+                                if (File.ReadAllText(failureMarker) == "disconnect")
+                                    ctx.Response.Abort();
+                                else
+                                {
+                                    ctx.Response.StatusCode = 503;
+                                    ctx.Response.Close();
+                                }
+                                continue;
+                            }
                             object? respObj = null;
                             int status = 200;
 
@@ -785,11 +826,38 @@ public sealed partial class MainPage
             UpdateSyncUi();
             passed.Add("E2EE registration, Recovery Key, and Windows DPAPI unlock verified");
 
-            // 3. Push via TriggerSyncAsync & verify UI status
-            await TriggerSyncAsync();
-            if (SyncStatusText.Text != "Đã đồng bộ" || !SyncNowButton.IsEnabled || syncStatus!.LastServerCursor < 2)
+            // 3. Push the bootstrap outbox through the WinUI sync flow.
+            Require(syncStatus.PendingOutboxCount > 0 && SyncIndicator.Visibility == Visibility.Visible &&
+                SyncStatusText.Text.StartsWith("Chờ gửi", StringComparison.Ordinal), "Bootstrap outbox is visible");
+            if (canInterruptServer)
+            {
+                File.WriteAllText(failureMarker, "held");
+                try
+                {
+                    await TriggerSyncAsync();
+                    Require(syncFailure is not null && SyncIndicator.Visibility == Visibility.Visible &&
+                        SyncNowButton.IsEnabled && syncStatus.PendingOutboxCount > 0, "Failed HTTP sync can be retried");
+                    UpdateSyncUi();
+                    Require(SyncStatusText.Text == syncFailure, "Failure remains visible after UI refresh");
+                    File.WriteAllText(failureMarker, "disconnect");
+                    await TriggerSyncAsync();
+                    Require(SyncStatusText.Text == "Chờ mạng" && SyncIndicator.Visibility == Visibility.Visible &&
+                        SyncNowButton.IsEnabled && syncStatus.PendingOutboxCount > 0,
+                        "Dropped connection keeps the outbox and exposes retry");
+                }
+                finally { File.Delete(failureMarker); }
+                passed.Add("HTTP failure and dropped connection keep outbox and enable retry");
+            }
+
+            var syncing = TriggerSyncAsync();
+            Require(syncInFlight && SyncIndicator.Visibility == Visibility.Visible && !SyncNowButton.IsEnabled &&
+                SyncStatusText.Text == "Đang đồng bộ…", "Running sync is visible with the manual button disabled");
+            await syncing;
+            if (SyncStatusText.Text != "Đã kết nối E2EE · 0 mục chờ đồng bộ" || !SyncNowButton.IsEnabled ||
+                SyncIndicator.Visibility != Visibility.Collapsed || SyncLastRunText.Visibility != Visibility.Visible ||
+                syncStatus.LastServerCursor < 2)
                 throw new InvalidOperationException($"Đồng bộ thất bại: {SyncStatusText.Text}, cursor={syncStatus?.LastServerCursor}, deltas={deltasCount}");
-            passed.Add("WinUI bootstrap outbox push and SyncStatusText verified");
+            passed.Add("WinUI pending outbox, running sync, completion, and last run verified");
 
             // 4. Simulate second device editing the same note over HTTP and pull into live RichEditBox
             var secondDir = Path.Combine(root, "device2");
@@ -822,13 +890,36 @@ public sealed partial class MainPage
                     }
                 });
                 dev2.Call<SyncRunResultDto>(new { type = "sync_now" });
-            }
 
-            await TriggerSyncAsync();
-            var renderedText = ReadText(TextField(blockOrder[0]));
-            if (renderedText != "[Remote] Ghi chú WinUI M3")
-                throw new InvalidOperationException($"Live merge không cập nhật RichEditBox: '{renderedText}'");
-            passed.Add("Two-device HTTP E2EE pull and live RichEditBox merge verified");
+                await TriggerSyncAsync();
+                var renderedText = ReadText(TextField(blockOrder[0]));
+                if (renderedText != "[Remote] Ghi chú WinUI M3")
+                    throw new InvalidOperationException($"Live merge không cập nhật RichEditBox: '{renderedText}'");
+                passed.Add("Two-device HTTP E2EE pull and live RichEditBox merge verified");
+
+                var parent = offline.Call<string>(new { type = "create_folder", name = "M3 parent" });
+                var removed = offline.Call<string>(new { type = "create_folder", name = "M3 removed", parent });
+                var child = offline.Call<string>(new { type = "create_folder", name = "M3 child", parent = removed });
+                offline.Call(new { type = "move_note", id = noteId, folder = removed });
+                currentNote = GetNote(noteId);
+                RefreshFolders(removed);
+                RefreshNotes();
+                await TriggerSyncAsync();
+                dev2.Call<SyncRunResultDto>(new { type = "sync_now" });
+                Require(dev2.Call<FolderItem[]>(new { type = "folders" }).Single(folder => folder.Id == child).ParentId == removed,
+                    "HTTP sync transfers folder hierarchy");
+                dev2.Call(new { type = "delete_folder", id = removed });
+                dev2.Call<SyncRunResultDto>(new { type = "sync_now" });
+                var lateNote = offline.Call<string>(new { type = "create_note", folder = removed });
+                await TriggerSyncAsync();
+                dev2.Call<SyncRunResultDto>(new { type = "sync_now" });
+                Require(folders.All(folder => folder.Id != removed) && currentFolder?.Id == "all" &&
+                    folders.Single(folder => folder.Id == child).ParentId == parent &&
+                    currentNote?.FolderId == "inbox" && GetNote(lateNote).FolderId == "inbox" &&
+                    dev2.Call<NoteItem>(new { type = "note", id = lateNote }).FolderId == "inbox",
+                    "Folder tombstone refreshes WinUI and both HTTP devices keep the late note");
+                passed.Add("Two-device HTTP folder deletion, promotion, and offline note verified");
+            }
 
             // 5. Change password & list/revoke device
             await CallSyncAsync(new

@@ -2,6 +2,8 @@
 
 [Kế hoạch hoàn thiện giao diện desktop](../plans/20261202154010-desktop-mockup-parity.md)
 
+Ma trận WinUI và bằng chứng Windows được theo dõi tại [UI.W.4](./windows-mockup-native-verification.md).
+
 ## Phạm vi
 
 Nghiệm thu ma trận giao diện trên hai app native và liên kết kết quả với từng mốc phát hành.

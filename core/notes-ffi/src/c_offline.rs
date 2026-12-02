@@ -58,6 +58,9 @@ enum Request {
         id: String,
         name: String,
     },
+    DeleteFolder {
+        id: String,
+    },
     Notes {
         folder: String,
     },
@@ -229,6 +232,10 @@ impl OfflineSession {
             }
             Request::RenameFolder { id, name } => {
                 store.rename_folder(&id, &name)?;
+                Ok(Value::Null)
+            }
+            Request::DeleteFolder { id } => {
+                store.delete_folder(&id)?;
                 Ok(Value::Null)
             }
             Request::Notes { folder } => to_value(store.notes(&folder)?),

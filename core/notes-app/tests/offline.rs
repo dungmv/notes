@@ -28,6 +28,63 @@ fn db(root: &Path) -> Connection {
 }
 
 #[test]
+fn folder_deletion_is_atomic_and_preserves_notes_and_descendants() {
+    let root = tempfile::tempdir().unwrap();
+    let mut store = Store::open(root.path()).unwrap();
+    let ancestor = store.create_folder("Ancestor", None).unwrap();
+    let parent = store.create_folder("Delete me", Some(&ancestor)).unwrap();
+    let child = store.create_folder("Child", Some(&parent)).unwrap();
+    let grandchild = store.create_folder("Grandchild", Some(&child)).unwrap();
+    let direct = store.create_note(&parent).unwrap();
+    let trashed = store.create_note(&parent).unwrap();
+    let nested = store.create_note(&grandchild).unwrap();
+    let smart = store.create_smart_folder("Filtered", r#"{"tag":"test"}"#).unwrap();
+    store.set_pinned(&direct, true).unwrap();
+    store.set_deleted(&trashed, true).unwrap();
+    store.rename_folder(&smart, "Renamed filter").unwrap();
+
+    let connection = db(root.path());
+    connection.execute("UPDATE sync_config SET enabled=1", []).unwrap();
+    connection.execute_batch(
+        "CREATE TRIGGER hold_delete BEFORE INSERT ON sync_outbox
+         WHEN json_extract(NEW.payload_json,'$.deleted_at') IS NOT NULL
+         BEGIN SELECT RAISE(ABORT,'fixture rejects folder outbox write'); END;",
+    ).unwrap();
+    assert!(store.delete_folder(&parent).is_err());
+    assert_eq!(store.notes(&parent).unwrap().len(), 1);
+    assert_eq!(store.folders().unwrap().iter().find(|folder| folder.id == child).unwrap().parent_id.as_deref(),
+        Some(parent.as_str()));
+    connection.execute("DROP TRIGGER hold_delete", []).unwrap();
+
+    assert!(matches!(store.delete_folder(INBOX), Err(OfflineError::Invalid)));
+    store.delete_folder(&parent).unwrap();
+    store.delete_folder(&parent).unwrap();
+    let before_filter_delete: i64 = connection.query_row("SELECT count(*) FROM sync_outbox", [], |row| row.get(0)).unwrap();
+    assert_eq!(before_filter_delete, 3, "one tombstone and two legacy moves");
+    let direct_before = serde_json::to_value(store.note(&direct).unwrap()).unwrap();
+    store.delete_folder(&smart).unwrap();
+    assert_eq!(connection.query_row("SELECT count(*) FROM sync_outbox", [], |row| row.get::<_, i64>(0)).unwrap(),
+        before_filter_delete, "deleting a local filter does not enqueue note or folder changes");
+    drop(store);
+    drop(connection);
+
+    let mut store = Store::open(root.path()).unwrap();
+    let folders = store.folders().unwrap();
+    assert!(!folders.iter().any(|folder| folder.id == parent || folder.id == smart));
+    assert_eq!(folders.iter().find(|folder| folder.id == child).unwrap().parent_id.as_deref(), Some(ancestor.as_str()));
+    assert_eq!(folders.iter().find(|folder| folder.id == grandchild).unwrap().parent_id.as_deref(), Some(child.as_str()));
+    assert_eq!(serde_json::to_value(store.note(&direct).unwrap()).unwrap(), direct_before);
+    assert_eq!(direct_before["folder_id"], INBOX);
+    assert_eq!(direct_before["pinned"], true);
+    let trash_note = serde_json::to_value(store.note(&trashed).unwrap()).unwrap();
+    assert_eq!(trash_note["folder_id"], INBOX);
+    assert_eq!(trash_note["deleted"], true);
+    assert_eq!(serde_json::to_value(store.note(&nested).unwrap()).unwrap()["folder_id"], grandchild);
+    assert!(matches!(store.rename_folder(&parent, "Stale"), Err(OfflineError::Missing)));
+    assert!(matches!(store.create_folder("Stale child", Some(&parent)), Err(OfflineError::Missing)));
+}
+
+#[test]
 fn notes_search_and_lifecycle_survive_reopen() {
     let root = tempfile::tempdir().unwrap();
     let folder;
@@ -321,6 +378,7 @@ fn preview_uses_one_body_line_for_new_and_existing_notes() {
     let conn = db(root.path());
     conn.execute("UPDATE notes SET snippet='Dòng đầu 😀 Dòng sau' WHERE id=?1", [&id])
         .unwrap();
+    conn.execute("ALTER TABLE sync_config DROP COLUMN folder_replay_until", []).unwrap();
     conn.pragma_update(None, "user_version", 6).unwrap();
     drop(conn);
 

@@ -184,6 +184,20 @@ public sealed partial class MainPage
             passed.Add("Single note list, pinned ordering, search and clear");
 
             await VerifyEditorUx(passed);
+            RefreshFolders(parent);
+            var direct = offline.Call<string>(new { type = "create_note", folder = parent });
+            SetCurrent(GetNote(direct));
+            RefreshNotes();
+            DeleteFolder(folders.Single(folder => folder.Id == parent));
+            Require(currentFolder?.Id == "inbox" && currentNote?.Id == direct && currentNote.FolderId == "inbox" &&
+                folders.Single(folder => folder.Id == child).ParentId is null && folders.All(folder => folder.Id != parent),
+                "Deleting the selected folder moves the open note into Inbox and shows the promoted child");
+            GlobalSearch.Text = "nevermatchingquery";
+            DeleteFolder(folders.Single(folder => folder.Id == smart));
+            Require(currentFolder?.Id == "inbox" && currentNote?.Id == direct &&
+                GlobalSearch.Text == "nevermatchingquery" && folders.All(folder => folder.Id != smart),
+                "Deleting an unselected Smart Folder preserves the query and open note");
+            passed.Add("Folder deletion through WinUI FFI preserves notes, hierarchy, query, and selection");
             WriteM4Result(root, passed, null);
         }
         catch (Exception error)

@@ -5,6 +5,24 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:local="using:Notes">
     <Page.Resources>
+        <ResourceDictionary>
+        <ResourceDictionary.ThemeDictionaries>
+            <ResourceDictionary x:Key="Light">
+                <SolidColorBrush x:Key="NoteListSurfaceBrush" Color="#FAFAFA" />
+                <SolidColorBrush x:Key="EditorSurfaceBrush" Color="#FFFFFF" />
+                <SolidColorBrush x:Key="EditorToolbarBrush" Color="#FCFCFC" />
+            </ResourceDictionary>
+            <ResourceDictionary x:Key="Dark">
+                <SolidColorBrush x:Key="NoteListSurfaceBrush" Color="#272727" />
+                <SolidColorBrush x:Key="EditorSurfaceBrush" Color="#1E1E1E" />
+                <SolidColorBrush x:Key="EditorToolbarBrush" Color="#232323" />
+            </ResourceDictionary>
+            <ResourceDictionary x:Key="HighContrast">
+                <SolidColorBrush x:Key="NoteListSurfaceBrush" Color="{ThemeResource SystemColorWindowColor}" />
+                <SolidColorBrush x:Key="EditorSurfaceBrush" Color="{ThemeResource SystemColorWindowColor}" />
+                <SolidColorBrush x:Key="EditorToolbarBrush" Color="{ThemeResource SystemColorWindowColor}" />
+            </ResourceDictionary>
+        </ResourceDictionary.ThemeDictionaries>
         <CollectionViewSource x:Name="NoteGroups" IsSourceGrouped="True" />
         <Style x:Key="ToolbarButtonStyle" TargetType="Button">
             <Setter Property="Width" Value="32" />
@@ -27,6 +45,7 @@
             <Setter Property="VerticalAlignment" Value="Stretch" />
             <Setter Property="TextWrapping" Value="Wrap" />
         </Style>
+        </ResourceDictionary>
     </Page.Resources>
     <SplitView x:Name="LibraryLayout" OpenPaneLength="200" DisplayMode="Inline" IsPaneOpen="True"
                PaneBackground="{ThemeResource LayerFillColorDefaultBrush}"
@@ -83,7 +102,7 @@
                 <ColumnDefinition x:Name="NoteColumn" Width="260" />
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
-        <Grid x:Name="NotePane" Background="{ThemeResource LayerFillColorDefaultBrush}"
+        <Grid x:Name="NotePane" Background="{ThemeResource NoteListSurfaceBrush}"
               BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="0,0,1,0"
               Padding="12" RowSpacing="12">
             <Grid.RowDefinitions>
@@ -150,13 +169,14 @@
                        HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center"
                        AutomationProperties.LiveSetting="Polite" />
         </Grid>
-        <Grid Grid.Column="1" Background="{ThemeResource ApplicationPageBackgroundThemeBrush}">
+        <Grid Grid.Column="1" Background="{ThemeResource EditorSurfaceBrush}">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
-            <StackPanel Spacing="8" Padding="12,6">
+            <StackPanel Spacing="8" Padding="12,6" Background="{ThemeResource EditorToolbarBrush}"
+                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="0,0,0,1">
                 <StackPanel x:Name="PrototypeActions" Orientation="Horizontal" Spacing="8" Visibility="Collapsed">
                     <Button Content="Patch other (F6)" Click="PatchOtherClick" />
                     <Button Content="Patch active (F7)" Click="PatchActiveClick" />
@@ -274,11 +294,14 @@
                                         <TextBlock Text="Cài đặt" Style="{StaticResource BodyStrongTextBlockStyle}" />
                                         <CheckBox x:Name="ChecklistSort" Content="Tự sắp checklist" Click="ChecklistSortClick" />
                                         <TextBlock Text="Đồng bộ" Style="{StaticResource BodyStrongTextBlockStyle}" Margin="0,4,0,0" />
-                                        <TextBlock x:Name="SyncStatusText" TextWrapping="Wrap"
+                                        <TextBlock x:Name="SyncStatusText" Text="Đang kiểm tra đồng bộ…" TextWrapping="Wrap"
                                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                                    AutomationProperties.LiveSetting="Polite" />
+                                        <TextBlock x:Name="SyncLastRunText" Style="{StaticResource CaptionTextBlockStyle}"
+                                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" Visibility="Collapsed" />
                                         <StackPanel Orientation="Horizontal" Spacing="8">
-                                            <Button x:Name="SyncNowButton" Content="Đồng bộ ngay" Click="SyncNowClick" IsEnabled="False" />
+                                            <Button x:Name="SyncNowButton" Content="Đồng bộ ngay" Click="SyncNowClick"
+                                                    Style="{StaticResource AccentButtonStyle}" IsEnabled="False" />
                                             <Button Content="Tài khoản" Click="SyncAccountClick" />
                                         </StackPanel>
                                     </StackPanel>
@@ -308,7 +331,7 @@
             <Grid x:Name="EditorSurface" Grid.Row="1" SizeChanged="EditorSurfaceSizeChanged">
                 <ScrollViewer x:Name="EditorScroll" HorizontalContentAlignment="Stretch"
                               HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled">
-                    <StackPanel x:Name="Blocks" Spacing="0" />
+                    <StackPanel x:Name="Blocks" Spacing="0" Margin="12,0" />
                 </ScrollViewer>
                 <StackPanel x:Name="LockScreen" Visibility="Collapsed" HorizontalAlignment="Center"
                             VerticalAlignment="Center" Spacing="12" MaxWidth="360">

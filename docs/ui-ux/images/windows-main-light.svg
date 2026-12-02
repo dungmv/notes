@@ -1,0 +1,262 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 760" width="1280" height="760">
+  <defs>
+    <style>
+      .font { font-family: "Segoe UI Variable", "Segoe UI", -apple-system, system-ui, sans-serif; }
+    </style>
+    <filter id="winShadow" x="-10%" y="-10%" width="120%" height="125%">
+      <feDropShadow dx="0" dy="16" stdDeviation="22" flood-color="#000000" flood-opacity="0.16"/>
+    </filter>
+    <filter id="menuShadow" x="-20%" y="-20%" width="140%" height="150%">
+      <feDropShadow dx="0" dy="8" stdDeviation="12" flood-color="#000000" flood-opacity="0.18"/>
+    </filter>
+    <linearGradient id="bgGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#E4EAF1"/>
+      <stop offset="100%" stop-color="#D4DEE9"/>
+    </linearGradient>
+    <clipPath id="winClip">
+      <rect x="44" y="34" width="1192" height="692" rx="10"/>
+    </clipPath>
+  </defs>
+
+  <!-- Desktop backdrop -->
+  <rect width="1280" height="760" fill="url(#bgGrad)"/>
+
+  <!-- Window frame -->
+  <g filter="url(#winShadow)">
+    <rect x="44" y="34" width="1192" height="692" rx="10" fill="#F3F5F8" stroke="#D1D5DB" stroke-width="1"/>
+  </g>
+
+  <g clip-path="url(#winClip)">
+    <!-- Windows 11 Title Bar -->
+    <rect x="44" y="34" width="1192" height="36" fill="#F3F5F8"/>
+    <!-- App icon + Title -->
+    <rect x="58" y="44" width="16" height="16" rx="3" fill="#F2C811"/>
+    <line x1="61" y1="49" x2="71" y2="49" stroke="#5C4A00" stroke-width="1.2"/>
+    <line x1="61" y1="53" x2="71" y2="53" stroke="#5C4A00" stroke-width="1.2"/>
+    <text x="84" y="57" class="font" fill="#1F1F1F" font-size="12.5" font-weight="400">Notes</text>
+
+    <!-- Window controls (Min / Max / Close) -->
+    <g stroke="#1F1F1F" stroke-width="1.1" fill="none">
+      <line x1="1126" y1="52" x2="1136" y2="52"/>
+      <rect x="1168" y="47" width="9" height="9" rx="1"/>
+      <line x1="1208" y1="47" x2="1217" y2="56"/>
+      <line x1="1217" y1="47" x2="1208" y2="56"/>
+    </g>
+
+    <!-- 3-Pane Surfaces -->
+    <!-- Pane 1: Sidebar (Mica Light #F3F5F8) -->
+    <rect x="44" y="70" width="206" height="656" fill="#F3F5F8"/>
+    <!-- Pane 2: Note List (#FAFAFA) -->
+    <rect x="250" y="70" width="272" height="656" fill="#FAFAFA"/>
+    <!-- Pane 3: Editor — Full-bleed edge-to-edge white surface (#FFFFFF) -->
+    <rect x="522" y="70" width="714" height="656" fill="#FFFFFF"/>
+
+    <!-- Dividers -->
+    <line x1="250" y1="70" x2="250" y2="726" stroke="#E5E7EB" stroke-width="1"/>
+    <line x1="522" y1="70" x2="522" y2="726" stroke="#E5E7EB" stroke-width="1"/>
+
+    <!-- ================= PANE 1: SIDEBAR (NO CREATE BUTTONS; SAME STYLE FOR THƯ MỤC & TAGS) ================= -->
+    <g class="font">
+      <!-- Section header: Thư mục (same BodyStrong style as Tags) -->
+      <text x="64" y="98" fill="#1A1A1A" font-size="13" font-weight="600">Thư mục</text>
+
+      <!-- Folder List with Fluent icons -->
+      <!-- Selected: Tất cả ghi chú -->
+      <rect x="54" y="108" width="186" height="32" rx="5" fill="#EAECEF"/>
+      <rect x="56" y="116" width="3" height="16" rx="1.5" fill="#0067C0"/>
+      <rect x="66" y="117" width="13" height="14" rx="2" fill="none" stroke="#0067C0" stroke-width="1.35"/>
+      <line x1="69" y1="121.5" x2="76" y2="121.5" stroke="#0067C0" stroke-width="1.2"/>
+      <line x1="69" y1="125.5" x2="76" y2="125.5" stroke="#0067C0" stroke-width="1.2"/>
+      <text x="88" y="129" fill="#1A1A1A" font-size="13.5" font-weight="500">Tất cả ghi chú</text>
+
+      <!-- Hộp thư (Inbox) -->
+      <path d="M66 154 h13 v9 a1.5 1.5 0 0 1 -1.5 1.5 h-10 a1.5 1.5 0 0 1 -1.5 -1.5 z M66 159 h4 l1 2 h3 l1 -2 h4" fill="none" stroke="#4B5563" stroke-width="1.3" stroke-linejoin="round"/>
+      <text x="88" y="162" fill="#2B2B2B" font-size="13.5">Hộp thư</text>
+
+      <!-- Đã xóa (Trash) -->
+      <path d="M67 186 h11 M70 186 v-1.8 h5 v1.8 M68.5 186 l0.7 10 h6.6 l0.7 -10" fill="none" stroke="#6B7280" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
+      <text x="88" y="194" fill="#2B2B2B" font-size="13.5">Đã xóa</text>
+
+      <!-- Right-clicked folder highlight: Công việc -->
+      <rect x="54" y="206" width="186" height="32" rx="5" fill="#E8F1FA"/>
+      <path d="M66 217 h4.5 l1.8 2 h7.2 v9 h-13.5 z" fill="none" stroke="#0067C0" stroke-width="1.3" stroke-linejoin="round"/>
+      <text x="88" y="227" fill="#1A1A1A" font-size="13.5">Công việc</text>
+
+      <!-- Dự án Notes -->
+      <path d="M66 250 h4.5 l1.8 2 h7.2 v9 h-13.5 z" fill="none" stroke="#4B5563" stroke-width="1.3" stroke-linejoin="round"/>
+      <text x="88" y="260" fill="#2B2B2B" font-size="13.5">Dự án Notes</text>
+
+      <!-- Việc cần làm (Smart Folder) -->
+      <path d="M66 282 h4.5 l1.8 2 h7.2 v9 h-13.5 z" fill="none" stroke="#0067C0" stroke-width="1.3" stroke-linejoin="round"/>
+      <circle cx="75.5" cy="288.5" r="1.8" fill="#0067C0"/>
+      <text x="88" y="292" fill="#2B2B2B" font-size="13.5">Việc cần làm</text>
+
+      <!-- Section header: Tags (identical style to Thư mục) -->
+      <text x="64" y="338" fill="#1A1A1A" font-size="13" font-weight="600">Tags</text>
+      <text x="72" y="366" fill="#3B3B3B" font-size="13">#work</text>
+      <rect x="54" y="378" width="186" height="30" rx="5" fill="#E8F1FA"/>
+      <rect x="56" y="385" width="3" height="16" rx="1.5" fill="#0067C0"/>
+      <text x="72" y="398" fill="#005FB8" font-size="13" font-weight="500">#ux</text>
+      <text x="72" y="428" fill="#3B3B3B" font-size="13">#sync</text>
+    </g>
+
+    <!-- ================= PANE 2: NOTE LIST ================= -->
+    <g class="font">
+      <!-- Single row: Search box + New Note icon button (replaces separate X & + Ghi chú row) -->
+      <rect x="262" y="82" width="210" height="32" rx="5" fill="#FFFFFF" stroke="#D1D5DB" stroke-width="1"/>
+      <circle cx="276" cy="97.5" r="4.5" fill="none" stroke="#6B7280" stroke-width="1.35"/>
+      <line x1="279.5" y1="101" x2="282.5" y2="104" stroke="#6B7280" stroke-width="1.35" stroke-linecap="round"/>
+      <text x="290" y="103" fill="#6B7280" font-size="13">Tìm tất cả ghi chú</text>
+
+      <!-- New Note icon button (compose / square & pencil) -->
+      <rect x="478" y="82" width="32" height="32" rx="5" fill="#FFFFFF" stroke="#D1D5DB" stroke-width="1"/>
+      <g stroke="#1F1F1F" stroke-width="1.4" fill="none" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M498 92 v10 a1.5 1.5 0 0 1 -1.5 1.5 h-8 a1.5 1.5 0 0 1 -1.5 -1.5 v-8 a1.5 1.5 0 0 1 1.5 -1.5 h5"/>
+        <path d="M493.5 98 l6.5 -6.5"/>
+      </g>
+
+      <!-- Đã ghim -->
+      <text x="270" y="140" fill="#6B7280" font-size="11.5" font-weight="600">Đã ghim</text>
+
+      <!-- Selected Note Card (1-line title + 1-line ellipsis preview) -->
+      <rect x="260" y="150" width="250" height="58" rx="6" fill="#FFFFFF" stroke="#D9DCE1" stroke-width="1"/>
+      <rect x="262" y="163" width="3" height="32" rx="1.5" fill="#0067C0"/>
+      <text x="274" y="172" fill="#1A1A1A" font-size="13.5" font-weight="600">Kế hoạch phát hành Notes...</text>
+      <text x="274" y="194" fill="#5F6368" font-size="12">Hoàn thiện thanh công cụ và bảng...</text>
+
+      <!-- Hôm nay -->
+      <text x="270" y="236" fill="#6B7280" font-size="11.5" font-weight="600">Hôm nay</text>
+
+      <!-- Note 2 (Locked) -->
+      <text x="274" y="264" fill="#1A1A1A" font-size="13.5" font-weight="600">Tài khoản &amp; Khóa khôi phục</text>
+      <rect x="494" y="255" width="9" height="8" rx="1.5" fill="none" stroke="#5F6368" stroke-width="1.2"/>
+      <path d="M496 255 V252.5 A2.5 2.5 0 0 1 501 252.5 V255" fill="none" stroke="#5F6368" stroke-width="1.2"/>
+      <text x="274" y="284" fill="#6B7280" font-size="12">Đã khóa</text>
+      <line x1="274" y1="298" x2="508" y2="298" stroke="#EAECEF" stroke-width="1"/>
+
+      <!-- Note 3 -->
+      <text x="274" y="324" fill="#1A1A1A" font-size="13.5" font-weight="600">Tiêu chí nghiệm thu WinUI 3</text>
+      <text x="274" y="344" fill="#6B7280" font-size="12">Kiểm thử cửa sổ hẹp 814px và...</text>
+      <line x1="274" y1="358" x2="508" y2="358" stroke="#EAECEF" stroke-width="1"/>
+
+      <!-- Note 4 -->
+      <text x="274" y="384" fill="#1A1A1A" font-size="13.5" font-weight="600">Danh sách kiểm tra đồng bộ</text>
+      <text x="274" y="404" fill="#6B7280" font-size="12">Xác nhận E2EE giữa macOS và...</text>
+      <line x1="274" y1="418" x2="508" y2="418" stroke="#EAECEF" stroke-width="1"/>
+
+      <!-- Note 5 -->
+      <text x="274" y="444" fill="#1A1A1A" font-size="13.5" font-weight="600">Ý tưởng giao diện Quick Note</text>
+      <text x="274" y="464" fill="#6B7280" font-size="12">Phím tắt toàn cục Win+Alt+N...</text>
+    </g>
+
+    <!-- ================= PANE 3: EDGE-TO-EDGE FULL-BLEED EDITOR ================= -->
+    <!-- Compact Toolbar Strip -->
+    <rect x="522" y="70" width="714" height="46" fill="#FCFCFC"/>
+    <line x1="522" y1="116" x2="1236" y2="116" stroke="#ECEEF1" stroke-width="1"/>
+
+    <g class="font">
+      <g fill="#1F1F1F" font-size="14" font-weight="600">
+        <!-- Paragraph Style -->
+        <rect x="538" y="77" width="32" height="32" rx="5" fill="#EAECEF"/>
+        <text x="554" y="98" text-anchor="middle">Aa</text>
+        <!-- List -->
+        <line x1="584" y1="88" x2="597" y2="88" stroke="#1F1F1F" stroke-width="1.5"/>
+        <line x1="584" y1="93" x2="597" y2="93" stroke="#1F1F1F" stroke-width="1.5"/>
+        <line x1="584" y1="98" x2="597" y2="98" stroke="#1F1F1F" stroke-width="1.5"/>
+        <!-- Checklist -->
+        <rect x="618" y="86" width="13" height="13" rx="2.5" fill="none" stroke="#0067C0" stroke-width="1.5"/>
+        <polyline points="621,92.5 623.5,95 628,90" fill="none" stroke="#0067C0" stroke-width="1.5"/>
+        <!-- Table -->
+        <rect x="652" y="86" width="15" height="13" rx="2" fill="none" stroke="#1F1F1F" stroke-width="1.4"/>
+        <line x1="652" y1="92.5" x2="667" y2="92.5" stroke="#1F1F1F" stroke-width="1.2"/>
+        <line x1="659.5" y1="86" x2="659.5" y2="99" stroke="#1F1F1F" stroke-width="1.2"/>
+        <!-- B I U S -->
+        <text x="690" y="98" font-weight="700">B</text>
+        <text x="720" y="98" font-style="italic" font-weight="400">I</text>
+        <text x="748" y="98" text-decoration="underline" font-weight="400">U</text>
+        <text x="778" y="98" text-decoration="line-through" font-weight="400">S</text>
+        <!-- Link, Undo, Redo -->
+        <text x="808" y="98" font-weight="400">🔗</text>
+        <text x="842" y="98" font-weight="400">↶</text>
+        <text x="870" y="98" font-weight="400">↷</text>
+      </g>
+
+      <!-- Right pinned actions: ... (More) and Settings gear -->
+      <rect x="1152" y="77" width="32" height="32" rx="5" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1"/>
+      <circle cx="1162" cy="93" r="1.3" fill="#1F1F1F"/>
+      <circle cx="1168" cy="93" r="1.3" fill="#1F1F1F"/>
+      <circle cx="1174" cy="93" r="1.3" fill="#1F1F1F"/>
+
+      <rect x="1190" y="77" width="32" height="32" rx="5" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1"/>
+      <circle cx="1206" cy="93" r="5" fill="none" stroke="#1F1F1F" stroke-width="1.5"/>
+      <circle cx="1206" cy="93" r="1.8" fill="#1F1F1F"/>
+
+      <!-- Full-bleed Canvas Content (24px horizontal margin: x=546 to x=1212 = 666px content width!) -->
+      <!-- Title -->
+      <text x="546" y="158" fill="#111111" font-size="27" font-weight="700">Kế hoạch phát hành Notes Desktop</text>
+
+      <!-- Body -->
+      <text x="546" y="192" fill="#2B2B2B" font-size="14.5">Tập trung tối ưu trải nghiệm soạn thảo mượt mà, đồng bộ E2EE và tận dụng tối đa</text>
+      <text x="546" y="214" fill="#2B2B2B" font-size="14.5">không gian hiển thị nội dung</text>
+      <rect x="742" y="199" width="36" height="20" rx="4" fill="#E6F2FC"/>
+      <text x="749" y="214" fill="#0067C0" font-size="13" font-weight="500">#ux</text>
+      <text x="786" y="214" fill="#2B2B2B" font-size="14.5">cho phiên bản chính thức trên Windows.</text>
+
+      <!-- Fluent Checkboxes -->
+      <g>
+        <rect x="546" y="240" width="16" height="16" rx="3.5" fill="#0067C0"/>
+        <polyline points="549.5,248 552.5,251 558,244.5" fill="none" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+        <text x="572" y="253" fill="#6B7280" font-size="14.5" text-decoration="line-through">Hoàn thiện thanh công cụ định dạng một hàng và bỏ viền card thừa</text>
+
+        <rect x="546" y="270" width="16" height="16" rx="3.5" fill="#0067C0"/>
+        <polyline points="549.5,278 552.5,281 558,274.5" fill="none" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+        <text x="572" y="283" fill="#1F1F1F" font-size="14.5">Chuyển thao tác tạo, đổi tên và xóa thư mục vào menu chuột phải</text>
+
+        <rect x="546" y="300" width="16" height="16" rx="3.5" fill="none" stroke="#8C939D" stroke-width="1.5"/>
+        <text x="572" y="313" fill="#1F1F1F" font-size="14.5">Kiểm tra phím tắt, bảng tràn ngang và cửa sổ hẹp 814px</text>
+      </g>
+
+      <!-- Full-width Inline 3x3 Table (666px wide!) -->
+      <g transform="translate(546, 344)">
+        <rect x="0" y="0" width="666" height="126" rx="6" fill="#FFFFFF" stroke="#D1D5DB" stroke-width="1"/>
+        <rect x="0" y="0" width="666" height="42" rx="6" fill="#F8F9FA"/>
+        <line x1="0" y1="42" x2="666" y2="42" stroke="#D1D5DB" stroke-width="1"/>
+        <line x1="0" y1="84" x2="666" y2="84" stroke="#D1D5DB" stroke-width="1"/>
+        <line x1="210" y1="0" x2="210" y2="126" stroke="#D1D5DB" stroke-width="1"/>
+        <line x1="438" y1="0" x2="438" y2="126" stroke="#D1D5DB" stroke-width="1"/>
+
+        <!-- Active cell focus ring (Row 2, Col 3) -->
+        <rect x="438.5" y="42.5" width="227" height="41" fill="#F0F7FF" stroke="#0067C0" stroke-width="1.6"/>
+
+        <text x="14" y="26" fill="#111111" font-size="13.5" font-weight="600">Thành phần</text>
+        <text x="224" y="26" fill="#111111" font-size="13.5" font-weight="600">macOS</text>
+        <text x="452" y="26" fill="#111111" font-size="13.5" font-weight="600">Windows</text>
+
+        <text x="14" y="68" fill="#2B2B2B" font-size="13.5">Editor</text>
+        <text x="224" y="68" fill="#2B2B2B" font-size="13.5">TextKit 1 ✅</text>
+        <text x="452" y="68" fill="#111111" font-size="13.5">RichEdit ✅</text>
+
+        <text x="14" y="110" fill="#2B2B2B" font-size="13.5">Bảo mật</text>
+        <text x="224" y="110" fill="#2B2B2B" font-size="13.5">Touch ID</text>
+        <text x="452" y="110" fill="#2B2B2B" font-size="13.5">Windows Hello</text>
+      </g>
+
+      <!-- Lists below table -->
+      <text x="546" y="508" fill="#1F1F1F" font-size="14.5">• Kiểm tra độ tương phản Light Mode và nội dung tràn khung theo Fluent Design 2</text>
+      <text x="546" y="536" fill="#1F1F1F" font-size="14.5">1. Đóng gói bản dựng WinUI 3 (.NET / Windows App SDK)</text>
+      <text x="546" y="562" fill="#1F1F1F" font-size="14.5">2. Phát hành thử nghiệm nội bộ và đối chiếu E2EE trên macOS &amp; Windows</text>
+    </g>
+
+    <!-- ================= RIGHT-CLICK CONTEXT MENU ON FOLDER ================= -->
+    <g filter="url(#menuShadow)" class="font">
+      <rect x="132" y="232" width="174" height="170" rx="8" fill="#FFFFFF" stroke="#D9DCE1" stroke-width="1"/>
+      <rect x="138" y="238" width="162" height="28" rx="5" fill="#EFF4F9"/>
+      <text x="150" y="257" fill="#1A1A1A" font-size="13" font-weight="500">Thư mục mới</text>
+      <text x="150" y="286" fill="#2B2B2B" font-size="13">Thư mục con mới</text>
+      <text x="150" y="314" fill="#2B2B2B" font-size="13">Smart Folder mới</text>
+      <line x1="142" y1="326" x2="296" y2="326" stroke="#EAECEF" stroke-width="1"/>
+      <text x="150" y="350" fill="#2B2B2B" font-size="13">Đổi tên</text>
+      <text x="150" y="378" fill="#C42B1C" font-size="13">Xóa thư mục</text>
+    </g>
+  </g>
+</svg>

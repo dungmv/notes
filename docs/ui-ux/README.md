@@ -1,0 +1,101 @@
+# Thiết kế UI/UX & Mockup cho Desktop (macOS & Windows)
+
+Tài liệu này tổng hợp bộ mockup giao diện chuẩn và quy ước thiết kế trực quan cho hai nền tảng đang phát triển: **macOS (SwiftUI + AppKit / TextKit 1)** và **Windows (WinUI 3 / Fluent Design 2)**.
+
+> **Tham chiếu đặc tả:**
+> - [03. Đặc tả Tính năng & Rich Text Editor](../specs/03-features-and-editor.md)
+> - [05. Đặc tả Client Đa nền tảng & Lộ trình](../specs/05-platform-clients-and-roadmap.md)
+> - [Kế hoạch cải thiện UI/UX desktop](../plans/20261201140657-desktop-ui-ux.md)
+> - [Task UX.1 · Khảo sát và thiết kế desktop](../tasks/desktop-ux-1-baseline-and-design.md)
+> - [Task chỉnh giao diện Windows theo phản hồi](../tasks/windows-notes-ui-polish.md)
+
+---
+
+## 1. Tổng quan đối chiếu hai nền tảng
+
+Cả hai client dùng chung mô hình tài liệu, hành vi chỉnh sửa CRDT và thuật ngữ tiếng Việt, nhưng trình bày theo ngôn ngữ thiết kế native của từng hệ điều hành.
+
+| Thành phần | macOS (SwiftUI + AppKit) | Windows (WinUI 3 / Fluent 2) |
+| --- | --- | --- |
+| **Vật liệu & Cửa sổ** | `NavigationSplitView` 3 cột, Vibrancy sidebar, Unified Toolbar, accent vàng ấm (`#D9A31E` / `#FFD60A`) | `MicaBackdrop`, 3 cột tách bằng `CardStrokeColorDefaultBrush`, accent hệ thống Fluent (`#0067C0` / `#60CDFF`) |
+| **Cột 1 · Sidebar** | `min: 175pt`, `ideal: 220pt`. Đồng nhất tổ chức với Windows: bỏ nhóm *Thư viện* riêng, gom trực tiếp thành **Thư mục** (gồm *Tất cả ghi chú*, *Hộp thư*, *Đã xóa*, thư mục người dùng và Smart Folder) và **Tags** ngay bên dưới. Thao tác thư mục (*Thư mục mới*, *Thư mục con mới*, *Smart Folder mới*, *Đổi tên*, *Xóa*) qua menu chuột phải | `200px`. Không đặt các nút tạo/đổi tên thư mục ở đầu cột; tiêu đề **Thư mục** dùng cùng style gọn (`BodyStrongTextBlockStyle`) với **Tags**. Mọi thao tác quản lý thư mục (*Thư mục mới*, *Thư mục con mới*, *Smart Folder mới*, *Đổi tên*, *Xóa thư mục*) nằm trong menu chuột phải; *Tags* nằm ngay dưới danh sách thư mục trong cùng vùng cuộn (ẩn khi chưa có tag) |
+| **Cột 2 · Note List** | `min: 225pt`, `ideal: 285pt`. List View một cột cố định, thanh tìm kiếm + nút xóa ở đầu cột, nhóm *Đã ghim* / thời gian, tiêu đề 1 dòng + preview 1–2 dòng | `260px`. List View một cột cố định, ô `GlobalSearch` (dùng nút xóa nội tại của `TextBox` khi có chữ) và **icon Thêm ghi chú** nằm gọn trên **cùng 1 hàng** ở đầu cột (bỏ nút `✕` riêng và hàng `+ Ghi chú` cũ), tiêu đề 1 dòng + **preview đúng 1 dòng** rút gọn bằng dấu `…` |
+| **Cột 3 · Editor** | `NSTextView` TextKit 1 liền mạch (`maxWidth: 860pt`, padding ngang `24pt`), thanh trạng thái *Đã lưu* / đồng bộ ở đáy | `RichEditBox` liền mạch **tràn toàn bộ vùng Editor** (edge-to-edge, không bọc khung card thừa để tận dụng tối đa không gian), thanh công cụ **một hàng icon** (`32×32`) bên trái, `…` và `Cài đặt` ghim ở góc phải |
+| **Checklist** | Checkbox tròn theo Apple Notes | Checkbox vuông bo góc theo Fluent Design |
+| **Khóa ghi chú** | Mật khẩu + **Touch ID** (`LocalAuthentication`) | Mật khẩu + **Windows Hello** (`UserConsentVerifier`) |
+| **Quick Note** | Cửa sổ nổi (`⌘⇧N` trong app · `⌃⌥N` toàn cục) | Cửa sổ nổi (`Win+Alt+N` toàn cục) |
+
+---
+
+## 2. Mockup macOS (SwiftUI + AppKit / TextKit 1)
+
+### 2.1. Màn hình chính 3 cột — Light Mode (Cửa sổ rộng)
+
+![macOS Notes Light Mode 3-Pane Mockup](./images/macos-main-light.svg)
+
+**Điểm cần bám sát khi dựng UI:**
+- **Sidebar đồng nhất với Windows**: Bỏ nhóm *Thư viện* riêng; chỉ giữ hai nhóm chính là **Thư mục** (gồm *Tất cả ghi chú*, *Hộp thư*, *Đã xóa*, thư mục cá nhân và Smart Folder) và **Tags** ngay bên dưới. Thao tác quản lý thư mục mở qua menu chuột phải.
+- **Unified Toolbar**: Nhóm lệnh soạn thảo ngang hàng gồm *Ghi chú mới*, *Định dạng (`Aa`)*, *Kiểu đoạn*, *Danh sách*, *Checklist* và *Bảng*; nhóm tiện ích (*Tìm kiếm*, *Khóa*, *Đồng bộ*, *`…`*) đặt bên phải.
+- **Note List một cột**: Thanh tìm kiếm luôn cố định ở đỉnh cột (kể cả khi danh sách trống hoặc không có kết quả). Hàng đang chọn dùng màu nhấn hệ thống; biểu tượng ghim và khóa đặt cạnh tiêu đề.
+- **Single-Canvas Editor**: Không viền giữa các block. Dòng đầu là kiểu **Title** đậm lớn; đoạn văn, checklist tròn, bảng 3×3 có đường lưới mảnh + đệm ô và danh sách đánh số nằm chung một vùng nhập duy nhất.
+
+### 2.2. Màn hình chính — Dark Mode & Menu ngữ cảnh Bảng
+
+![macOS Notes Dark Mode & Table Context Menu Mockup](./images/macos-main-dark.svg)
+
+**Điểm cần bám sát khi dựng UI:**
+- **Dark Mode**: Nền editor `#1C1C1E`, danh sách `#202022`, sidebar `#252527`, màu nhấn vàng `#FFD60A` đảm bảo độ tương phản cao cho checkbox đã chọn, `#tag` và viền ô bảng đang sửa.
+- **Menu Bảng theo ngữ cảnh**: Khi con trỏ nằm trong một ô bảng hợp lệ, nút **Bảng** trên thanh công cụ mở danh sách thao tác ô (*Thêm hàng sau*, *Thêm cột sau*, *Xóa hàng*, *Xóa cột*). Khi con trỏ ở ngoài bảng, menu chỉ kích hoạt lệnh *Chèn bảng*.
+- **Đóng menu trả focus**: Chọn lệnh hoặc nhấn `Esc` phải trả focus và vùng chọn đúng về ô/đoạn tương ứng trong canvas.
+
+### 2.3. Các trạng thái quan trọng — Locked Note, Cửa sổ hẹp & Quick Note
+
+![macOS Key States: Locked Note, Compact Window, Quick Note](./images/macos-states-light.svg)
+
+- **Ghi chú khóa (Locked Note)**: Hiển thị tiêu đề ghi chú, gợi ý mật khẩu (nếu có) và hai thao tác *Touch ID* / *Nhập mật khẩu*. Không lộ nội dung xem trước trong danh sách.
+- **Cửa sổ hẹp (~820px)**: Thu gọn Sidebar thành 2 cột (Note List + Editor), giữ đủ các lệnh soạn thảo chính trên toolbar mà không cắt mất thao tác.
+- **Quick Note nổi**: Cửa sổ gọn nhẹ hỗ trợ ghi nhanh checklist và tag, tự đồng bộ trạng thái *Đã lưu* vào cùng kho SQLCipher.
+
+---
+
+## 3. Mockup Windows (WinUI 3 / Fluent Design 2)
+
+### 3.1. Màn hình chính 3 cột — Light Mode & Menu chuột phải thư mục
+
+![Windows 11 WinUI 3 Notes Light Mode 3-Pane Mockup](./images/windows-main-light.svg)
+
+**Điểm cần bám sát khi dựng UI:**
+- **Sidebar Mica tối giản**: Xóa các nút `+ Thư mục`, `+ Smart Folder` và `Đổi tên` ở đầu cột. Nhãn **Thư mục** dùng chung kiểu chữ và căn lề (`BodyStrongTextBlockStyle`) với **Tags** để đồng nhất thị giác và tăng diện tích hiển thị danh sách. Toàn bộ thao tác thư mục (*Thư mục mới*, *Thư mục con mới*, *Smart Folder mới*, *Đổi tên*, *Xóa thư mục*) mở qua **menu chuột phải** (`MenuFlyout`). Mục **Tags** nằm ngay dưới thư mục trong cùng `ScrollViewer` và ẩn khi chưa có tag.
+- **Note List**: Ô tìm kiếm và **nút icon Thêm ghi chú** nằm gọn trên **cùng 1 hàng** ở đầu cột (bỏ nút xóa `✕` bên ngoài và bỏ hàng `+ Ghi chú` riêng; xóa truy vấn dùng nút clear tích hợp bên trong ô nhập khi có văn bản). Mỗi hàng hiển thị tiêu đề 1 dòng, biểu tượng ghim/khóa và **đúng 1 dòng preview** cắt bằng `TextTrimming="CharacterEllipsis"`.
+- **Single-Row Icon Toolbar & Canvas tràn khung**: Một hàng icon `32×32` có `ToolTip` và `AutomationProperties.Name` gồm: *Kiểu đoạn*, *Danh sách*, *Checklist* (`ToggleButton`), *Bảng*, *B / I / U / S*, *Liên kết*, *Hoàn tác*, *Làm lại*; góc phải ghim `…` và *Cài đặt* (`⚙`). Vùng nội dung ghi chú **tràn hết chiều rộng/chiều cao Editor** (bỏ khung card bọc ngoài và padding thừa) giúp văn bản, checklist và bảng tận dụng tối đa không gian màn hình.
+
+### 3.2. Màn hình chính — Dark Mode & Flyout Cài đặt
+
+![Windows 11 WinUI 3 Notes Dark Mode & Settings Flyout Mockup](./images/windows-main-dark.svg)
+
+**Điểm cần bám sát khi dựng UI:**
+- **Dark Mode Fluent 2**: Sidebar Mica `#202020`, Note List `#272727`, vùng Editor tràn toàn khung `#1E1E1E` (không khung card bọc ngoài) tách nhẹ với thanh công cụ `#232323`, màu nhấn `#60CDFF`.
+- **Flyout Cài đặt (`⚙`)**: Gom tùy chọn *Tự sắp checklist*, trạng thái *Đồng bộ* E2EE cùng hai nút *Đồng bộ ngay* và *Tài khoản* vào một popover gọn ở góc trên phải.
+- **Chỉ báo đồng bộ**: Chỉ hiển thị cạnh menu `…` khi đang đồng bộ, có mục chờ outbox hoặc có lỗi; trạng thái tắt đồng bộ nằm bên trong *Cài đặt*.
+
+### 3.3. Các trạng thái quan trọng — Windows Hello, Cửa sổ hẹp (~814px) & Quick Note
+
+![Windows 11 Key States: Windows Hello, Compact Window, Quick Note](./images/windows-states-light.jpg)
+
+- **Ghi chú khóa (Windows Hello)**: Màn hình khóa đặt giữa vùng editor với nút chính *Mở khóa bằng Windows Hello* và nút phụ *Nhập mật khẩu*.
+- **Cửa sổ hẹp (~814px)**: Vùng icon định dạng bên trái cuộn ngang mượt (`ScrollViewer`), trong khi menu `…` và `Cài đặt` vẫn ghim cố định ở góc phải; danh sách ghi chú giữ preview 1 dòng gọn gàng.
+- **Quick Note nổi (`Win+Alt+N`)**: Cửa sổ nổi nhỏ gọn với checklist tương tác và nút tạo ghi chú nhanh.
+
+---
+
+## 4. Quy tắc Typography, Nhịp dòng & Bảng chung cho cả 2 nền tảng
+
+1. **Phân cấp kiểu chữ**:
+   - **Title** (dòng đầu ghi chú mới): cỡ lớn, đậm, khoảng cách sau đoạn tối đa `3 pt`.
+   - **Body, Danh sách, Checklist**: dùng chung cỡ chữ chuẩn, `0 pt` sau đoạn, thêm tối đa `1 pt` giữa các dòng tự xuống hàng. Một đoạn trống chiếm đúng chiều cao một dòng Body.
+2. **Danh sách & Checklist**:
+   - Dấu đầu dòng và đánh số căn thẳng phần nội dung ở dòng xuống hàng theo điểm tab sau ký hiệu đầu dòng.
+   - `Enter` nối mục mới, `Enter` trên mục trống thoát về Body, `Shift+Enter` xuống dòng phụ trong cùng mục.
+3. **Bảng trong canvas**:
+   - Đường lưới `1px` nhất quán, có đệm ô (`padding` ngang/dọc rõ ràng), văn bản dài tự xuống dòng, hỗ trợ gõ tiếng Việt Telex cạnh emoji.
+   - Ô đang chỉnh sửa hiển thị viền nhấn rõ ràng; lệnh *Thêm hàng sau* / *Thêm cột sau* giữ nguyên dữ liệu cũ và hỗ trợ hoàn tác/làm lại (`Undo/Redo`).

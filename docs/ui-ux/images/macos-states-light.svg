@@ -1,0 +1,180 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" width="1280" height="720">
+  <defs>
+    <style>
+      .font { font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif; }
+      .title { font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Helvetica Neue", sans-serif; }
+    </style>
+    <filter id="cardShadow" x="-12%" y="-12%" width="124%" height="130%">
+      <feDropShadow dx="0" dy="12" stdDeviation="16" flood-color="#000000" flood-opacity="0.14"/>
+    </filter>
+  </defs>
+
+  <!-- Presentation backdrop -->
+  <rect width="1280" height="720" fill="#F2F2F7"/>
+
+  <!-- ================= PANEL 1: LOCKED NOTE (TOUCH ID) ================= -->
+  <g filter="url(#cardShadow)">
+    <rect x="44" y="68" width="388" height="534" rx="14" fill="#FFFFFF" stroke="#D1D1D6" stroke-width="1"/>
+  </g>
+  <!-- Titlebar -->
+  <path d="M44 82 a14 14 0 0 1 14 -14 h360 a14 14 0 0 1 14 14 v30 h-388 z" fill="#F7F7F8"/>
+  <line x1="44" y1="112" x2="432" y2="112" stroke="#E5E5EA" stroke-width="1"/>
+  <circle cx="64" cy="90" r="5.5" fill="#FF5F57"/>
+  <circle cx="82" cy="90" r="5.5" fill="#FEBC2E"/>
+  <circle cx="100" cy="90" r="5.5" fill="#28C840"/>
+  <text x="238" y="95" class="font" fill="#3A3A3C" font-size="13" font-weight="600" text-anchor="middle">Notes</text>
+
+  <!-- Lock Content -->
+  <g class="font" text-anchor="middle">
+    <!-- Lock Icon -->
+    <rect x="218" y="230" width="40" height="32" rx="7" fill="none" stroke="#8E8E93" stroke-width="3"/>
+    <path d="M226 230 V218 A12 12 0 0 1 250 218 V230" fill="none" stroke="#8E8E93" stroke-width="3"/>
+    <circle cx="238" cy="245" r="3" fill="#8E8E93"/>
+    <line x1="238" y1="248" x2="238" y2="254" stroke="#8E8E93" stroke-width="2.5" stroke-linecap="round"/>
+
+    <text x="238" y="302" class="title" fill="#1C1C1E" font-size="19" font-weight="700">Tài khoản &amp; Khóa khôi phục</text>
+    <text x="238" y="328" fill="#636366" font-size="13">Ghi chú này được khóa cục bộ bằng mật khẩu.</text>
+    <text x="238" y="348" fill="#8E8E93" font-size="12.5">Gợi ý: Mật khẩu chính</text>
+
+    <!-- Buttons -->
+    <rect x="112" y="378" width="118" height="34" rx="8" fill="#D9A31E"/>
+    <text x="171" y="400" fill="#FFFFFF" font-size="13.5" font-weight="600">Touch ID</text>
+
+    <rect x="242" y="378" width="122" height="34" rx="8" fill="#F2F2F7" stroke="#D1D1D6" stroke-width="1"/>
+    <text x="303" y="400" fill="#1C1C1E" font-size="13.5" font-weight="500">Nhập mật khẩu</text>
+  </g>
+  <text x="238" y="644" class="font" fill="#1C1C1E" font-size="15.5" font-weight="600" text-anchor="middle">Trạng thái ghi chú khóa</text>
+  <text x="238" y="666" class="font" fill="#636366" font-size="13" text-anchor="middle">(Touch ID &amp; Mật khẩu)</text>
+
+  <!-- ================= PANEL 2: COMPACT WINDOW (~820px) ================= -->
+  <g filter="url(#cardShadow)">
+    <rect x="460" y="68" width="444" height="534" rx="14" fill="#FFFFFF" stroke="#D1D1D6" stroke-width="1"/>
+  </g>
+  <!-- Titlebar -->
+  <path d="M460 82 a14 14 0 0 1 14 -14 h416 a14 14 0 0 1 14 14 v30 h-444 z" fill="#F7F7F8"/>
+  <line x1="460" y1="112" x2="904" y2="112" stroke="#E5E5EA" stroke-width="1"/>
+  <circle cx="480" cy="90" r="5.5" fill="#FF5F57"/>
+  <circle cx="498" cy="90" r="5.5" fill="#FEBC2E"/>
+  <circle cx="516" cy="90" r="5.5" fill="#28C840"/>
+
+  <!-- Compact Toolbar Icons -->
+  <g stroke="#3A3A3C" stroke-width="1.4" fill="none">
+    <!-- Sidebar toggle -->
+    <rect x="538" y="82" width="16" height="13" rx="2"/>
+    <line x1="543" y1="82" x2="543" y2="95"/>
+    <!-- New note -->
+    <rect x="614" y="82" width="13" height="13" rx="2"/>
+    <line x1="621" y1="88" x2="629" y2="80"/>
+  </g>
+  <g class="font" fill="#1C1C1E" font-size="13" font-weight="500">
+    <text x="658" y="94">Aa</text>
+    <text x="692" y="94">¶</text>
+    <!-- List -->
+    <line x1="720" y1="85" x2="732" y2="85" stroke="#1C1C1E" stroke-width="1.4"/>
+    <line x1="720" y1="90" x2="732" y2="90" stroke="#1C1C1E" stroke-width="1.4"/>
+    <line x1="720" y1="95" x2="732" y2="95" stroke="#1C1C1E" stroke-width="1.4"/>
+    <!-- Checklist -->
+    <circle cx="754" cy="87" r="2.5" fill="none" stroke="#1C1C1E" stroke-width="1.3"/>
+    <circle cx="754" cy="94" r="2.5" fill="none" stroke="#1C1C1E" stroke-width="1.3"/>
+    <line x1="760" y1="87" x2="770" y2="87" stroke="#1C1C1E" stroke-width="1.3"/>
+    <line x1="760" y1="94" x2="770" y2="94" stroke="#1C1C1E" stroke-width="1.3"/>
+    <!-- Table -->
+    <rect x="786" y="83" width="15" height="12" rx="1.5" fill="none" stroke="#1C1C1E" stroke-width="1.3"/>
+    <line x1="786" y1="89" x2="801" y2="89" stroke="#1C1C1E" stroke-width="1.2"/>
+    <line x1="793.5" y1="83" x2="793.5" y2="95" stroke="#1C1C1E" stroke-width="1.2"/>
+    <!-- Search & More -->
+    <circle cx="848" cy="89" r="4.5" fill="none" stroke="#3A3A3C" stroke-width="1.4"/>
+    <line x1="851.5" y1="92.5" x2="855" y2="96" stroke="#3A3A3C" stroke-width="1.4"/>
+    <circle cx="875" cy="90" r="1.2" fill="#3A3A3C"/>
+    <circle cx="881" cy="90" r="1.2" fill="#3A3A3C"/>
+    <circle cx="887" cy="90" r="1.2" fill="#3A3A3C"/>
+  </g>
+
+  <!-- 2-pane split (Sidebar collapsed) -->
+  <rect x="460" y="112" width="178" height="490" fill="#FAFAFC"/>
+  <line x1="638" y1="112" x2="638" y2="602" stroke="#E5E5EA" stroke-width="1"/>
+
+  <!-- Compact Note List -->
+  <g class="font">
+    <rect x="470" y="124" width="158" height="26" rx="6" fill="#EBEBF0"/>
+    <text x="482" y="141" fill="#8E8E93" font-size="11.5">Tìm tất cả ghi chú</text>
+
+    <rect x="470" y="162" width="158" height="54" rx="7" fill="#D9A31E"/>
+    <text x="480" y="182" fill="#FFFFFF" font-size="12" font-weight="600">Kế hoạch phát hành...</text>
+    <text x="480" y="200" fill="#FFF7DF" font-size="11">09:30 Hoàn thiện...</text>
+
+    <text x="480" y="240" fill="#1C1C1E" font-size="12" font-weight="600">Tài khoản &amp; Khóa...</text>
+    <text x="480" y="257" fill="#8E8E93" font-size="11">08:45 Đã khóa</text>
+    <line x1="480" y1="270" x2="624" y2="270" stroke="#EBEBF0" stroke-width="1"/>
+
+    <text x="480" y="292" fill="#1C1C1E" font-size="12" font-weight="600">Tiêu chí nghiệm thu...</text>
+    <text x="480" y="309" fill="#8E8E93" font-size="11">08:10 Kiểm thử Telex...</text>
+    <line x1="480" y1="322" x2="624" y2="322" stroke="#EBEBF0" stroke-width="1"/>
+
+    <text x="480" y="344" fill="#1C1C1E" font-size="12" font-weight="600">Ghi chú họp E2EE</text>
+    <text x="480" y="361" fill="#8E8E93" font-size="11">Hôm qua Vòng đời...</text>
+  </g>
+
+  <!-- Compact Editor -->
+  <g class="font">
+    <text x="656" y="152" class="title" fill="#1C1C1E" font-size="18" font-weight="700">Kế hoạch phát hành</text>
+    <text x="656" y="178" fill="#3A3A3C" font-size="12.5">Đồng bộ trải nghiệm soạn thảo</text>
+    <text x="656" y="196" fill="#3A3A3C" font-size="12.5">trên macOS và Windows.</text>
+
+    <circle cx="663" cy="224" r="6" fill="#D9A31E"/>
+    <polyline points="660.5,224 662.5,226.5 666,222" fill="none" stroke="#FFFFFF" stroke-width="1.4" stroke-linecap="round"/>
+    <text x="677" y="228" fill="#8E8E93" font-size="12.5" text-decoration="line-through">Thanh công cụ một hàng</text>
+
+    <circle cx="663" cy="248" r="6" fill="none" stroke="#AEAEB2" stroke-width="1.4"/>
+    <text x="677" y="252" fill="#1C1C1E" font-size="12.5">Kiểm thử bảng trong canvas</text>
+
+    <!-- Compact Table -->
+    <rect x="656" y="274" width="228" height="72" rx="5" fill="#FFFFFF" stroke="#D1D1D6" stroke-width="1"/>
+    <line x1="656" y1="310" x2="884" y2="310" stroke="#D1D1D6" stroke-width="1"/>
+    <line x1="770" y1="274" x2="770" y2="346" stroke="#D1D1D6" stroke-width="1"/>
+    <text x="666" y="297" fill="#1C1C1E" font-size="12" font-weight="600">macOS</text>
+    <text x="780" y="297" fill="#1C1C1E" font-size="12" font-weight="600">Windows</text>
+    <text x="666" y="333" fill="#3A3A3C" font-size="12">TextKit 1 ✅</text>
+    <text x="780" y="333" fill="#3A3A3C" font-size="12">RichEdit ✅</text>
+
+    <line x1="638" y1="574" x2="904" y2="574" stroke="#EBEBF0" stroke-width="1"/>
+    <text x="890" y="592" fill="#8E8E93" font-size="11" text-anchor="end">Đã lưu</text>
+  </g>
+  <text x="682" y="644" class="font" fill="#1C1C1E" font-size="15.5" font-weight="600" text-anchor="middle">Cửa sổ hẹp (Compact ~820px)</text>
+  <text x="682" y="666" class="font" fill="#636366" font-size="13" text-anchor="middle">Thu gọn Sidebar · Giữ đủ lệnh chính</text>
+
+  <!-- ================= PANEL 3: FLOATING QUICK NOTE ================= -->
+  <g filter="url(#cardShadow)">
+    <rect x="932" y="138" width="304" height="394" rx="14" fill="#FFFFFF" stroke="#D1D1D6" stroke-width="1"/>
+  </g>
+  <path d="M932 152 a14 14 0 0 1 14 -14 h276 a14 14 0 0 1 14 14 v28 h-304 z" fill="#FBF9F2"/>
+  <line x1="932" y1="180" x2="1236" y2="180" stroke="#ECE6D4" stroke-width="1"/>
+  <circle cx="952" cy="159" r="5" fill="#FF5F57"/>
+  <circle cx="968" cy="159" r="5" fill="#FEBC2E"/>
+  <circle cx="984" cy="159" r="5" fill="#28C840"/>
+  <text x="1084" y="164" class="font" fill="#3A3A3C" font-size="12.5" font-weight="600" text-anchor="middle">Quick Note</text>
+
+  <g class="font">
+    <text x="956" y="218" class="title" fill="#1C1C1E" font-size="19" font-weight="700">Ý tưởng họp sáng</text>
+
+    <circle cx="964" cy="252" r="7" fill="#D9A31E"/>
+    <polyline points="961,252 963.5,254.5 967.5,249.5" fill="none" stroke="#FFFFFF" stroke-width="1.6" stroke-linecap="round"/>
+    <text x="980" y="257" fill="#8E8E93" font-size="13.5" text-decoration="line-through">Chốt giao diện màn hình khóa</text>
+
+    <circle cx="964" cy="284" r="7" fill="none" stroke="#AEAEB2" stroke-width="1.5"/>
+    <text x="980" y="289" fill="#1C1C1E" font-size="13.5">Kiểm tra thanh công cụ hẹp</text>
+
+    <circle cx="964" cy="316" r="7" fill="none" stroke="#AEAEB2" stroke-width="1.5"/>
+    <text x="980" y="321" fill="#1C1C1E" font-size="13.5">Xác nhận phím tắt ⌃⌥N</text>
+
+    <rect x="956" y="346" width="54" height="22" rx="5" fill="#FFF4D1"/>
+    <text x="965" y="361" fill="#B57B00" font-size="12" font-weight="500">#quick</text>
+
+    <!-- Bottom bar -->
+    <line x1="932" y1="494" x2="1236" y2="494" stroke="#EBEBF0" stroke-width="1"/>
+    <text x="952" y="516" fill="#D9A31E" font-size="12.5" font-weight="500">+ Ghi chú mới</text>
+    <text x="1216" y="516" fill="#8E8E93" font-size="11.5" text-anchor="end">Đã lưu</text>
+  </g>
+  <text x="1084" y="644" class="font" fill="#1C1C1E" font-size="15.5" font-weight="600" text-anchor="middle">Quick Note nổi</text>
+  <text x="1084" y="666" class="font" fill="#636366" font-size="13" text-anchor="middle">(⌘⇧N trong app · ⌃⌥N toàn cục)</text>
+</svg>

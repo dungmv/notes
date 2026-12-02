@@ -47,12 +47,12 @@ File cài là `target/macos-release/Notes-arm64.dmg`. Mở DMG và kéo `Notes.a
 Cần .NET SDK 11, Rust stable với target MSVC và công cụ C++ của Visual Studio Build Tools. Từ thư mục gốc của repo, build và mở Notes với kho thử riêng.
 
 ```powershell
-.\scripts\build-windows-core.ps1 -Run -StandaloneOutput target/windows-app -DataDirectory target/windows-dev-data
+.\scripts\run-windows.ps1
 ```
 
-Script build Rust DLL và mở `target/windows-app/Notes.exe` trực tiếp. Bỏ `-Run` nếu chỉ cần build. Bản standalone mặc định dùng `%LOCALAPPDATA%\Notes` khi bỏ `-DataDirectory`.
+Script build Rust DLL và ứng dụng WinUI, mở `target/windows-app/Notes.exe` và dùng lại kho ghi chú `target/windows-dev-data` giữa các lần chạy. Nếu cần chỉ build hoặc chọn kho khác, dùng `build-windows-core.ps1` với `-StandaloneOutput` và tùy chọn `-DataDirectory`. Kho mặc định của bản standalone khi bỏ `-DataDirectory` là `%LOCALAPPDATA%\Notes`.
 
-`-Run` dùng riêng sẽ mở bản packaged thông qua WinApp CLI. Nếu bước mở bản packaged báo `Access was denied` (`0x80070005`), dùng lệnh standalone ở trên. Để chạy lại bản standalone đã build với cùng kho thử:
+`-Run` dùng riêng với `build-windows-core.ps1` sẽ mở bản packaged thông qua WinApp CLI. Nếu bước mở bản packaged báo `Access was denied` (`0x80070005`), dùng `run-windows.ps1`. Để chạy lại bản standalone đã build với cùng kho thử:
 
 ```powershell
 $app = (Resolve-Path .\target\windows-app).Path

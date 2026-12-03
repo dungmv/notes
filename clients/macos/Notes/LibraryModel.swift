@@ -120,6 +120,7 @@ final class LibraryModel: ObservableObject {
     private var syncScheduled: Task<Void, Never>?
     private var lockDeadline: Date?
     weak var activeCanvas: CanvasTextView?
+    var onEditAcknowledged: (() -> Void)?
     private struct SelectionHistory {
         let before: NSRange?
         let after: (field: Field, offset: Int)?
@@ -275,6 +276,7 @@ final class LibraryModel: ObservableObject {
             let update: Update = try self.call("apply", [
                 "batch": ["revision": self.revision, "operations": operations]
             ])
+            self.onEditAcknowledged?()
             try self.acceptLocal(update, before: before, focus: newFocus)
         }
     }

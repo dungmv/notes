@@ -39,12 +39,15 @@ Tài liệu theo dõi và kiểm soát toàn bộ nợ kỹ thuật (technical d
 
 Ngày 01/12/2026, **TD-025** bổ sung việc kiểm tra native cho thanh công cụ, chỉ báo ô bảng, thêm hàng/cột, Title và phân cấp danh sách sau thay đổi UI/UX. Đã bổ sung ca `--verify-desktop`. Cần máy Apple Silicon có Xcode để build và chạy, cùng phiên desktop để xác nhận Telex và VoiceOver. [Kết quả UX.5](./tasks/desktop-ux-5-acceptance.md)
 
+Ngày 03/12/2026, **TD-025** đã có baseline Release cho đoạn, ô bảng, thêm hàng, commit marked text và thời gian AppKit vẽ vùng nhìn vào bitmap. Phép đo frame trên màn hình và kiểm chứng bàn phím Telex thật, lời đọc và rotor VoiceOver vẫn theo dõi khi nghiệm thu bản ứng viên. [MAC.TK2.1](./tasks/macos-textkit2-baseline.md) · [MAC.TK2.4](./tasks/macos-textkit2-acceptance.md)
+
 ---
 
 ## Resolved Technical Debt
 
 | ID | Khu vực / File | Mô tả | Cách đã xử lý | Ngày hoàn thành |
 | :--- | :--- | :--- | :--- | :--- |
+| TD-033 | [Kiểm chứng canvas macOS](../clients/macos/Notes/DesktopVerification.swift) | Release arm64 tại `66ab3d7` dừng ở assertion projection. Kiểm tra vẫn mong marker có hai dấu cách sau khi canvas chuyển sang tab. Ưu tiên Medium. Mục macOS từng dùng mã TD-029, trùng với mục WinUI đã đóng. | **Resolved.** Đồng bộ kỳ vọng marker với projection, xác nhận offset UTF-16 và chạy thành công toàn bộ `--verify-desktop` với Rust core và app build mới. [MAC.TK2.1](./tasks/macos-textkit2-baseline.md) | 2026-12-03 |
 | TD-029 | [Xóa thư mục WinUI](./tasks/windows-mockup-folder-deletion.md) | Core thiếu giao dịch xóa thư mục và hợp đồng đồng bộ cho thiết bị offline. | **Resolved.** Giao dịch ghi dấu xóa, giữ ghi chú và cây con. Rust, C ABI, menu WinUI và M3 HTTP hai thiết bị đã qua kiểm thử. | 2026-12-02 |
 | TD-030 | [Nghiệm thu UI.2](./tasks/desktop-mockup-windows-shell-and-settings.md) | Thiếu ảnh theme sáng và kiểm tra đầu vào thật do WinApp CLI trả lỗi `SendInput`. | **Resolved.** Đã chụp hai theme, thử chuột phải, Shift+F10, Esc và tạo thư mục con trong phiên Windows tương tác. | 2026-12-02 |
 | TD-027 | [Chỉ báo đồng bộ WinUI](../clients/windows/Notes/MainPage.Sync.cs) | Listener của harness M3 trả lỗi `HttpListenerException (6)` trong sandbox. | **Resolved.** Chạy loopback ngoài sandbox, M3 đạt 6/6. Ca có outbox, HTTP 503, mất kết nối và retry kiểm tra đúng chỉ báo. [Kết quả M3](../target/windows-ui2-m3-verified-165417/m3-winui-acceptance.json) | 2026-12-02 |

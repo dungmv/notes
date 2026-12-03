@@ -779,7 +779,11 @@ struct NoteCanvas: NSViewRepresentable {
     @ObservedObject var model: LibraryModel
 
     func makeNSView(context: Context) -> NSScrollView {
-        let scroll = NSScrollView()
+        Self.makeScrollView(model: model)
+    }
+
+    static func makeScrollView(model: LibraryModel, frame: CGRect = .zero) -> NSScrollView {
+        let scroll = NSScrollView(frame: frame)
         scroll.hasVerticalScroller = true
         scroll.drawsBackground = false
         let view = Self.makeTextView(model: model)

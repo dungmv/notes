@@ -1,6 +1,33 @@
 import AppKit
 import NotesCore
 
+@MainActor
+final class TextKit2Verification: NSObject {
+    private let view: NSTextView
+    private var switchedLayoutManager = false
+
+    init(view: NSTextView) {
+        self.view = view
+        super.init()
+        NotificationCenter.default.addObserver(self, selector: #selector(willSwitchLayoutManager(_:)),
+                                               name: NSTextView.willSwitchToNSLayoutManagerNotification,
+                                               object: view)
+    }
+
+    @objc private func willSwitchLayoutManager(_ notification: Notification) {
+        switchedLayoutManager = true
+    }
+
+    func check(_ stage: String) throws {
+        if switchedLayoutManager {
+            throw NoteError(message: "TextKit 2 chuyển sang TextKit 1 ở bước \(stage).", code: "textkit_fallback")
+        }
+        guard view.textLayoutManager != nil else {
+            throw NoteError(message: "Thiếu NSTextLayoutManager ở bước \(stage).", code: "textkit_inactive")
+        }
+    }
+}
+
 enum DesktopVerification {
     @MainActor
     static func verifyLongNote() throws {
@@ -17,13 +44,22 @@ enum DesktopVerification {
         let note = try required(imported.first, "fixture ghi chú dài")
         let model = LibraryModel(root: root, session: session)
         let clock = ContinuousClock()
+        let viewport = CGRect(x: 0, y: 0, width: 720, height: 500)
+        let window = NSWindow(contentRect: viewport, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
         let openedAt = clock.now
         model.open(note)
-        let view = NoteCanvas.makeTextView(model: model)
-        view.frame = CGRect(x: 0, y: 0, width: 720, height: 500)
-        model.activeCanvas = view
-        view.refresh()
+        let scroll = NoteCanvas.makeScrollView(model: model, frame: viewport)
+        window.contentView = scroll
+        let view = try required(scroll.documentView as? CanvasTextView, "editor ghi chú dài")
         let open = openedAt.duration(to: clock.now)
+        let frame = try required(scroll.bitmapImageRepForCachingDisplay(in: scroll.bounds), "bitmap viewport")
+        // Render the viewport synchronously without involving the window server's presentation timing.
+        func drawViewport() { scroll.cacheDisplay(in: scroll.bounds, to: frame) }
+        drawViewport()
+        let firstFrame = openedAt.duration(to: clock.now)
+        try check(view.textLayoutManager == nil, "Ghi chú dài dùng TextKit 1.")
         let manager = try required(view.layoutManager, "layout TextKit 1")
         let container = try required(view.textContainer, "container TextKit 1")
         let layoutAt = clock.now
@@ -33,48 +69,95 @@ enum DesktopVerification {
         try check(baseline.count == 2_000, "Fixture có đủ 2.000 block.")
         let middle = baseline.count / 2
         let original = try required(baseline[middle].content?.text, "đoạn giữa fixture")
-        var inputSamples: [Double] = []
-        var layoutSamples: [Double] = []
+        var acknowledged: ContinuousClock.Instant?
+        model.onEditAcknowledged = { acknowledged = clock.now }
         func ms(_ duration: Duration) -> Double {
             let (seconds, attoseconds) = duration.components
             return Double(seconds) * 1_000 + Double(attoseconds) / 1e15
         }
 
-        for index in 0..<45 {
-            let line = view.projection.lines[middle]
-            let range = NSRange(location: line.end - (index % 2 == 0 ? 0 : 1), length: index % 2)
-            view.setSelectedRange(range)
-            let before = clock.now
-            if index % 2 == 0 { view.insertText("!", replacementRange: range) }
-            else { view.deleteBackward(nil) }
-            let saved = clock.now
-            manager.ensureLayout(for: container)
-            let laidOut = clock.now
-            try check(!model.pending && model.blocks[middle].content?.text == (index % 2 == 0 ? original + "!" : original),
-                      "Chỉnh sửa ghi chú dài qua đường lưu thư viện.")
-            if index >= 5 {
-                inputSamples.append(ms(before.duration(to: saved)))
-                layoutSamples.append(ms(saved.duration(to: laidOut)))
-            }
-        }
-        try check(view.string.utf16.elementsEqual(view.projection.display.string.utf16),
-                  "TextKit và vị trí UTF-16 khớp sau các sửa đổi gia tăng.")
-        let persisted: Snapshot = try request(session, "open_note", fields(note))
-        try check(persisted.blocks == model.blocks, "Mở lại giữ đủ dữ liệu của ghi chú dài.")
         func summary(_ values: [Double]) -> String {
             let sorted = values.sorted()
             func percentile(_ p: Double) -> Double { sorted[Int(ceil(p * Double(sorted.count))) - 1] }
             return String(format: "p50=%.2f ms p95=%.2f ms (n=%d)", percentile(0.5), percentile(0.95), sorted.count)
         }
+        func measure(_ label: String, prepare: () throws -> Void, edit: () -> Void,
+                     validate: () throws -> Void) throws {
+            var ackSamples: [Double] = []
+            var projectionSamples: [Double] = []
+            var editSamples: [Double] = []
+            var layoutSamples: [Double] = []
+            var drawSamples: [Double] = []
+            for index in 0..<45 {
+                try prepare()
+                acknowledged = nil
+                let started = clock.now
+                edit()
+                let projected = clock.now
+                let ack = try required(acknowledged, "Thiếu ACK cho \(label).")
+                manager.ensureLayout(for: container)
+                let laidOut = clock.now
+                drawViewport()
+                let drawn = clock.now
+                try check(!model.pending && view.string.utf16.elementsEqual(view.projection.display.string.utf16),
+                          "Nội dung, UTF-16 và trạng thái lưu của \(label).")
+                try validate()
+                if index >= 5 {
+                    ackSamples.append(ms(started.duration(to: ack)))
+                    projectionSamples.append(ms(ack.duration(to: projected)))
+                    editSamples.append(ms(started.duration(to: projected)))
+                    layoutSamples.append(ms(projected.duration(to: laidOut)))
+                    drawSamples.append(ms(laidOut.duration(to: drawn)))
+                }
+                model.history(redo: false)
+            }
+            print("\(label): input → ACK \(summary(ackSamples)); ACK → projection \(summary(projectionSamples))")
+            print("  Input → projection \(summary(editSamples)); layout \(summary(layoutSamples)); viewport draw \(summary(drawSamples))")
+        }
+        func selectEnd(of field: Field) throws {
+            let line = try required(view.projection.lines.first { $0.field == field }, "Dòng đo \(field).")
+            view.setSelectedRange(NSRange(location: line.end, length: 0))
+            view.scrollRangeToVisible(view.selectedRange())
+        }
+        func edit(_ text: String) { view.insertText(text, replacementRange: NSRange(location: NSNotFound, length: 0)) }
+
         print("Fixture: \(text.utf8.count) UTF-8 bytes, \(baseline.count) blocks")
-        print(String(format: "Open and project: %.2f ms; initial full layout: %.2f ms", ms(open), ms(layout)))
-        print("Edit through synchronous save and projection: \(summary(inputSamples))")
-        print("Additional full layout after edit: \(summary(layoutSamples))")
+        print(String(format: "Open and project: %.2f ms; first viewport draw: %.2f ms; remaining full layout: %.2f ms",
+                     ms(open), ms(firstFrame), ms(layout)))
+        let paragraph = Field(id: baseline[middle].id)
+        try measure("Paragraph", prepare: { try selectEnd(of: paragraph) }, edit: { edit("!") }, validate: {
+            try check(model.blocks[middle].content?.text == original + "!", "Sửa đúng đoạn.")
+        })
+        try selectEnd(of: paragraph)
+        view.insertTable()
+        let table = try required(model.blocks.first { $0.kind == "table" }?.id, "Bảng trong fixture hiệu năng.")
+        let cell = Field(id: table, row: 0, column: 0)
+        func cellText() -> String? { model.blocks.first { $0.id == table }?.rows?.first?.first?.text }
+        try selectEnd(of: cell)
+        edit("Ô 😀")
+        try measure("Table cell", prepare: { try selectEnd(of: cell) }, edit: { edit("!") }, validate: {
+            try check(cellText() == "Ô 😀!", "Sửa đúng ô.")
+        })
+        try measure("Insert table row", prepare: { try selectEnd(of: cell) },
+                    edit: { view.addTableDimension(cell, row: true) }, validate: {
+            try check(model.blocks.first { $0.id == table }?.rows?.count == 3, "Thêm đúng hàng.")
+        })
+        let nativeRange = NSRange(location: NSNotFound, length: 0)
+        try measure("Commit IME in cell", prepare: {
+            try selectEnd(of: cell)
+            view.setMarkedText("Tieng", selectedRange: NSRange(location: 5, length: 0), replacementRange: nativeRange)
+            try check(view.hasMarkedText() && cellText() == "Ô 😀", "Giữ dữ liệu trong lúc có marked text.")
+        }, edit: { edit("Tiếng Việt") }, validate: {
+            try check(!view.hasMarkedText() && cellText() == "Ô 😀Tiếng Việt", "Commit IME đúng ô.")
+        })
+        let persisted: Snapshot = try request(session, "open_note", fields(note))
+        try check(persisted.blocks == model.blocks, "Mở lại giữ đủ dữ liệu của ghi chú dài.")
     }
 
     @MainActor
     static func run(fixture: URL) throws {
         try verifyCanvasSpacing()
+        try verifyTextKit2SwitchDetection()
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("notes-macos-" + UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -134,6 +217,19 @@ enum DesktopVerification {
         let header = try Data(contentsOf: root.appendingPathComponent("notes.sqlite3")).prefix(16)
         try check(header != Data("SQLite format 3\0".utf8), "SQLCipher trên đĩa")
         print("PASS Locked Notes, SQLCipher")
+    }
+
+    @MainActor
+    private static func verifyTextKit2SwitchDetection() throws {
+        let view = NSTextView(usingTextLayoutManager: true)
+        let verification = TextKit2Verification(view: view)
+        try verification.check("trước khi nạp nội dung")
+        view.string = "Tiếng Việt 😀"
+        try verification.check("sau khi nạp nội dung")
+        // Force compatibility mode on this isolated test view to verify notification delivery.
+        _ = view.layoutManager
+        try expectError("textkit_fallback") { try verification.check("sau khi truy cập layoutManager") }
+        print("PASS TextKit 2 detection before/after content and on compatibility switch")
     }
 
     @MainActor
@@ -213,8 +309,13 @@ enum DesktopVerification {
             block("check", "Một việc", kind: "checklist"),
             block("title", "Tiêu đề", kind: "styled", style: "title"), block("end", "")
         ])
-        try check(projection.display.string == "\(body)\n\n1.  Mục một\n2.  Mục hai\n☐  Một việc\nTiêu đề\n",
-                  "giữ dấu xuống dòng, marker và offset của canvas")
+        try check(projection.display.string == "\(body)\n\n1.\tMục một\n2.\tMục hai\n☐\tMột việc\nTiêu đề\n",
+                  "giữ dấu xuống dòng và marker của canvas")
+        let display = projection.display.string as NSString
+        for (id, text) in [("first", "Mục một"), ("second", "Mục hai"), ("check", "Một việc")] {
+            let line = try required(projection.lines.first { $0.field.id == id }, "Dòng danh sách \(id)")
+            try check(line.textStart == display.range(of: text).location, "Vị trí UTF-16 của mục \(id)")
+        }
         for line in projection.lines.dropLast() {
             let style = projection.display.attribute(.paragraphStyle, at: line.start, effectiveRange: nil) as? NSParagraphStyle
             try check(style?.lineSpacing == 1 && style?.paragraphSpacing == (line.style == "title" ? 3 : 0),
@@ -246,6 +347,7 @@ enum DesktopVerification {
         let model = LibraryModel(root: root, session: session)
         model.open(note)
         let view = NoteCanvas.makeTextView(model: model)
+        try check(view.textLayoutManager == nil, "Editor thư viện khởi tạo bằng TextKit 1.")
         model.activeCanvas = view
         view.refresh()
         let original = model.blocks

@@ -53,18 +53,18 @@
       <line x1="244" y1="50" x2="244" y2="65"/>
     </g>
 
-    <!-- New Note in middle toolbar -->
+    <!-- New Note above the editor -->
     <g stroke="#AEAEB2" stroke-width="1.5" fill="none">
-      <rect x="524" y="50" width="15" height="15" rx="2.5"/>
-      <path d="M532 57 L541 48" stroke-linecap="round"/>
+      <rect x="576" y="50" width="15" height="15" rx="2.5"/>
+      <path d="M584 57 L593 48" stroke-linecap="round"/>
     </g>
 
     <!-- Editor Toolbar Icons -->
     <g class="font" fill="#E5E5EA" font-size="14" font-weight="500">
       <!-- Aa (Định dạng) -->
-      <text x="588" y="63">Aa</text>
+      <text x="614" y="63">Aa</text>
       <!-- Kiểu đoạn (Paragraph) -->
-      <text x="632" y="63" font-size="15">¶</text>
+      <text x="649" y="63" font-size="15">¶</text>
       <!-- Danh sách (List) -->
       <g stroke="#E5E5EA" stroke-width="1.6" stroke-linecap="round">
         <line x1="674" y1="53" x2="688" y2="53"/>
@@ -94,31 +94,36 @@
 
     <!-- Right utility icons in toolbar -->
     <g stroke="#AEAEB2" stroke-width="1.5" fill="none">
-      <!-- Search -->
-      <circle cx="1076" cy="57" r="5.5"/>
-      <line x1="1080" y1="61" x2="1084" y2="65" stroke-linecap="round"/>
       <!-- Lock -->
-      <rect x="1110" y="56" width="11" height="9" rx="2"/>
-      <path d="M1112.5 56 V53 A3 3 0 0 1 1118.5 53 V56"/>
+      <rect x="926" y="56" width="11" height="9" rx="2"/>
+      <path d="M928.5 56 V53 A3 3 0 0 1 934.5 53 V56"/>
       <!-- Sync -->
-      <path d="M1152 53 A6 6 0 1 1 1146 59" stroke-linecap="round"/>
-      <polyline points="1152,50 1152,54 1148,54" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M968 53 A6 6 0 1 1 962 59" stroke-linecap="round"/>
+      <polyline points="968,50 968,54 964,54" stroke-linecap="round" stroke-linejoin="round"/>
       <!-- More (...) -->
-      <circle cx="1186" cy="58" r="1.3" fill="#AEAEB2"/>
-      <circle cx="1192" cy="58" r="1.3" fill="#AEAEB2"/>
-      <circle cx="1198" cy="58" r="1.3" fill="#AEAEB2"/>
+      <circle cx="1002" cy="58" r="1.3" fill="#AEAEB2"/>
+      <circle cx="1008" cy="58" r="1.3" fill="#AEAEB2"/>
+      <circle cx="1014" cy="58" r="1.3" fill="#AEAEB2"/>
+    </g>
+
+    <!-- Global search input in the titlebar -->
+    <g class="font">
+      <rect x="1028" y="44" width="192" height="28" rx="7" fill="#2C2C2E" stroke="#505054" stroke-width="1"/>
+      <circle cx="1043" cy="57" r="4.5" fill="none" stroke="#AEAEB2" stroke-width="1.4"/>
+      <line x1="1046.5" y1="60.5" x2="1050" y2="64" stroke="#AEAEB2" stroke-width="1.4" stroke-linecap="round"/>
+      <text x="1058" y="62" fill="#AEAEB2" font-size="13">Tìm tất cả ghi chú</text>
     </g>
 
     <!-- SIDEBAR CONTENT (UNIFIED WITH WINDOWS: THƯ MỤC + TAGS, NO THƯ VIỆN) -->
     <g class="font">
       <text x="64" y="106" fill="#8E8E93" font-size="11.5" font-weight="600">Thư mục</text>
       <!-- Selected item: Tất cả ghi chú -->
-      <rect x="56" y="114" width="202" height="30" rx="7" fill="#52461B"/>
-      <rect x="66" y="122" width="13" height="14" rx="2" fill="none" stroke="#FFD60A" stroke-width="1.4"/>
-      <line x1="69" y1="126" x2="76" y2="126" stroke="#FFD60A" stroke-width="1.2"/>
-      <line x1="69" y1="130" x2="76" y2="130" stroke="#FFD60A" stroke-width="1.2"/>
+      <rect x="56" y="114" width="202" height="30" rx="7" fill="#806B34"/>
+      <rect x="66" y="122" width="13" height="14" rx="2" fill="none" stroke="#FFF1C2" stroke-width="1.4"/>
+      <line x1="69" y1="126" x2="76" y2="126" stroke="#FFF1C2" stroke-width="1.2"/>
+      <line x1="69" y1="130" x2="76" y2="130" stroke="#FFF1C2" stroke-width="1.2"/>
       <text x="88" y="134" fill="#FFFFFF" font-size="13.5" font-weight="500">Tất cả ghi chú</text>
-      <text x="236" y="134" fill="#FFD60A" font-size="12" text-anchor="end">12</text>
+      <text x="236" y="134" fill="#FFF1C2" font-size="12" text-anchor="end">12</text>
 
       <!-- Hộp thư -->
       <rect x="66" y="154" width="14" height="11" rx="2" fill="none" stroke="#FFD60A" stroke-width="1.4"/>
@@ -146,7 +151,7 @@
       <text x="64" y="356" fill="#8E8E93" font-size="11.5" font-weight="600">Tags</text>
       <rect x="62" y="368" width="58" height="24" rx="12" fill="#323236"/>
       <text x="74" y="384" fill="#E5E5EA" font-size="12.5">#work</text>
-      <rect x="126" y="368" width="46" height="24" rx="12" fill="#52461B" stroke="#FFD60A" stroke-width="1"/>
+      <rect x="126" y="368" width="46" height="24" rx="12" fill="#6F5B2D" stroke="#FFD60A" stroke-width="1"/>
       <text x="137" y="384" fill="#FFD60A" font-size="12.5" font-weight="500">#ux</text>
       <rect x="178" y="368" width="58" height="24" rx="12" fill="#323236"/>
       <text x="190" y="384" fill="#E5E5EA" font-size="12.5">#sync</text>
@@ -154,44 +159,38 @@
 
     <!-- NOTE LIST CONTENT -->
     <g class="font">
-      <!-- Fixed Search bar -->
-      <rect x="284" y="96" width="262" height="30" rx="7" fill="#2C2C2E" stroke="#3A3A3C" stroke-width="1"/>
-      <circle cx="299" cy="111" r="4.5" fill="none" stroke="#8E8E93" stroke-width="1.4"/>
-      <line x1="302.5" y1="114.5" x2="306" y2="118" stroke="#8E8E93" stroke-width="1.4" stroke-linecap="round"/>
-      <text x="313" y="115" fill="#8E8E93" font-size="13">Tìm tất cả ghi chú</text>
-
       <!-- Đã ghim -->
-      <text x="292" y="150" fill="#8E8E93" font-size="11.5" font-weight="600">Đã ghim</text>
+      <text x="292" y="110" fill="#8E8E93" font-size="11.5" font-weight="600">Đã ghim</text>
 
       <!-- Selected Note Row -->
-      <rect x="282" y="160" width="266" height="66" rx="9" fill="#5C4E1F"/>
-      <text x="296" y="182" fill="#FFFFFF" font-size="13.5" font-weight="600">Kế hoạch phát hành Notes Desk...</text>
-      <text x="296" y="201" fill="#F2E7B8" font-size="12">09:30  Tập trung đồng bộ trải nghiệm...</text>
-      <text x="296" y="216" fill="#D5C68C" font-size="11.5">Dự án Notes</text>
+      <rect x="282" y="120" width="266" height="66" rx="9" fill="#F5D66D"/>
+      <text x="296" y="142" fill="#1C1C1E" font-size="13.5" font-weight="600">Kế hoạch phát hành Notes Desk...</text>
+      <text x="296" y="161" fill="#453712" font-size="12">09:30  Tập trung đồng bộ trải nghiệm...</text>
+      <text x="296" y="176" fill="#5A4717" font-size="11.5">Dự án Notes</text>
 
       <!-- Hôm nay -->
-      <text x="292" y="252" fill="#8E8E93" font-size="11.5" font-weight="600">Hôm nay</text>
+      <text x="292" y="212" fill="#8E8E93" font-size="11.5" font-weight="600">Hôm nay</text>
 
       <!-- Row 2 (Locked) -->
-      <text x="296" y="278" fill="#E5E5EA" font-size="13.5" font-weight="600">Tài khoản &amp; Khóa khôi phục</text>
-      <rect x="524" y="268" width="9" height="8" rx="1.5" fill="none" stroke="#AEAEB2" stroke-width="1.3"/>
-      <path d="M526 268 V265.5 A2.5 2.5 0 0 1 531 265.5 V268" fill="none" stroke="#AEAEB2" stroke-width="1.3"/>
-      <text x="296" y="297" fill="#8E8E93" font-size="12">08:45  Đã khóa</text>
-      <line x1="296" y1="312" x2="544" y2="312" stroke="#2C2C2E" stroke-width="1"/>
+      <text x="296" y="238" fill="#E5E5EA" font-size="13.5" font-weight="600">Tài khoản &amp; Khóa khôi phục</text>
+      <rect x="524" y="228" width="9" height="8" rx="1.5" fill="none" stroke="#AEAEB2" stroke-width="1.3"/>
+      <path d="M526 228 V225.5 A2.5 2.5 0 0 1 531 225.5 V228" fill="none" stroke="#AEAEB2" stroke-width="1.3"/>
+      <text x="296" y="257" fill="#8E8E93" font-size="12">08:45  Đã khóa</text>
+      <line x1="296" y1="272" x2="544" y2="272" stroke="#2C2C2E" stroke-width="1"/>
 
       <!-- Row 3 -->
-      <text x="296" y="336" fill="#E5E5EA" font-size="13.5" font-weight="600">Tiêu chí nghiệm thu M2 &amp; UX</text>
-      <text x="296" y="355" fill="#8E8E93" font-size="12">08:10  Kiểm thử Telex cạnh emoji và...</text>
-      <line x1="296" y1="370" x2="544" y2="370" stroke="#2C2C2E" stroke-width="1"/>
+      <text x="296" y="296" fill="#E5E5EA" font-size="13.5" font-weight="600">Tiêu chí nghiệm thu M2 &amp; UX</text>
+      <text x="296" y="315" fill="#8E8E93" font-size="12">08:10  Kiểm thử Telex cạnh emoji và...</text>
+      <line x1="296" y1="330" x2="544" y2="330" stroke="#2C2C2E" stroke-width="1"/>
 
       <!-- Row 4 -->
-      <text x="296" y="394" fill="#E5E5EA" font-size="13.5" font-weight="600">Ghi chú họp kiến trúc E2EE</text>
-      <text x="296" y="413" fill="#8E8E93" font-size="12">Hôm qua  Xác nhận vòng đời khóa trên...</text>
-      <line x1="296" y1="428" x2="544" y2="428" stroke="#2C2C2E" stroke-width="1"/>
+      <text x="296" y="354" fill="#E5E5EA" font-size="13.5" font-weight="600">Ghi chú họp kiến trúc E2EE</text>
+      <text x="296" y="373" fill="#8E8E93" font-size="12">Hôm qua  Xác nhận vòng đời khóa trên...</text>
+      <line x1="296" y1="388" x2="544" y2="388" stroke="#2C2C2E" stroke-width="1"/>
 
       <!-- Row 5 -->
-      <text x="296" y="452" fill="#E5E5EA" font-size="13.5" font-weight="600">Ý tưởng Quick Note đa nền tảng</text>
-      <text x="296" y="471" fill="#8E8E93" font-size="12">30/11  Phím tắt toàn cục ⌃⌥N và Win+...</text>
+      <text x="296" y="412" fill="#E5E5EA" font-size="13.5" font-weight="600">Ý tưởng Quick Note đa nền tảng</text>
+      <text x="296" y="431" fill="#8E8E93" font-size="12">30/11  Phím tắt toàn cục ⌃⌥N và Win+...</text>
     </g>
 
     <!-- EDITOR CONTENT (Single Canvas) -->

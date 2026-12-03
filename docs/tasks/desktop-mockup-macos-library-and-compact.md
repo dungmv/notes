@@ -13,8 +13,8 @@ Hoàn thiện bố cục SwiftUI/AppKit ở hai theme. Tổ chức lại sidebar
 ## Tiêu chí nghiệm thu
 
 - [ ] Sidebar Vibrancy có nhóm **Thư mục** chứa Tất cả ghi chú, Hộp thư, Đã xóa, thư mục người dùng và Smart Folder, với **Tags** ngay dưới. Menu ngữ cảnh cho phép tạo thư mục, tạo thư mục con, tạo Smart Folder, đổi tên và xóa ở ngữ cảnh hợp lệ.
-- [ ] Danh sách một cột có nhóm ghim và theo thời gian, tiêu đề một dòng, preview 1–2 dòng, biểu tượng ghim/khóa cùng hàng và màu nhấn ở hàng đang chọn. Tìm kiếm và xóa truy vấn truy cập được ở đầu cột, kể cả khi danh sách trống.
-- [ ] Unified Toolbar tách nhóm soạn thảo và nhóm tiện ích theo mockup. Canvas giữ chiều rộng tối đa 860 pt và đệm ngang 24 pt theo đặc tả thiết kế, có chỉ báo lưu/đồng bộ ở đáy. Đối chiếu Vibrancy, màu nhấn vàng, Title, checklist tròn và bảng ở hai theme.
+- [ ] Danh sách một cột có nhóm ghim và theo thời gian, tiêu đề một dòng, preview 1–2 dòng, biểu tượng ghim/khóa cùng hàng và nền vàng sáng ở ghi chú đang chọn theo từng theme. Tìm kiếm và xóa truy vấn truy cập được trên thanh tiêu đề, kể cả khi danh sách trống.
+- [ ] Unified Toolbar tách nhóm soạn thảo và nhóm tiện ích theo mockup, đặt nút Ghi chú mới ở đầu nhóm lệnh phía trên canvas. Canvas giữ chiều rộng tối đa 860 pt và đệm ngang 24 pt theo đặc tả thiết kế, có chỉ báo lưu/đồng bộ ở đáy. Đối chiếu Vibrancy, màu nhấn vàng, Title, checklist tròn và bảng ở hai theme.
 - [ ] Ở khoảng 820 px, hiển thị danh sách và editor, mở lại được sidebar và vẫn truy cập các lệnh chính. Đổi kích thước qua ngưỡng hẹp giữ ghi chú đang mở, văn bản truy vấn và vùng chọn editor khi đang soạn.
 
 ## Tiến độ ngày 03/12/2026
@@ -25,3 +25,4 @@ Hoàn thiện bố cục SwiftUI/AppKit ở hai theme. Tổ chức lại sidebar
 - Đã đối chiếu theme tối với bản thử đặt `darkAqua` riêng trong tiến trình. Menu Bảng hiện Chèn bảng ở đoạn văn, bốn lệnh thêm/xóa khi ở trong ô, và Esc giữ vị trí nhập trong ô.
 - `--verify-desktop` đạt với Title, checklist, thêm/xóa hàng và cột, chọn ô còn lại sau xóa, undo/redo và mở lại từ SQLCipher.
 - Nghiệm thu còn lại gồm lưu bộ ảnh, thao tác bàn phím ở menu thư mục, lọc tag và các ca đổi kích thước với vùng chọn có nội dung. Theo dõi ở [UI.4](./desktop-mockup-native-acceptance.md) và [TD-036](../technical-debt.md#active-technical-debt).
+- Mockup cập nhật vị trí tìm kiếm, nút Ghi chú mới và màu chọn theo [task thiết kế macOS](./macos-mockup-titlebar-selection.md). Kiểm tra lại các tiêu chí bố cục tương ứng khi áp dụng vào ứng dụng native.

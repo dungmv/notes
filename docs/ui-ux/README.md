@@ -8,6 +8,7 @@ Tài liệu này tổng hợp bộ mockup giao diện chuẩn và quy ước thi
 > - [Kế hoạch cải thiện UI/UX desktop](../plans/20261201140657-desktop-ui-ux.md)
 > - [Task UX.1 · Khảo sát và thiết kế desktop](../tasks/desktop-ux-1-baseline-and-design.md)
 > - [Task chỉnh giao diện Windows theo phản hồi](../tasks/windows-notes-ui-polish.md)
+> - [Task cập nhật mockup thanh tiêu đề và màu chọn trên macOS](../tasks/macos-mockup-titlebar-selection.md)
 
 ---
 
@@ -19,7 +20,7 @@ Cả hai client dùng chung mô hình tài liệu, hành vi chỉnh sửa CRDT v
 | --- | --- | --- |
 | **Vật liệu & Cửa sổ** | `NavigationSplitView` 3 cột, Vibrancy sidebar, Unified Toolbar, accent vàng ấm (`#D9A31E` / `#FFD60A`) | `MicaBackdrop`, 3 cột tách bằng `CardStrokeColorDefaultBrush`, accent hệ thống Fluent (`#0067C0` / `#60CDFF`) |
 | **Cột 1 · Sidebar** | `min: 175pt`, `ideal: 220pt`. Đồng nhất tổ chức với Windows: bỏ nhóm *Thư viện* riêng, gom trực tiếp thành **Thư mục** (gồm *Tất cả ghi chú*, *Hộp thư*, *Đã xóa*, thư mục người dùng và Smart Folder) và **Tags** ngay bên dưới. Thao tác thư mục (*Thư mục mới*, *Thư mục con mới*, *Smart Folder mới*, *Đổi tên*, *Xóa*) qua menu chuột phải | `200px`. Không đặt các nút tạo/đổi tên thư mục ở đầu cột; tiêu đề **Thư mục** dùng cùng style gọn (`BodyStrongTextBlockStyle`) với **Tags**. Mọi thao tác quản lý thư mục (*Thư mục mới*, *Thư mục con mới*, *Smart Folder mới*, *Đổi tên*, *Xóa thư mục*) nằm trong menu chuột phải; *Tags* nằm ngay dưới danh sách thư mục trong cùng vùng cuộn (ẩn khi chưa có tag) |
-| **Cột 2 · Note List** | `min: 225pt`, `ideal: 285pt`. List View một cột cố định, thanh tìm kiếm + nút xóa ở đầu cột, nhóm *Đã ghim* / thời gian, tiêu đề 1 dòng + preview 1–2 dòng | `260px`. List View một cột cố định, ô `GlobalSearch` (dùng nút xóa nội tại của `TextBox` khi có chữ) và **icon Thêm ghi chú** nằm gọn trên **cùng 1 hàng** ở đầu cột (bỏ nút `✕` riêng và hàng `+ Ghi chú` cũ), tiêu đề 1 dòng + **preview đúng 1 dòng** rút gọn bằng dấu `…` |
+| **Cột 2 · Note List** | `min: 225pt`, `ideal: 285pt`. Danh sách bắt đầu ngay dưới thanh tiêu đề, nhóm *Đã ghim* / thời gian, tiêu đề 1 dòng + preview 1–2 dòng. Ô tìm kiếm nằm trên thanh tiêu đề của cửa sổ | `260px`. List View một cột cố định, ô `GlobalSearch` (dùng nút xóa nội tại của `TextBox` khi có chữ) và **icon Thêm ghi chú** nằm gọn trên **cùng 1 hàng** ở đầu cột (bỏ nút `✕` riêng và hàng `+ Ghi chú` cũ), tiêu đề 1 dòng + **preview đúng 1 dòng** rút gọn bằng dấu `…` |
 | **Cột 3 · Editor** | `NSTextView` TextKit 2 liền mạch (`maxWidth: 860pt`, padding ngang `24pt`), thanh trạng thái *Đã lưu* / đồng bộ ở đáy | `RichEditBox` liền mạch **tràn toàn bộ vùng Editor** (edge-to-edge, không bọc khung card thừa để tận dụng tối đa không gian), thanh công cụ **một hàng icon** (`32×32`) bên trái, `…` và `Cài đặt` ghim ở góc phải |
 | **Checklist** | Checkbox tròn theo Apple Notes | Checkbox vuông bo góc theo Fluent Design |
 | **Khóa ghi chú** | Mật khẩu + **Touch ID** (`LocalAuthentication`) | Mật khẩu + **Windows Hello** (`UserConsentVerifier`) |
@@ -35,8 +36,9 @@ Cả hai client dùng chung mô hình tài liệu, hành vi chỉnh sửa CRDT v
 
 **Điểm cần bám sát khi dựng UI:**
 - **Sidebar đồng nhất với Windows**: Bỏ nhóm *Thư viện* riêng; chỉ giữ hai nhóm chính là **Thư mục** (gồm *Tất cả ghi chú*, *Hộp thư*, *Đã xóa*, thư mục cá nhân và Smart Folder) và **Tags** ngay bên dưới. Thao tác quản lý thư mục mở qua menu chuột phải.
-- **Unified Toolbar**: Nhóm lệnh soạn thảo ngang hàng gồm *Ghi chú mới*, *Định dạng (`Aa`)*, *Kiểu đoạn*, *Danh sách*, *Checklist* và *Bảng*; nhóm tiện ích (*Tìm kiếm*, *Khóa*, *Đồng bộ*, *`…`*) đặt bên phải.
-- **Note List một cột**: Thanh tìm kiếm luôn cố định ở đỉnh cột (kể cả khi danh sách trống hoặc không có kết quả). Hàng đang chọn dùng màu nhấn hệ thống; biểu tượng ghim và khóa đặt cạnh tiêu đề.
+- **Thanh tiêu đề** đặt ô *Tìm tất cả ghi chú* bên phải, cạnh nhóm tiện ích *Khóa*, *Đồng bộ* và *`…`*. Ô tìm kiếm vẫn hiển thị khi danh sách trống hoặc tìm kiếm không có kết quả. Nút xóa truy vấn xuất hiện trong ô khi có nội dung.
+- **Thanh công cụ Canvas** đặt nút *Ghi chú mới* ở đầu nhóm lệnh ngay phía trên vùng soạn thảo, kế đến là *Định dạng (`Aa`)*, *Kiểu đoạn*, *Danh sách*, *Checklist* và *Bảng*.
+- **Note List một cột** dùng nền vàng sáng `#FFE58F` với chữ tối cho ghi chú đang chọn. Hàng thư mục đang chọn dùng nền vàng nhạt `#FFF0BD`. Biểu tượng ghim và khóa đặt cạnh tiêu đề ghi chú.
 - **Single-Canvas Editor**: Không viền giữa các block. Dòng đầu là kiểu **Title** đậm lớn; đoạn văn, checklist tròn, bảng 3×3 có đường lưới mảnh + đệm ô và danh sách đánh số nằm chung một vùng nhập duy nhất.
 
 ### 2.2. Màn hình chính — Dark Mode & Menu ngữ cảnh Bảng
@@ -45,6 +47,7 @@ Cả hai client dùng chung mô hình tài liệu, hành vi chỉnh sửa CRDT v
 
 **Điểm cần bám sát khi dựng UI:**
 - **Dark Mode**: Nền editor `#1C1C1E`, danh sách `#202022`, sidebar `#252527`, màu nhấn vàng `#FFD60A` đảm bảo độ tương phản cao cho checkbox đã chọn, `#tag` và viền ô bảng đang sửa.
+- **Mục đang chọn** dùng nền vàng `#F5D66D` với chữ tối cho ghi chú và nền `#806B34` với chữ sáng cho thư mục.
 - **Menu Bảng theo ngữ cảnh**: Khi con trỏ nằm trong một ô bảng hợp lệ, nút **Bảng** trên thanh công cụ mở danh sách thao tác ô (*Thêm hàng sau*, *Thêm cột sau*, *Xóa hàng*, *Xóa cột*). Khi con trỏ ở ngoài bảng, menu chỉ kích hoạt lệnh *Chèn bảng*.
 - **Đóng menu trả focus**: Chọn lệnh hoặc nhấn `Esc` phải trả focus và vùng chọn đúng về ô/đoạn tương ứng trong canvas.
 
@@ -53,7 +56,7 @@ Cả hai client dùng chung mô hình tài liệu, hành vi chỉnh sửa CRDT v
 ![macOS Key States: Locked Note, Compact Window, Quick Note](./images/macos-states-light.svg)
 
 - **Ghi chú khóa (Locked Note)**: Hiển thị tiêu đề ghi chú, gợi ý mật khẩu (nếu có) và hai thao tác *Touch ID* / *Nhập mật khẩu*. Không lộ nội dung xem trước trong danh sách.
-- **Cửa sổ hẹp (~820px)**: Thu gọn Sidebar thành 2 cột (Note List + Editor), giữ đủ các lệnh soạn thảo chính trên toolbar mà không cắt mất thao tác.
+- **Cửa sổ hẹp (~820px)** chuyển sang 2 cột (Note List + Editor). Ô *Tìm kiếm* thu gọn trên thanh tiêu đề. Nút *Ghi chú mới* và các lệnh soạn thảo chính vẫn nằm phía trên canvas.
 - **Quick Note nổi**: Cửa sổ gọn nhẹ hỗ trợ ghi nhanh checklist và tag, tự đồng bộ trạng thái *Đã lưu* vào cùng kho SQLCipher.
 
 ---

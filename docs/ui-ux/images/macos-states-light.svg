@@ -63,31 +63,37 @@
     <rect x="538" y="82" width="16" height="13" rx="2"/>
     <line x1="543" y1="82" x2="543" y2="95"/>
     <!-- New note -->
-    <rect x="614" y="82" width="13" height="13" rx="2"/>
-    <line x1="621" y1="88" x2="629" y2="80"/>
+    <rect x="650" y="82" width="13" height="13" rx="2"/>
+    <line x1="657" y1="88" x2="665" y2="80"/>
   </g>
   <g class="font" fill="#1C1C1E" font-size="13" font-weight="500">
-    <text x="658" y="94">Aa</text>
-    <text x="692" y="94">¶</text>
+    <text x="675" y="94">Aa</text>
+    <text x="701" y="94">¶</text>
     <!-- List -->
-    <line x1="720" y1="85" x2="732" y2="85" stroke="#1C1C1E" stroke-width="1.4"/>
-    <line x1="720" y1="90" x2="732" y2="90" stroke="#1C1C1E" stroke-width="1.4"/>
-    <line x1="720" y1="95" x2="732" y2="95" stroke="#1C1C1E" stroke-width="1.4"/>
+    <line x1="719" y1="85" x2="731" y2="85" stroke="#1C1C1E" stroke-width="1.4"/>
+    <line x1="719" y1="90" x2="731" y2="90" stroke="#1C1C1E" stroke-width="1.4"/>
+    <line x1="719" y1="95" x2="731" y2="95" stroke="#1C1C1E" stroke-width="1.4"/>
     <!-- Checklist -->
-    <circle cx="754" cy="87" r="2.5" fill="none" stroke="#1C1C1E" stroke-width="1.3"/>
-    <circle cx="754" cy="94" r="2.5" fill="none" stroke="#1C1C1E" stroke-width="1.3"/>
-    <line x1="760" y1="87" x2="770" y2="87" stroke="#1C1C1E" stroke-width="1.3"/>
-    <line x1="760" y1="94" x2="770" y2="94" stroke="#1C1C1E" stroke-width="1.3"/>
+    <circle cx="742" cy="87" r="2.5" fill="none" stroke="#1C1C1E" stroke-width="1.3"/>
+    <circle cx="742" cy="94" r="2.5" fill="none" stroke="#1C1C1E" stroke-width="1.3"/>
+    <line x1="748" y1="87" x2="758" y2="87" stroke="#1C1C1E" stroke-width="1.3"/>
+    <line x1="748" y1="94" x2="758" y2="94" stroke="#1C1C1E" stroke-width="1.3"/>
     <!-- Table -->
-    <rect x="786" y="83" width="15" height="12" rx="1.5" fill="none" stroke="#1C1C1E" stroke-width="1.3"/>
-    <line x1="786" y1="89" x2="801" y2="89" stroke="#1C1C1E" stroke-width="1.2"/>
-    <line x1="793.5" y1="83" x2="793.5" y2="95" stroke="#1C1C1E" stroke-width="1.2"/>
-    <!-- Search & More -->
-    <circle cx="848" cy="89" r="4.5" fill="none" stroke="#3A3A3C" stroke-width="1.4"/>
-    <line x1="851.5" y1="92.5" x2="855" y2="96" stroke="#3A3A3C" stroke-width="1.4"/>
+    <rect x="769" y="83" width="15" height="12" rx="1.5" fill="none" stroke="#1C1C1E" stroke-width="1.3"/>
+    <line x1="769" y1="89" x2="784" y2="89" stroke="#1C1C1E" stroke-width="1.2"/>
+    <line x1="776.5" y1="83" x2="776.5" y2="95" stroke="#1C1C1E" stroke-width="1.2"/>
+    <!-- More -->
     <circle cx="875" cy="90" r="1.2" fill="#3A3A3C"/>
     <circle cx="881" cy="90" r="1.2" fill="#3A3A3C"/>
     <circle cx="887" cy="90" r="1.2" fill="#3A3A3C"/>
+  </g>
+
+  <!-- Compact search input in the titlebar -->
+  <g class="font">
+    <rect x="795" y="78" width="72" height="24" rx="6" fill="#ECECF0" stroke="#DDDDE2"/>
+    <circle cx="806" cy="89" r="3.5" fill="none" stroke="#636366" stroke-width="1.3"/>
+    <line x1="808.5" y1="91.5" x2="811" y2="94" stroke="#636366" stroke-width="1.3" stroke-linecap="round"/>
+    <text x="816" y="94" fill="#636366" font-size="10.5">Tìm kiếm</text>
   </g>
 
   <!-- 2-pane split (Sidebar collapsed) -->
@@ -96,23 +102,20 @@
 
   <!-- Compact Note List -->
   <g class="font">
-    <rect x="470" y="124" width="158" height="26" rx="6" fill="#EBEBF0"/>
-    <text x="482" y="141" fill="#8E8E93" font-size="11.5">Tìm tất cả ghi chú</text>
+    <rect x="470" y="124" width="158" height="54" rx="7" fill="#FFE58F"/>
+    <text x="480" y="144" fill="#1C1C1E" font-size="12" font-weight="600">Kế hoạch phát hành...</text>
+    <text x="480" y="162" fill="#453712" font-size="11">09:30 Hoàn thiện...</text>
 
-    <rect x="470" y="162" width="158" height="54" rx="7" fill="#D9A31E"/>
-    <text x="480" y="182" fill="#FFFFFF" font-size="12" font-weight="600">Kế hoạch phát hành...</text>
-    <text x="480" y="200" fill="#FFF7DF" font-size="11">09:30 Hoàn thiện...</text>
+    <text x="480" y="202" fill="#1C1C1E" font-size="12" font-weight="600">Tài khoản &amp; Khóa...</text>
+    <text x="480" y="219" fill="#8E8E93" font-size="11">08:45 Đã khóa</text>
+    <line x1="480" y1="232" x2="624" y2="232" stroke="#EBEBF0" stroke-width="1"/>
 
-    <text x="480" y="240" fill="#1C1C1E" font-size="12" font-weight="600">Tài khoản &amp; Khóa...</text>
-    <text x="480" y="257" fill="#8E8E93" font-size="11">08:45 Đã khóa</text>
-    <line x1="480" y1="270" x2="624" y2="270" stroke="#EBEBF0" stroke-width="1"/>
+    <text x="480" y="254" fill="#1C1C1E" font-size="12" font-weight="600">Tiêu chí nghiệm thu...</text>
+    <text x="480" y="271" fill="#8E8E93" font-size="11">08:10 Kiểm thử Telex...</text>
+    <line x1="480" y1="284" x2="624" y2="284" stroke="#EBEBF0" stroke-width="1"/>
 
-    <text x="480" y="292" fill="#1C1C1E" font-size="12" font-weight="600">Tiêu chí nghiệm thu...</text>
-    <text x="480" y="309" fill="#8E8E93" font-size="11">08:10 Kiểm thử Telex...</text>
-    <line x1="480" y1="322" x2="624" y2="322" stroke="#EBEBF0" stroke-width="1"/>
-
-    <text x="480" y="344" fill="#1C1C1E" font-size="12" font-weight="600">Ghi chú họp E2EE</text>
-    <text x="480" y="361" fill="#8E8E93" font-size="11">Hôm qua Vòng đời...</text>
+    <text x="480" y="306" fill="#1C1C1E" font-size="12" font-weight="600">Ghi chú họp E2EE</text>
+    <text x="480" y="323" fill="#8E8E93" font-size="11">Hôm qua Vòng đời...</text>
   </g>
 
   <!-- Compact Editor -->

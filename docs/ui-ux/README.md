@@ -1,6 +1,6 @@
 # Thiết kế UI/UX & Mockup cho Desktop (macOS & Windows)
 
-Tài liệu này tổng hợp bộ mockup giao diện chuẩn và quy ước thiết kế trực quan cho hai nền tảng đang phát triển: **macOS (SwiftUI + AppKit / TextKit 1)** và **Windows (WinUI 3 / Fluent Design 2)**.
+Tài liệu này tổng hợp bộ mockup giao diện chuẩn và quy ước thiết kế trực quan cho hai nền tảng đang phát triển: **macOS (SwiftUI + AppKit / TextKit 2)** và **Windows (WinUI 3 / Fluent Design 2)**.
 
 > **Tham chiếu đặc tả:**
 > - [03. Đặc tả Tính năng & Rich Text Editor](../specs/03-features-and-editor.md)
@@ -20,14 +20,14 @@ Cả hai client dùng chung mô hình tài liệu, hành vi chỉnh sửa CRDT v
 | **Vật liệu & Cửa sổ** | `NavigationSplitView` 3 cột, Vibrancy sidebar, Unified Toolbar, accent vàng ấm (`#D9A31E` / `#FFD60A`) | `MicaBackdrop`, 3 cột tách bằng `CardStrokeColorDefaultBrush`, accent hệ thống Fluent (`#0067C0` / `#60CDFF`) |
 | **Cột 1 · Sidebar** | `min: 175pt`, `ideal: 220pt`. Đồng nhất tổ chức với Windows: bỏ nhóm *Thư viện* riêng, gom trực tiếp thành **Thư mục** (gồm *Tất cả ghi chú*, *Hộp thư*, *Đã xóa*, thư mục người dùng và Smart Folder) và **Tags** ngay bên dưới. Thao tác thư mục (*Thư mục mới*, *Thư mục con mới*, *Smart Folder mới*, *Đổi tên*, *Xóa*) qua menu chuột phải | `200px`. Không đặt các nút tạo/đổi tên thư mục ở đầu cột; tiêu đề **Thư mục** dùng cùng style gọn (`BodyStrongTextBlockStyle`) với **Tags**. Mọi thao tác quản lý thư mục (*Thư mục mới*, *Thư mục con mới*, *Smart Folder mới*, *Đổi tên*, *Xóa thư mục*) nằm trong menu chuột phải; *Tags* nằm ngay dưới danh sách thư mục trong cùng vùng cuộn (ẩn khi chưa có tag) |
 | **Cột 2 · Note List** | `min: 225pt`, `ideal: 285pt`. List View một cột cố định, thanh tìm kiếm + nút xóa ở đầu cột, nhóm *Đã ghim* / thời gian, tiêu đề 1 dòng + preview 1–2 dòng | `260px`. List View một cột cố định, ô `GlobalSearch` (dùng nút xóa nội tại của `TextBox` khi có chữ) và **icon Thêm ghi chú** nằm gọn trên **cùng 1 hàng** ở đầu cột (bỏ nút `✕` riêng và hàng `+ Ghi chú` cũ), tiêu đề 1 dòng + **preview đúng 1 dòng** rút gọn bằng dấu `…` |
-| **Cột 3 · Editor** | `NSTextView` TextKit 1 liền mạch (`maxWidth: 860pt`, padding ngang `24pt`), thanh trạng thái *Đã lưu* / đồng bộ ở đáy | `RichEditBox` liền mạch **tràn toàn bộ vùng Editor** (edge-to-edge, không bọc khung card thừa để tận dụng tối đa không gian), thanh công cụ **một hàng icon** (`32×32`) bên trái, `…` và `Cài đặt` ghim ở góc phải |
+| **Cột 3 · Editor** | `NSTextView` TextKit 2 liền mạch (`maxWidth: 860pt`, padding ngang `24pt`), thanh trạng thái *Đã lưu* / đồng bộ ở đáy | `RichEditBox` liền mạch **tràn toàn bộ vùng Editor** (edge-to-edge, không bọc khung card thừa để tận dụng tối đa không gian), thanh công cụ **một hàng icon** (`32×32`) bên trái, `…` và `Cài đặt` ghim ở góc phải |
 | **Checklist** | Checkbox tròn theo Apple Notes | Checkbox vuông bo góc theo Fluent Design |
 | **Khóa ghi chú** | Mật khẩu + **Touch ID** (`LocalAuthentication`) | Mật khẩu + **Windows Hello** (`UserConsentVerifier`) |
 | **Quick Note** | Cửa sổ nổi (`⌘⇧N` trong app · `⌃⌥N` toàn cục) | Cửa sổ nổi (`Win+Alt+N` toàn cục) |
 
 ---
 
-## 2. Mockup macOS (SwiftUI + AppKit / TextKit 1)
+## 2. Mockup macOS (SwiftUI + AppKit / TextKit 2)
 
 ### 2.1. Màn hình chính 3 cột — Light Mode (Cửa sổ rộng)
 

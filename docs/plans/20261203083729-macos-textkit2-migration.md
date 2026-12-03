@@ -29,12 +29,12 @@ Chuyển editor thư viện macOS sang TextKit 2 cho mọi ghi chú, kể cả g
 
 ## Trạng thái và tiến độ
 
-Cập nhật 03/12/2026. **Đang thực hiện.** Build Release arm64 và bộ desktop đạt sau khi xử lý TD-033. Đã chốt baseline TextKit 1 trên fixture 2.000 block và kiểm chứng bộ phát hiện chuyển engine. Hoàn thành **1/5** task.
+Cập nhật 03/12/2026. **Đang thực hiện.** Đã chốt baseline TextKit 1. Theo yêu cầu ngày 03/12/2026, editor thư viện đã dùng TextKit 2 mặc định và mã thực thi TextKit 1 đã được gỡ. Các ca tự động Release đạt trên macOS 27.2.1. Nghiệm thu macOS 14, Telex bằng bàn phím thật, VoiceOver và kiểm tra bản phát hành cũ với đầy đủ dữ liệu vẫn đang mở. Vòng dữ liệu hai chiều cho Title và bảng đã đạt. Hoàn thành **2/5** task.
 
 | Task | Trạng thái | Kết quả kiểm chứng hoặc vướng mắc | Bước tiếp theo |
 | --- | --- | --- | --- |
 | [MAC.TK2.1](../tasks/macos-textkit2-baseline.md) | Hoàn thành | Bộ desktop đạt tám nhóm. Có baseline cho bốn luồng sửa và mốc vẽ vùng nhìn đầu tiên. | Dùng lại baseline và bộ phát hiện trong MAC.TK2.2–MAC.TK2.4 |
-| [MAC.TK2.2](../tasks/macos-textkit2-editable-tables.md) | Chưa bắt đầu | Cần chứng minh bảng chỉnh sửa được trong một canvas TextKit 2. | Chạy thử bảng có văn bản trước và sau |
-| [MAC.TK2.3](../tasks/macos-textkit2-production-canvas.md) | Chưa bắt đầu | Chờ thực hiện. | Đưa phương án bảng đã đạt vào canvas |
-| [MAC.TK2.4](../tasks/macos-textkit2-acceptance.md) | Chưa bắt đầu | Chờ thực hiện. | Chạy ma trận Release trên hai bản macOS |
-| [MAC.TK2.5](../tasks/macos-textkit2-cutover.md) | Chưa bắt đầu | Chờ thực hiện. | Đổi mặc định khi nghiệm thu đạt |
+| [MAC.TK2.2](../tasks/macos-textkit2-editable-tables.md) | Bị chặn | Bảng dùng fragment đạt trên macOS 27.2.1. Thiếu runtime macOS 14 và ca Telex thật. | Chạy prototype và nghiệm thu native trên macOS 14 trước khi chốt adapter |
+| [MAC.TK2.3](../tasks/macos-textkit2-production-canvas.md) | Hoàn thành | Canvas mặc định, kiểm chứng Release và vòng dữ liệu SQLCipher với canvas cũ đạt trên 27.2.1. | Theo dõi native macOS 14 và hiệu năng ở MAC.TK2.4 |
+| [MAC.TK2.4](../tasks/macos-textkit2-acceptance.md) | Đang thực hiện | Đã chạy hồi quy và phép đo Release trên 27.2.1. | Đối chiếu hiệu năng và hoàn tất ma trận native |
+| [MAC.TK2.5](../tasks/macos-textkit2-cutover.md) | Đang thực hiện | Đã đổi mặc định và gỡ mã TextKit 1 theo yêu cầu. | Kiểm tra bản phát hành cũ trên bản sao dữ liệu |

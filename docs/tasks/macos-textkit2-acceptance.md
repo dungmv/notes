@@ -18,4 +18,15 @@ Chạy kiểm chứng tự động, thao tác native và đo Release trên macOS
 
 ## Tiến độ
 
-03/12/2026 · **Chưa bắt đầu**.
+03/12/2026 · **Đang thực hiện**. Release arm64 trên macOS 27.2.1, Xcode 27.2 đạt `--verify-desktop`, `--verify-textkit2-table` và `--verify-long-note`. Hai ca native Telex bằng phím thật và VoiceOver vẫn cần xác nhận. Runtime macOS 14 còn chờ, bao gồm cảnh báo thư viện chuẩn Rust nhắm macOS 27.0 (TD-035).
+
+Ghi chú dài 132.888 byte UTF-8, 2.000 block trên cùng máy Apple M1 Pro với baseline. Mỗi thao tác có 40 mẫu sau 5 lần làm nóng. Đơn vị ms.
+
+| Thao tác | Từ input đến projection p50 / p95 | Bố trí phần còn lại p50 / p95 | Vẽ viewport p50 / p95 |
+| --- | ---: | ---: | ---: |
+| Sửa đoạn | 14,71 / 16,67 | 2,16 / 2,47 | 2,18 / 2,51 |
+| Sửa ô bảng | 30,03 / 32,81 | 96,96 / 100,20 | 7,81 / 8,56 |
+| Thêm hàng | 29,29 / 32,25 | 96,80 / 101,05 | 7,71 / 8,38 |
+| Commit marked text trong ô | 32,01 / 33,61 | 99,48 / 103,53 | 7,93 / 8,75 |
+
+Một mẫu mở ghi chú mất 58,35 ms tới projection và 75,98 ms tới lần vẽ bitmap đầu. Sau đó còn 93,60 ms khi ép bố trí toàn tài liệu. Phép đo không dùng thời điểm compositor đưa frame lên màn hình. Phần bố trí còn lại khi sửa bảng chậm hơn baseline TextKit 1 và đang theo dõi ở TD-034. [Baseline](./macos-textkit2-baseline.md) · [Nợ kỹ thuật](../technical-debt.md#active-technical-debt)

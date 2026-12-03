@@ -6,7 +6,7 @@
 - **Tích hợp Native**:
   - **Layout**: `NavigationSplitView` 3 cột, hỗ trợ ẩn/hiện Sidebar, Toolbar chuẩn macOS.
   - **Danh sách ghi chú** luôn hiển thị một cột, với hàng được chọn theo giao diện hệ thống. Thanh tìm kiếm nằm cố định ở đầu cột và có thao tác xóa truy vấn. Trạng thái trống hoặc tìm kiếm không có kết quả hiển thị bên dưới thanh tìm kiếm.
-  - **Editor** dùng một `NSTextView` TextKit 1 cho mỗi ghi chú, kết nối với `notes-core` qua `NotesCore.xcframework`. [Canvas và tiêu chí nghiệm thu](./03-features-and-editor.md#23-canvas-soạn-thảo-liền-mạch-single-canvas-editing)
+  - **Editor** dùng một `NSTextView` TextKit 2 cho mỗi ghi chú, kết nối với `notes-core` qua `NotesCore.xcframework`. [Canvas và tiêu chí nghiệm thu](./03-features-and-editor.md#23-canvas-soạn-thảo-liền-mạch-single-canvas-editing)
   - **Phím tắt chuẩn Apple Notes**:
     - `Cmd+N`: Tạo ghi chú mới.
     - `Cmd+F` / `Cmd+Opt+F`: Tìm trong ghi chú / Tìm toàn bộ ghi chú.

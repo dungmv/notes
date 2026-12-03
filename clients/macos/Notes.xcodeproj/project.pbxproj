@@ -16,8 +16,9 @@
 		7F6A95010000000000000044 /* NoteCanvas.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F6A95010000000000000045; };
 		7F6A95010000000000000046 /* LibraryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F6A95010000000000000047; };
 		7F6A95010000000000000048 /* DesktopVerification.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F6A95010000000000000049; };
-		7F6A95010000000000000050 /* TextKit1Prototype.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F6A95010000000000000051; };
 		7F6A95010000000000000052 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 7F6A95010000000000000053 /* Assets.xcassets */; };
+		7F6A95010000000000000054 /* TextKit2TablePrototype.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F6A95010000000000000055; };
+		7F6A95010000000000000056 /* TableProjection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F6A95010000000000000057; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -31,8 +32,9 @@
 		7F6A95010000000000000045 /* NoteCanvas.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteCanvas.swift; sourceTree = "<group>"; };
 		7F6A95010000000000000047 /* LibraryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryView.swift; sourceTree = "<group>"; };
 		7F6A95010000000000000049 /* DesktopVerification.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DesktopVerification.swift; sourceTree = "<group>"; };
-		7F6A95010000000000000051 /* TextKit1Prototype.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TextKit1Prototype.swift; sourceTree = "<group>"; };
 		7F6A95010000000000000053 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		7F6A95010000000000000055 /* TextKit2TablePrototype.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TextKit2TablePrototype.swift; sourceTree = "<group>"; };
+		7F6A95010000000000000057 /* TableProjection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TableProjection.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -65,7 +67,8 @@
 				7F6A95010000000000000045 /* NoteCanvas.swift */,
 				7F6A95010000000000000047 /* LibraryView.swift */,
 				7F6A95010000000000000049 /* DesktopVerification.swift */,
-				7F6A95010000000000000051 /* TextKit1Prototype.swift */,
+				7F6A95010000000000000055 /* TextKit2TablePrototype.swift */,
+				7F6A95010000000000000057 /* TableProjection.swift */,
 				7F6A95010000000000000053 /* Assets.xcassets */,
 			);
 			path = Notes;
@@ -127,7 +130,8 @@
 				7F6A95010000000000000044 /* NoteCanvas.swift in Sources */,
 				7F6A95010000000000000046 /* LibraryView.swift in Sources */,
 				7F6A95010000000000000048 /* DesktopVerification.swift in Sources */,
-				7F6A95010000000000000050 /* TextKit1Prototype.swift in Sources */,
+				7F6A95010000000000000054 /* TextKit2TablePrototype.swift in Sources */,
+				7F6A95010000000000000056 /* TableProjection.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

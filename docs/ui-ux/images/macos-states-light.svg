@@ -134,7 +134,7 @@
     <line x1="770" y1="274" x2="770" y2="346" stroke="#D1D1D6" stroke-width="1"/>
     <text x="666" y="297" fill="#1C1C1E" font-size="12" font-weight="600">macOS</text>
     <text x="780" y="297" fill="#1C1C1E" font-size="12" font-weight="600">Windows</text>
-    <text x="666" y="333" fill="#3A3A3C" font-size="12">TextKit 1 ✅</text>
+    <text x="666" y="333" fill="#3A3A3C" font-size="12">TextKit 2 ✅</text>
     <text x="780" y="333" fill="#3A3A3C" font-size="12">RichEdit ✅</text>
 
     <line x1="638" y1="574" x2="904" y2="574" stroke="#EBEBF0" stroke-width="1"/>

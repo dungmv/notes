@@ -40,7 +40,7 @@ struct CanvasProjection {
         var listNumber = 0
         var lines: [CanvasLine] = []
 
-        func append(_ block: Block, field: Field, content: RichText, tableCell: NSTextTableBlock? = nil,
+        func append(_ block: Block, field: Field, content: RichText,
                     attachment: NSTextAttachment? = nil, link: URL? = nil) {
             listNumber = block.style == "numbered" ? listNumber + 1 : 0
             let prefix: String
@@ -60,7 +60,7 @@ struct CanvasProjection {
                                   style: block.style, checked: block.checked, depth: block.depth ?? 0,
                                   prefix: prefix, start: rendered.length)
             lines.append(line)
-            rendered.append(Self.render(line, tableCell: tableCell, attachment: attachment, link: link))
+            rendered.append(Self.render(line, attachment: attachment, link: link))
         }
 
         let ordered = DocumentGroup.groups(blocks, sortChecklist: sortChecklist).flatMap(\.blocks)
@@ -70,20 +70,10 @@ struct CanvasProjection {
                 append(block, field: Field(id: block.id, row: row, column: column), content: rows[row][column])
             } else if let content = block.content {
                 append(block, field: Field(id: block.id), content: content)
-            } else if let rows = block.rows, let columns = rows.first?.count {
-                let table = NSTextTable()
-                table.numberOfColumns = columns
-                table.layoutAlgorithm = .fixed
-                table.collapsesBorders = true
+            } else if let rows = block.rows {
                 for (row, cells) in rows.enumerated() {
                     for (column, content) in cells.enumerated() {
-                        let tableCell = NSTextTableBlock(table: table, startingRow: row, rowSpan: 1,
-                                                         startingColumn: column, columnSpan: 1)
-                        tableCell.setBorderColor(.separatorColor)
-                        tableCell.setWidth(1, type: .absolute, for: .border)
-                        tableCell.setWidth(8, type: .absolute, for: .padding)
-                        append(block, field: Field(id: block.id, row: row, column: column),
-                               content: content, tableCell: tableCell)
+                        append(block, field: Field(id: block.id, row: row, column: column), content: content)
                     }
                 }
             } else if let noteID = block.note_id {
@@ -122,7 +112,7 @@ struct CanvasProjection {
         let old = lines[index]
         guard old.content.text.isEmpty == content.text.isEmpty else { return nil }
         let line = old.placed(at: old.start, content: content)
-        let replacement = Self.render(line, tableCell: nil, attachment: nil, link: nil)
+        let replacement = Self.render(line, attachment: nil, link: nil)
             .attributedSubstring(from: NSRange(location: 0, length: line.end - line.start))
         let range = NSRange(location: old.start, length: old.end - old.start)
         let delta = replacement.length - range.length
@@ -138,7 +128,7 @@ struct CanvasProjection {
         return (CanvasProjection(lines: shifted, display: updated, blockOrder: blockOrder), range, replacement)
     }
 
-    private static func render(_ line: CanvasLine, tableCell: NSTextTableBlock?,
+    private static func render(_ line: CanvasLine,
                                attachment: NSTextAttachment?, link: URL?) -> NSAttributedString {
         let font: NSFont
         switch line.style {
@@ -150,7 +140,6 @@ struct CanvasProjection {
         }
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineSpacing = 1
-        if let tableCell { paragraph.textBlocks = [tableCell] }
         switch line.style {
         case "title", "heading", "subheading": paragraph.paragraphSpacing = 3
         default: break
@@ -289,11 +278,90 @@ struct CanvasProjection {
 
 }
 
+struct CanvasSelection {
+    let range: NSRange
+    let width: CGFloat
+    let start: (field: Field, offset: Int)?
+    let end: (field: Field, offset: Int)?
+    let endsDocument: Bool
+}
+
 @MainActor
-final class CanvasTextView: NSTextView, NSTextViewDelegate {
+final class CanvasTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerDelegate {
     weak var model: LibraryModel?
     var editorEpoch: UUID?
-    var projection = CanvasProjection(blocks: [])
+    private(set) var projection = CanvasProjection(blocks: [])
+    private var tableProjection: TableProjection?
+    private var projectedWidth: CGFloat = 0
+    var engineVerification: TextKit2Verification?
+    var display: NSAttributedString { tableProjection?.display ?? projection.display }
+
+    func selection(_ range: NSRange) -> [(CanvasLine, NSRange)] {
+        if let tableProjection { return tableProjection.selection(range) }
+        return projection.selection(range)
+    }
+
+    func displayIndex(for field: Field, offset: Int = 0) -> Int? {
+        if let tableProjection { return tableProjection.index(field: field, offset: offset) }
+        return projection.lines.first { $0.field == field }.map { min($0.end, $0.textStart + offset) }
+    }
+
+    func displayRanges(for field: Field, includingPadding: Bool = false) -> [NSRange] {
+        if let tableProjection { return tableProjection.displayRanges(for: field, includingPadding: includingPadding) }
+        guard let line = projection.lines.first(where: { $0.field == field }) else { return [] }
+        return [NSRange(location: line.textStart, length: line.end - line.textStart)]
+    }
+
+    private func position(at index: Int) -> (field: Field, offset: Int)? {
+        if let tableProjection { return tableProjection.position(at: index) }
+        guard let lineIndex = projection.lineIndex(at: index) else { return nil }
+        let line = projection.lines[lineIndex]
+        return (line.field, line.offset(index))
+    }
+
+    private func line(at index: Int) -> CanvasLine? {
+        guard let target = position(at: index) else { return nil }
+        return projection.lines.first { $0.field == target.field }
+    }
+
+    nonisolated func textLayoutManager(_ textLayoutManager: NSTextLayoutManager,
+                                       textLayoutFragmentFor location: any NSTextLocation,
+                                       in textElement: NSTextElement) -> NSTextLayoutFragment {
+        if GridFragment.stripe(in: textElement) != nil {
+            return GridFragment(textElement: textElement, range: nil)
+        }
+        return NSTextLayoutFragment(textElement: textElement, range: nil)
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        if tableProjection != nil { refresh() }
+    }
+
+    private var layoutWidth: CGFloat {
+        guard let container = textContainer else { return 720 }
+        let width = container.widthTracksTextView ? frame.width - 2 * textContainerInset.width : container.size.width
+        return max(80, floor(width - 2 * container.lineFragmentPadding))
+    }
+
+    func bookmark(_ range: NSRange) -> CanvasSelection {
+        CanvasSelection(range: range, width: projectedWidth,
+                        start: position(at: range.location), end: position(at: NSMaxRange(range)),
+                        endsDocument: NSMaxRange(range) == display.length)
+    }
+
+    private func restore(_ bookmark: CanvasSelection) -> NSRange {
+        func remap(_ anchor: (field: Field, offset: Int)?, fallback: Int) -> Int {
+            if bookmark.width != projectedWidth, let anchor,
+               let index = displayIndex(for: anchor.field, offset: anchor.offset) { return index }
+            return min(fallback, display.length)
+        }
+        let start = remap(bookmark.start, fallback: bookmark.range.location)
+        let end = bookmark.endsDocument && bookmark.range.length > 0 ? display.length
+            : remap(bookmark.end, fallback: NSMaxRange(bookmark.range))
+        return NSRange(location: min(start, end), length: abs(end - start))
+    }
+
     private var projectedBlocks: [Block]?
     private var projectedSort = false
     private var projecting = false
@@ -326,17 +394,14 @@ final class CanvasTextView: NSTextView, NSTextViewDelegate {
 
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
-        guard window?.firstResponder === self, !hasMarkedText(),
-              selectedRange().length == 0, let index = projection.lineIndex(at: selectedRange().location),
-              projection.lines[index].field.row != nil, let layoutManager else { return }
-        let line = projection.lines[index]
-        let characters = NSRange(location: line.start, length: line.end - line.start + 1)
-        let glyphs = layoutManager.glyphRange(forCharacterRange: characters, actualCharacterRange: nil)
-        guard glyphs.length > 0 else { return }
-        let first = layoutManager.lineFragmentRect(forGlyphAt: glyphs.location, effectiveRange: nil)
-        let last = layoutManager.lineFragmentRect(forGlyphAt: NSMaxRange(glyphs) - 1, effectiveRange: nil)
-        let origin = textContainerOrigin
-        let indicator = first.union(last).offsetBy(dx: origin.x, dy: origin.y).insetBy(dx: -3, dy: -2)
+        guard window?.firstResponder === self, !hasMarkedText(), selectedRange().length == 0,
+              let field = indicatedCell, let manager = textLayoutManager else { return }
+        let rectangles = displayRanges(for: field, includingPadding: true).flatMap { range in
+            manager.canvasRects(for: NSRange(location: range.location, length: max(1, range.length)))
+        }
+        guard let first = rectangles.first else { return }
+        let indicator = rectangles.dropFirst().reduce(first) { $0.union($1) }
+            .offsetBy(dx: textContainerOrigin.x, dy: textContainerOrigin.y).insetBy(dx: -3, dy: -2)
         if indicator.intersects(dirtyRect) {
             NSColor.controlAccentColor.setStroke()
             NSBezierPath(rect: indicator).stroke()
@@ -378,7 +443,7 @@ final class CanvasTextView: NSTextView, NSTextViewDelegate {
     private func finishComposition() {
         guard inputDepth == 0, !hasMarkedText(), let before = compositionSelection else { return }
         compositionSelection = nil
-        let change = TextChange(from: projection.display.string, to: string)
+        let change = TextChange(from: display.string, to: string)
         commit(change.range, change.replacement, before: before)
     }
 
@@ -397,35 +462,52 @@ final class CanvasTextView: NSTextView, NSTextViewDelegate {
         defer { projecting = false }
         let previous = projection
         let old = selectedRange()
+        let hasTables = model.blocks.contains { $0.rows != nil }
+        let width = layoutWidth
+        let widthChanged = hasTables && width != projectedWidth
+        let documentChanged = projectedBlocks != model.blocks || projectedSort != model.checklistSort
+        let previousStart = documentChanged || widthChanged ? position(at: old.location) : nil
+        let previousEnd = documentChanged || widthChanged ? position(at: NSMaxRange(old)) : nil
         var updated = false
-        if projectedBlocks != model.blocks || projectedSort != model.checklistSort {
-            if projectedSort == model.checklistSort, let storage = textStorage,
-               storage.string.utf16.elementsEqual(previous.display.string.utf16),
+        if documentChanged || widthChanged {
+            if !widthChanged, hasTables == (tableProjection != nil), projectedSort == model.checklistSort,
+               let storage = textContentStorage, let text = storage.textStorage,
+               text.string.utf16.elementsEqual(display.string.utf16),
                let changed = changedParagraph(in: model.blocks), let content = changed.content,
                let update = previous.replacingParagraph(changed.id, with: content) {
                 projection = update.projection
-                storage.replaceCharacters(in: update.range, with: update.text)
+                let range = hasTables
+                    ? tableProjection?.replaceParagraph(Field(id: changed.id), logical: update.projection, text: update.text)
+                    : update.range
+                if let range {
+                    storage.performEditingTransaction { text.replaceCharacters(in: range, with: update.text) }
+                } else {
+                    tableProjection = TableProjection(logical: projection, blocks: model.blocks, width: width)
+                    installDisplay()
+                }
             } else {
-                projection = CanvasProjection(blocks: model.blocks, sortChecklist: model.checklistSort,
-                                              image: model.image, linkTitle: model.linkTitle)
-                textStorage?.setAttributedString(projection.display)
+                if documentChanged {
+                    projection = CanvasProjection(blocks: model.blocks, sortChecklist: model.checklistSort,
+                                                  image: model.image, linkTitle: model.linkTitle)
+                }
+                tableProjection = hasTables ? TableProjection(logical: projection, blocks: model.blocks, width: width) : nil
+                installDisplay()
             }
             projectedBlocks = model.blocks
             projectedSort = model.checklistSort
+            projectedWidth = width
             updated = true
-        } else if !string.utf16.elementsEqual(projection.display.string.utf16) {
-            textStorage?.setAttributedString(projection.display)
+        } else if !string.utf16.elementsEqual(display.string.utf16) {
+            installDisplay()
             updated = true
         }
 
         if let restored = model.restoredSelection {
             model.restoredSelection = nil
-            let start = min(restored.location, projection.display.length)
-            let end = min(NSMaxRange(restored), projection.display.length)
-            setSelectedRange(NSRange(location: start, length: end - start))
+            setSelectedRange(restore(restored))
             scrollRangeToVisible(selectedRange())
-        } else if let focus = model.focus, let line = projection.lines.first(where: { $0.field == focus.field }) {
-            setSelectedRange(NSRange(location: min(line.end, line.textStart + focus.offset), length: 0))
+        } else if let focus = model.focus, let index = displayIndex(for: focus.field, offset: focus.offset) {
+            setSelectedRange(NSRange(location: index, length: 0))
             if let window {
                 model.focus = nil
                 if window.firstResponder === self { scrollRangeToVisible(selectedRange()) }
@@ -438,23 +520,27 @@ final class CanvasTextView: NSTextView, NSTextViewDelegate {
                 }
             }
         } else if updated {
-            func translate(_ position: Int) -> Int {
-                guard let index = previous.lineIndex(at: position) else { return min(position, projection.display.length) }
-                let from = previous.lines[index]
-                guard let to = projection.lines.first(where: { $0.field == from.field }) else {
-                    return min(position, projection.display.length)
+            func translate(_ index: Int, anchor: (field: Field, offset: Int)?) -> Int {
+                guard let anchor, let from = previous.lines.first(where: { $0.field == anchor.field }),
+                      let to = projection.lines.first(where: { $0.field == anchor.field }) else {
+                    return min(index, display.length)
                 }
                 let change = TextChange(from: from.content.text, to: to.content.text)
-                return min(to.end, to.textStart + change.translate(from.offset(position)))
+                return displayIndex(for: to.field, offset: change.translate(anchor.offset)) ?? min(index, display.length)
             }
-            let start = translate(old.location)
-            let end = translate(NSMaxRange(old))
+            let start = translate(old.location, anchor: previousStart)
+            let end = translate(NSMaxRange(old), anchor: previousEnd)
             setSelectedRange(NSRange(location: min(start, end), length: abs(end - start)))
         }
         if updated { invalidateIntrinsicContentSize() }
         if updated || old != selectedRange() {
             DispatchQueue.main.async { [weak self] in self?.announceSelection() }
         }
+    }
+
+    private func installDisplay() {
+        guard let storage = textContentStorage else { return }
+        storage.performEditingTransaction { storage.textStorage?.setAttributedString(display) }
     }
 
     private func changedParagraph(in blocks: [Block]) -> Block? {
@@ -471,15 +557,16 @@ final class CanvasTextView: NSTextView, NSTextViewDelegate {
 
     private func commit(_ range: NSRange, _ replacement: String, before: NSRange? = nil) {
         guard isEditable, let model, model.editorEpoch == editorEpoch else { return }
-        if let change = projection.edit(range, replacement: replacement), !change.operations.isEmpty {
+        let change = if let tableProjection { tableProjection.edit(range, replacement: replacement) }
+            else { projection.edit(range, replacement: replacement) }
+        if let change, !change.operations.isEmpty {
             model.apply(change.operations, focus: change.focus, selectionBefore: before ?? selectedRange())
         }
         refresh()
         announceSelection()
     }
 
-    // Native table deletion can issue several delegate callbacks for a single selection.
-    // Route explicit selection edits as one operation batch.
+    // Route a selection spanning several cells or blocks as one operation batch.
     private func deleteSelection() -> Bool {
         let range = selectedRange()
         guard isEditable, !hasMarkedText(), range.length > 0 else { return false }
@@ -509,6 +596,13 @@ final class CanvasTextView: NSTextView, NSTextViewDelegate {
         _ = deleteSelection()
     }
 
+    override func writeSelection(to pasteboard: NSPasteboard, type: NSPasteboard.PasteboardType) -> Bool {
+        if type == .string, let text = tableProjection?.clipboardText(for: selectedRange()) {
+            return pasteboard.setString(text, forType: type)
+        }
+        return super.writeSelection(to: pasteboard, type: type)
+    }
+
     func textViewDidChangeSelection(_ notification: Notification) {
         guard !projecting, inputDepth == 0, !hasMarkedText() else { return }
         announceSelection()
@@ -517,7 +611,7 @@ final class CanvasTextView: NSTextView, NSTextViewDelegate {
     private func announceSelection() {
         guard window?.firstResponder === self, let model, model.editorEpoch == editorEpoch else { return }
         model.activeCanvas = self
-        let line = projection.selection(selectedRange()).first?.0
+        let line = selection(selectedRange()).first?.0
         if model.activeField != line?.field { model.activeField = line?.field }
         let cell = selectedRange().length == 0 && line?.field.row != nil ? line?.field : nil
         if cell != indicatedCell {
@@ -530,7 +624,7 @@ final class CanvasTextView: NSTextView, NSTextViewDelegate {
 
     private func linkTarget() -> (line: CanvasLine, range: NSRange, query: String)? {
         guard selectedRange().length == 0,
-              let (line, span) = projection.selection(selectedRange()).first, line.isBody else { return nil }
+              let (line, span) = selection(selectedRange()).first, line.isBody else { return nil }
         let prefix = (line.content.text as NSString).substring(to: span.location)
         guard let trigger = prefix.range(of: ">>", options: .backwards) else { return nil }
         let query = String(prefix[trigger.upperBound...])
@@ -545,7 +639,7 @@ final class CanvasTextView: NSTextView, NSTextViewDelegate {
     }
 
     func insertTable() {
-        guard let (line, range) = projection.selection(selectedRange()).first, line.isBody else { return }
+        guard let (line, range) = selection(selectedRange()).first, line.isBody else { return }
         let empty = ["text": ""]
         insertEmbed(["kind": "table", "rows": [[empty, empty], [empty, empty]]], line: line, span: range,
                     focusInTable: true)
@@ -578,7 +672,7 @@ final class CanvasTextView: NSTextView, NSTextViewDelegate {
 
     func format(_ style: String) {
         guard isEditable, !hasMarkedText() else { return }
-        model?.apply(projection.selection(selectedRange()).compactMap { line, range in
+        model?.apply(selection(selectedRange()).compactMap { line, range in
             guard !line.isEmbed, range.length > 0 else { return nil }
             var operation: [String: Any] = ["type": "format", "id": line.field.id, "style": style,
                                            "start": range.location, "end": NSMaxRange(range)]
@@ -591,7 +685,7 @@ final class CanvasTextView: NSTextView, NSTextViewDelegate {
 
     func paragraphStyle(_ style: String?) {
         guard isEditable, !hasMarkedText() else { return }
-        model?.apply(projection.selection(selectedRange()).compactMap { line, _ in
+        model?.apply(selection(selectedRange()).compactMap { line, _ in
             guard line.isBody else { return nil }
             var operation: [String: Any] = ["type": "paragraph_style", "id": line.field.id,
                                            "checklist": style == "checklist"]
@@ -605,11 +699,28 @@ final class CanvasTextView: NSTextView, NSTextViewDelegate {
     func find(_ query: String, afterSelection: Bool) -> Bool {
         guard let model else { return false }
         struct Match: Decodable { let start: Int; let end: Int }
-        guard let matches: [Match] = try? model.call("find_in_text", ["text": string, "query": query]),
-              let match = afterSelection ? matches.first(where: { $0.start >= NSMaxRange(selectedRange()) }) : matches.first else {
-            return false
+        func displayPosition(_ position: Int) -> Int? {
+            guard let index = projection.lineIndex(at: position) else { return nil }
+            let line = projection.lines[index]
+            guard let start = displayIndex(for: line.field, offset: line.offset(position)) else { return nil }
+            return start - max(0, line.textStart - position)
         }
-        let range = NSRange(location: match.start, length: match.end - match.start)
+        guard let matches: [Match] = try? model.call("find_in_text", ["text": projection.display.string, "query": query]),
+              let range = matches.lazy.compactMap({ [tableProjection, projection] match -> NSRange? in
+                  guard let start = displayPosition(match.start), let end = displayPosition(match.end), end >= start else {
+                      return nil
+                  }
+                  let range = NSRange(location: start, length: end - start)
+                  if let tableProjection {
+                      let expected = projection.selection(NSRange(location: match.start, length: match.end - match.start))
+                          .filter { $0.1.length > 0 }
+                      let visible = tableProjection.selection(range).filter { $0.1.length > 0 }
+                      guard expected.elementsEqual(visible, by: { $0.0.field == $1.0.field && $0.1 == $1.1 }) else {
+                          return nil
+                      }
+                  }
+                  return range
+              }).first(where: { !afterSelection || $0.location >= NSMaxRange(selectedRange()) }) else { return false }
         window?.makeFirstResponder(self)
         setSelectedRange(range)
         scrollRangeToVisible(range)
@@ -620,8 +731,8 @@ final class CanvasTextView: NSTextView, NSTextViewDelegate {
         guard isEditable, !hasMarkedText() else { return }
         if let image = NSImage(pasteboard: .general), let tiff = image.tiffRepresentation,
            let bitmap = NSBitmapImageRep(data: tiff), let png = bitmap.representation(using: .png, properties: [:]),
-           let (line, range) = projection.selection(selectedRange()).first, line.isBody,
-           projection.selection(selectedRange()).count == 1 {
+           let (line, range) = selection(selectedRange()).first, line.isBody,
+           selection(selectedRange()).count == 1 {
             model?.pasteImage(png, block: line.field.id, start: range.location, end: NSMaxRange(range))
             refresh()
         } else { pasteAsPlainText(sender) }
@@ -642,22 +753,22 @@ final class CanvasTextView: NSTextView, NSTextViewDelegate {
             case "u": format("underline"); return
             case "l" where modifiers.contains(.shift):
                 if isEditable, selectedRange().length == 0,
-                   let (line, _) = projection.selection(selectedRange()).first, line.kind == "checklist" {
+                   let (line, _) = selection(selectedRange()).first, line.kind == "checklist" {
                     model?.apply([["type": "toggle", "id": line.field.id]])
                 } else { paragraphStyle("checklist") }
                 return
-            case "k" where isEditable && projection.selection(selectedRange()).first?.0.isBody == true: commit(selectedRange(), ">>"); return
+            case "k" where isEditable && selection(selectedRange()).first?.0.isBody == true: commit(selectedRange(), ">>"); return
             default: break
             }
         }
         if isEditable, !hasMarkedText(), modifiers.contains(.shift), [36, 76].contains(event.keyCode),
-           let (line, range) = projection.selection(selectedRange()).first, line.isList,
-           projection.selection(selectedRange()).count == 1 {
+           let (line, range) = selection(selectedRange()).first, line.isList,
+           selection(selectedRange()).count == 1 {
             model?.apply([line.field.replace(range, "\n")], focus: (line.field, range.location + 1))
             return
         }
         if isEditable, !hasMarkedText(), event.keyCode == 48,
-           let (line, _) = projection.selection(selectedRange()).first, line.kind == "checklist" {
+           let (line, _) = selection(selectedRange()).first, line.kind == "checklist" {
             model?.apply([["type": "indent", "id": line.field.id, "delta": modifiers.contains(.shift) ? -1 : 1]])
             return
         }
@@ -667,18 +778,17 @@ final class CanvasTextView: NSTextView, NSTextViewDelegate {
     override func mouseDown(with event: NSEvent) {
         super.mouseDown(with: event)
         let location = characterIndexForInsertion(at: convert(event.locationInWindow, from: nil))
-        guard selectedRange().length == 0, let index = projection.lineIndex(at: location) else { return }
-        let line = projection.lines[index]
-        if isEditable, line.kind == "checklist", location == line.start {
+        guard selectedRange().length == 0, let line = line(at: location),
+              let textStart = displayIndex(for: line.field) else { return }
+        if isEditable, line.kind == "checklist", location == textStart - line.prefix.utf16.count {
             model?.apply([["type": "toggle", "id": line.field.id]])
-        } else if location < line.textStart {
-            setSelectedRange(NSRange(location: line.textStart, length: 0))
+        } else if location < textStart {
+            setSelectedRange(NSRange(location: textStart, length: 0))
         }
     }
 
     func textView(_ textView: NSTextView, clickedOnLink link: Any, at charIndex: Int) -> Bool {
-        guard let index = projection.lineIndex(at: charIndex),
-              let block = model?.blocks.first(where: { $0.id == projection.lines[index].field.id }),
+        guard let line = line(at: charIndex), let block = model?.blocks.first(where: { $0.id == line.field.id }),
               let id = block.note_id else { return false }
         model?.open(id)
         return true
@@ -687,9 +797,9 @@ final class CanvasTextView: NSTextView, NSTextViewDelegate {
     override func menu(for event: NSEvent) -> NSMenu? {
         let menu = super.menu(for: event) ?? NSMenu()
         let position = characterIndexForInsertion(at: convert(event.locationInWindow, from: nil))
-        guard let index = projection.lineIndex(at: position) else { return menu }
-        let line = projection.lines[index]
-        guard let block = model?.blocks.first(where: { $0.id == line.field.id }) else { return menu }
+        guard let line = line(at: position), let block = model?.blocks.first(where: { $0.id == line.field.id }) else {
+            return menu
+        }
         if let id = block.note_id {
             let item = NSMenuItem(title: "Mở ghi chú", action: #selector(openLinkedNote(_:)), keyEquivalent: "")
             item.target = self
@@ -759,19 +869,16 @@ private final class CanvasAttachment: NSTextAttachment {
             }
         }
         thumbnail.accessibilityDescription = image == nil ? "Ảnh đính kèm chưa khả dụng" : "Ảnh đính kèm"
-        attachmentCell = CanvasAttachmentCell(imageCell: thumbnail)
+        self.image = thumbnail
     }
 
     required init?(coder: NSCoder) { nil }
-}
-
-private final class CanvasAttachmentCell: NSTextAttachmentCell {
-    override func cellFrame(for textContainer: NSTextContainer, proposedLineFragment lineFrag: NSRect,
-                            glyphPosition position: NSPoint, characterIndex charIndex: Int) -> NSRect {
-        let size = cellSize()
-        guard size.width > 0, size.height > 0 else { return .zero }
-        let scale = min(1, max(1, lineFrag.width) / size.width, 430 / size.height)
-        return NSRect(x: 0, y: 0, width: size.width * scale, height: size.height * scale)
+    override func attachmentBounds(for attributes: [NSAttributedString.Key: Any], location: any NSTextLocation,
+                                   textContainer: NSTextContainer?, proposedLineFragment lineFragment: CGRect,
+                                   position: CGPoint) -> CGRect {
+        guard let size = image?.size, size.width > 0, size.height > 0 else { return .zero }
+        let scale = min(1, max(1, lineFragment.width) / size.width, 430 / size.height)
+        return CGRect(x: 0, y: 0, width: size.width * scale, height: size.height * scale)
     }
 }
 
@@ -787,6 +894,7 @@ struct NoteCanvas: NSViewRepresentable {
         scroll.hasVerticalScroller = true
         scroll.drawsBackground = false
         let view = Self.makeTextView(model: model)
+        view.frame = scroll.contentView.bounds
         view.isVerticallyResizable = true
         view.autoresizingMask = [.width]
         view.textContainer?.widthTracksTextView = true
@@ -795,7 +903,9 @@ struct NoteCanvas: NSViewRepresentable {
     }
 
     static func makeTextView(model: LibraryModel) -> CanvasTextView {
-        let view = CanvasTextView(usingTextLayoutManager: false)
+        let view = CanvasTextView(usingTextLayoutManager: true)
+        view.engineVerification = TextKit2Verification(view: view)
+        view.textLayoutManager?.delegate = view
         view.model = model
         view.editorEpoch = model.editorEpoch
         view.delegate = view

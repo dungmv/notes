@@ -7,7 +7,8 @@ import SwiftUI
 struct NotesApp: App {
     @StateObject private var model: LibraryModel
     @NSApplicationDelegateAdaptor(NotesDelegate.self) private var delegate
-    private let textKit1Prototype = ProcessInfo.processInfo.arguments.contains("--textkit1-prototype")
+    @State private var textKit2Status = "TextKit 2 · Bảng thử nghiệm"
+    private let textKit2Prototype = ProcessInfo.processInfo.arguments.contains("--textkit2-table-prototype")
 
     init() {
         let arguments = ProcessInfo.processInfo.arguments
@@ -20,9 +21,9 @@ struct NotesApp: App {
                 exit(EXIT_FAILURE)
             }
         }
-        if arguments.contains("--verify-textkit1-prototype") {
+        if arguments.contains("--verify-textkit2-table") {
             do {
-                try TextKit1Verification.run()
+                try TextKit2TableVerification.run()
                 exit(EXIT_SUCCESS)
             } catch {
                 FileHandle.standardError.write(Data("FAIL: \(error.localizedDescription)\n".utf8))
@@ -47,9 +48,14 @@ struct NotesApp: App {
     }
 
     var body: some Scene {
-        Window(textKit1Prototype ? "Notes — Prototype TextKit 1" : "Notes", id: "library") {
-            if textKit1Prototype {
-                TextKit1Prototype().frame(minWidth: 600, minHeight: 420)
+        Window(textKit2Prototype ? "Notes — Bảng TextKit 2" : "Notes", id: "library") {
+            if textKit2Prototype {
+                VStack(alignment: .leading, spacing: 0) {
+                    TextKit2TablePrototype(status: $textKit2Status)
+                    Divider()
+                    Text(textKit2Status).padding(8)
+                }
+                .frame(minWidth: 320, minHeight: 250)
             } else if ProcessInfo.processInfo.arguments.contains("--editor-prototype") {
                 EditorPrototype(version: coreVersion())
                     .frame(minWidth: 600, minHeight: 420)
@@ -62,7 +68,7 @@ struct NotesApp: App {
         .defaultSize(width: 1100, height: 700)
         .commands {
             CommandGroup(after: .newItem) {
-                if !textKit1Prototype {
+                if !textKit2Prototype {
                     Button("Quick Note") { model.newNote(inInbox: true) }
                         .keyboardShortcut("n", modifiers: [.command, .shift])
                 }
@@ -75,8 +81,9 @@ struct NotesApp: App {
     }
 
     private func history(redo: Bool) {
-        if textKit1Prototype { TextKit1Prototype.undo(redo: redo) }
-        else { model.history(redo: redo) }
+        if textKit2Prototype {
+            TextKit2TablePrototype.history(redo: redo)
+        } else { model.history(redo: redo) }
     }
 }
 
@@ -89,7 +96,8 @@ private final class NotesDelegate: NSObject, NSApplicationDelegate {
     private var quickNoteKey: EventHotKeyRef?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        guard !ProcessInfo.processInfo.arguments.contains("--textkit1-prototype") else { return }
+        let arguments = ProcessInfo.processInfo.arguments
+        guard !arguments.contains("--textkit2-table-prototype") else { return }
         var event = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
         let context = Unmanaged.passUnretained(self).toOpaque()
         let target = GetApplicationEventTarget()

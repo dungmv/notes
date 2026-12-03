@@ -3,7 +3,7 @@ import NotesCore
 
 @MainActor
 final class TextKit2Verification: NSObject {
-    private let view: NSTextView
+    private weak var view: NSTextView?
     private var switchedLayoutManager = false
 
     init(view: NSTextView) {
@@ -22,7 +22,7 @@ final class TextKit2Verification: NSObject {
         if switchedLayoutManager {
             throw NoteError(message: "TextKit 2 chuyển sang TextKit 1 ở bước \(stage).", code: "textkit_fallback")
         }
-        guard view.textLayoutManager != nil else {
+        guard view?.textLayoutManager != nil else {
             throw NoteError(message: "Thiếu NSTextLayoutManager ở bước \(stage).", code: "textkit_inactive")
         }
     }
@@ -59,11 +59,11 @@ enum DesktopVerification {
         func drawViewport() { scroll.cacheDisplay(in: scroll.bounds, to: frame) }
         drawViewport()
         let firstFrame = openedAt.duration(to: clock.now)
-        try check(view.textLayoutManager == nil, "Ghi chú dài dùng TextKit 1.")
-        let manager = try required(view.layoutManager, "layout TextKit 1")
-        let container = try required(view.textContainer, "container TextKit 1")
+        let engine = try required(view.engineVerification, "Bộ theo dõi TextKit 2.")
+        try engine.check("mở ghi chú dài")
+        let manager = try required(view.textLayoutManager, "layout TextKit 2")
         let layoutAt = clock.now
-        manager.ensureLayout(for: container)
+        manager.ensureLayout(for: manager.documentRange)
         let layout = layoutAt.duration(to: clock.now)
         let baseline = model.blocks
         try check(baseline.count == 2_000, "Fixture có đủ 2.000 block.")
@@ -95,12 +95,13 @@ enum DesktopVerification {
                 edit()
                 let projected = clock.now
                 let ack = try required(acknowledged, "Thiếu ACK cho \(label).")
-                manager.ensureLayout(for: container)
+                manager.ensureLayout(for: manager.documentRange)
                 let laidOut = clock.now
                 drawViewport()
                 let drawn = clock.now
-                try check(!model.pending && view.string.utf16.elementsEqual(view.projection.display.string.utf16),
+                try check(!model.pending && view.string.utf16.elementsEqual(view.display.string.utf16),
                           "Nội dung, UTF-16 và trạng thái lưu của \(label).")
+                try engine.check(label)
                 try validate()
                 if index >= 5 {
                     ackSamples.append(ms(started.duration(to: ack)))
@@ -116,7 +117,8 @@ enum DesktopVerification {
         }
         func selectEnd(of field: Field) throws {
             let line = try required(view.projection.lines.first { $0.field == field }, "Dòng đo \(field).")
-            view.setSelectedRange(NSRange(location: line.end, length: 0))
+            let index = try required(view.displayIndex(for: field, offset: line.content.text.utf16.count), "Vị trí dòng đo.")
+            view.setSelectedRange(NSRange(location: index, length: 0))
             view.scrollRangeToVisible(view.selectedRange())
         }
         func edit(_ text: String) { view.insertText(text, replacementRange: NSRange(location: NSNotFound, length: 0)) }
@@ -226,10 +228,9 @@ enum DesktopVerification {
         try verification.check("trước khi nạp nội dung")
         view.string = "Tiếng Việt 😀"
         try verification.check("sau khi nạp nội dung")
-        // Force compatibility mode on this isolated test view to verify notification delivery.
-        _ = view.layoutManager
-        try expectError("textkit_fallback") { try verification.check("sau khi truy cập layoutManager") }
-        print("PASS TextKit 2 detection before/after content and on compatibility switch")
+        NotificationCenter.default.post(name: NSTextView.willSwitchToNSLayoutManagerNotification, object: view)
+        try expectError("textkit_fallback") { try verification.check("sau thông báo chuyển chế độ") }
+        print("PASS TextKit 2 observer before/after content and simulated switch")
     }
 
     @MainActor
@@ -247,8 +248,8 @@ enum DesktopVerification {
                   model.blocks[1].style == nil, "Enter từ Title tạo đoạn Body.")
 
         func select(_ field: Field) throws {
-            let line = try required(view.projection.lines.first { $0.field == field }, "dòng trong canvas")
-            view.setSelectedRange(NSRange(location: line.textStart, length: 0))
+            let index = try required(view.displayIndex(for: field), "dòng trong canvas")
+            view.setSelectedRange(NSRange(location: index, length: 0))
         }
         let first = view.projection.lines[1].field
         let second = view.projection.lines[2].field
@@ -277,10 +278,10 @@ enum DesktopVerification {
         view.insertText("Ô cũ có dấu 😀", replacementRange: native)
         view.addTableDimension(existing, row: true)
         let newRow = Field(id: table, row: 1, column: 1)
-        try check(view.projection.selection(view.selectedRange()).first?.0.field == newRow, "Thêm hàng chọn đúng ô mới.")
+        try check(view.selection(view.selectedRange()).first?.0.field == newRow, "Thêm hàng chọn đúng ô mới.")
         view.addTableDimension(newRow, row: false)
         let newColumn = Field(id: table, row: 1, column: 2)
-        try check(view.projection.selection(view.selectedRange()).first?.0.field == newColumn, "Thêm cột chọn đúng ô mới.")
+        try check(view.selection(view.selectedRange()).first?.0.field == newColumn, "Thêm cột chọn đúng ô mới.")
         model.history(redo: false)
         try check(model.blocks.first { $0.id == table }?.rows?.first?.count == 2, "Undo chỉ gỡ cột mới.")
         model.history(redo: true)
@@ -322,24 +323,28 @@ enum DesktopVerification {
                       "nhịp dòng của \(line.field.id)")
         }
 
-        let view = NSTextView(usingTextLayoutManager: false)
+        let view = NSTextView(usingTextLayoutManager: true)
         view.frame = CGRect(x: 0, y: 0, width: 220, height: 500)
         view.font = .systemFont(ofSize: CanvasProjection.bodyFontSize)
-        let manager = try required(view.layoutManager, "TextKit 1")
-        let container = try required(view.textContainer, "container TextKit 1")
+        let engine = TextKit2Verification(view: view)
+        let manager = try required(view.textLayoutManager, "TextKit 2")
+        let container = try required(view.textContainer, "container TextKit 2")
         container.widthTracksTextView = false
         container.size = CGSize(width: 220, height: 500)
         view.textStorage?.setAttributedString(projection.display)
-        manager.ensureLayout(for: container)
+        manager.ensureLayout(for: manager.documentRange)
         var rows: [CGRect] = []
-        manager.enumerateLineFragments(forGlyphRange: NSRange(location: 0, length: manager.numberOfGlyphs)) {
-            _, used, _, _, _ in rows.append(used)
+        manager.enumerateTextLayoutFragments(from: nil, options: [.ensuresLayout, .ensuresExtraLineFragment]) { fragment in
+            rows.append(contentsOf: fragment.textLineFragments.map(\.typographicBounds))
+            return true
         }
         try check(rows.count > projection.lines.count, "Body tự xuống hàng ở chiều rộng 220 pt")
         let bodyHeight = rows.first?.height ?? 0
-        try check(bodyHeight > 0 && abs(manager.extraLineFragmentUsedRect.height - bodyHeight) <= 1,
-                  "dòng trống sau Title dùng chiều cao Body")
-        print("PASS TextKit 1 spacing, wrapped body, blank lines, numbered list, checklist, title")
+        let lastHeight = rows.last?.height ?? 0
+        try check(bodyHeight > 0 && abs(lastHeight - bodyHeight) <= 1,
+                  "dòng trống sau Title dùng chiều cao Body (\(lastHeight) / \(bodyHeight))")
+        try engine.check("nhịp dòng")
+        print("PASS TextKit 2 spacing, wrapped body, blank lines, numbered list, checklist, title")
     }
 
     @MainActor
@@ -347,32 +352,39 @@ enum DesktopVerification {
         let model = LibraryModel(root: root, session: session)
         model.open(note)
         let view = NoteCanvas.makeTextView(model: model)
-        try check(view.textLayoutManager == nil, "Editor thư viện khởi tạo bằng TextKit 1.")
+        let engine = try required(view.engineVerification, "Bộ theo dõi TextKit 2.")
+        try engine.check("trước khi nạp ghi chú")
         model.activeCanvas = view
         view.refresh()
         let original = model.blocks
-        try check(view.textLayoutManager == nil && view.layoutManager != nil, "Editor thư viện dùng TextKit 1.")
+        try engine.check("sau khi nạp ghi chú")
         let table = try required(original.first { $0.kind == "table" }, "bảng trong editor thư viện")
         let left = try required(view.projection.lines.first { $0.field == Field(id: table.id, row: 0, column: 0) }, "ô trái")
         let right = try required(view.projection.lines.first { $0.field == Field(id: table.id, row: 0, column: 1) }, "ô phải")
-        let manager = try required(view.layoutManager, "layout của editor")
-        let container = try required(view.textContainer, "container của editor")
-        manager.ensureLayout(for: container)
-        let locations = [left, right].map {
-            manager.lineFragmentRect(forGlyphAt: manager.glyphIndexForCharacter(at: $0.start), effectiveRange: nil).origin
+        let manager = try required(view.textLayoutManager, "layout của editor")
+        let locations = try [left, right].map { line in
+            let index = try required(view.displayIndex(for: line.field), "vị trí ô")
+            return try required(manager.canvasRects(for: NSRange(location: index, length: 1)).first, "khung ô").origin
         }
         try check(locations[0].y == locations[1].y && locations[0].x < locations[1].x,
                   "Hai ô bảng thật nằm trên cùng hàng.")
         let embeds = view.projection.lines.filter(\.isEmbed)
         try check(embeds.map(\.kind) == ["image", "note_link"], "Ảnh và liên kết cùng tài liệu.")
         let image = try required(embeds.first, "ảnh trong tài liệu")
-        try check(view.textStorage?.attribute(.attachment, at: image.start, effectiveRange: nil) is NSTextAttachment,
+        let imageIndex = try required(view.displayIndex(for: image.field), "vị trí ảnh")
+        try check(view.textStorage?.attribute(.attachment, at: imageIndex, effectiveRange: nil) is NSTextAttachment,
                   "Ảnh có vị trí trong vùng chọn.")
+        let imageRect = try required(manager.canvasRects(for: NSRange(location: imageIndex, length: 1)).first,
+                                     "khung ảnh nội tuyến TextKit 2")
+        try check(imageRect.width >= 16 && imageRect.height >= 16,
+                  "TextKit 2 phải dành chỗ cho ảnh fixture 16 × 16 pt (\(imageRect)).")
         let link = try required(embeds.last, "thẻ liên kết")
+        let linkIndex = try required(view.displayIndex(for: link.field), "vị trí liên kết")
         try check(!link.content.text.isEmpty && !link.content.text.contains("\u{FFFC}")
-                  && view.textStorage?.attribute(.link, at: link.start, effectiveRange: nil) is URL,
+                  && view.textStorage?.attribute(.link, at: linkIndex, effectiveRange: nil) is URL,
                   "Liên kết có nhãn văn bản mà trợ năng đọc được và hành động native.")
-        let caret = NSRange(location: right.end, length: 0)
+        let rightEnd = try required(view.displayIndex(for: right.field, offset: right.content.text.utf16.count), "cuối ô phải")
+        let caret = NSRange(location: rightEnd, length: 0)
         view.setSelectedRange(caret)
         let nativeRange = NSRange(location: NSNotFound, length: 0)
         view.setMarkedText("Tieng", selectedRange: NSRange(location: 5, length: 0), replacementRange: nativeRange)
@@ -397,7 +409,8 @@ enum DesktopVerification {
         view.refresh()
         try check(model.note?.id != note && model.focus?.field.id == model.blocks.first?.id,
                   "Canvas bị thay thế không nhận focus của ghi chú mới.")
-        print("PASS library NSTextView, persisted cell composition, inline images/links, cross-block delete, undo/redo selection")
+        try engine.check("sau khi sửa và hoàn tác")
+        print("PASS library TextKit 2 NSTextView, persisted cell composition, inline images/links, cross-block delete, undo/redo selection")
     }
 
     @MainActor

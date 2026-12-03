@@ -99,7 +99,7 @@ final class LibraryModel: ObservableObject {
     @Published var pending = false
     @Published var editorEpoch = UUID()
     var focus: (field: Field, offset: Int)?
-    var restoredSelection: NSRange?
+    var restoredSelection: CanvasSelection?
     @Published var syncInfo: SyncInfo?
     @Published var devices: [SyncDevice] = []
     @Published var recoveryKey: String?
@@ -122,7 +122,7 @@ final class LibraryModel: ObservableObject {
     weak var activeCanvas: CanvasTextView?
     var onEditAcknowledged: (() -> Void)?
     private struct SelectionHistory {
-        let before: NSRange?
+        let before: CanvasSelection?
         let after: (field: Field, offset: Int)?
     }
 
@@ -271,7 +271,7 @@ final class LibraryModel: ObservableObject {
     func apply(_ operations: [[String: Any]], focus newFocus: (Field, Int)? = nil,
                selectionBefore: NSRange? = nil) {
         guard !busy, !pending, note?.deleted == false, !operations.isEmpty else { return }
-        let before = selectionBefore ?? activeCanvas?.selectedRange()
+        let before = activeCanvas.map { $0.bookmark(selectionBefore ?? $0.selectedRange()) }
         save {
             let update: Update = try self.call("apply", [
                 "batch": ["revision": self.revision, "operations": operations]
@@ -281,7 +281,7 @@ final class LibraryModel: ObservableObject {
         }
     }
 
-    private func acceptLocal(_ update: Update, before: NSRange?, focus next: (Field, Int)?) throws {
+    private func acceptLocal(_ update: Update, before: CanvasSelection?, focus next: (Field, Int)?) throws {
         try accept(update)
         if !update.patches.isEmpty {
             undoSelections.append(SelectionHistory(before: before, after: next))
@@ -346,7 +346,7 @@ final class LibraryModel: ObservableObject {
 
     func pasteImage(_ data: Data, block: String, start: Int, end: Int) {
         guard !busy, !pending else { return }
-        let before = activeCanvas?.selectedRange()
+        let before = activeCanvas.map { $0.bookmark($0.selectedRange()) }
         save {
             let update: Update = try self.call("paste_image", [
                 "revision": self.revision, "id": block, "start": start, "end": end,

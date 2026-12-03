@@ -19,6 +19,9 @@ Hoàn thiện màn hình ghi chú khóa và cửa sổ Quick Note native trên m
 - [ ] macOS mở Quick Note nổi bằng **⌘⇧N** trong app và **⌃⌥N** toàn cục khi app đang chạy. Cửa sổ hỗ trợ checklist và tag. Windows mở bằng **Win+Alt+N**, có checklist tương tác và nút tạo ghi chú.
 - [ ] Quick Note lưu vào cùng kho SQLCipher. Sau xác nhận lưu, mở lại từ Hộp thư và kiểm tra nội dung, trạng thái checklist và tag trên macOS. Thử một lượt lỗi ghi để xác nhận nội dung vẫn có thể lưu lại.
 
-## Tiến độ ngày 02/12/2026
+## Tiến độ ngày 03/12/2026
 
-**Chưa bắt đầu.** macOS hiện tạo Quick Note trong thư viện (TD-024). Windows đã có cửa sổ nổi và đường lưu văn bản. Kiểm tra Touch ID trên thiết bị thật còn theo dõi tại TD-023. [Sổ nợ kỹ thuật](../technical-debt.md#active-technical-debt)
+**Đang thực hiện.** Màn hình khóa macOS có tiêu đề, gợi ý, Touch ID và mật khẩu. Quick Note là cửa sổ nổi với tiêu đề, checklist tương tác và tag. Nút Lưu ghi cả ghi chú trong một giao dịch và chỉ báo Đã lưu sau khi kho xác nhận. Cửa sổ giữ bản nháp khi ẩn hoặc khi lưu thất bại.
+
+- Đã mở cửa sổ nổi bằng **⌘⇧N** trên bản Release. `--verify-desktop` đạt luồng khóa/mật khẩu và ca Quick Note khi kho bận, thử lại tạo đúng một ghi chú trong Hộp thư, giữ ghi chú đang soạn và kiểm tra Title, tag, trạng thái checklist sau khi mở lại SQLCipher.
+- Phím **⌃⌥N** khi Notes ở nền, xác nhận Touch ID trên bản ký phát hành và ảnh trạng thái khóa thuộc lượt nghiệm thu native. Tiến độ Windows nằm trong các task UI.W.2 và UI.W.3. [UI.4](./desktop-mockup-native-acceptance.md) · [TD-023 và TD-036](../technical-debt.md#active-technical-debt)

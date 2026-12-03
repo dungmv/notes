@@ -1,5 +1,5 @@
 use base64::Engine as _;
-use notes_app::editor::{Batch, EditorError};
+use notes_app::editor::{Batch, Block, EditorError};
 use notes_app::offline::{NoteEditor, OfflineError, Store, find_in_text};
 use notes_app::sync::{SyncClient, SyncError};
 use notes_sync::SyncTransportError;
@@ -76,6 +76,9 @@ enum Request {
     },
     CreateNote {
         folder: String,
+    },
+    CreateQuickNote {
+        blocks: Vec<Block>,
     },
     MoveNote {
         id: String,
@@ -243,6 +246,9 @@ impl OfflineSession {
             Request::FindInText { text, query } => to_value(find_in_text(&text, &query)),
             Request::Note { id } => to_value(store.note(&id)?),
             Request::CreateNote { folder } => to_value(store.create_note(&folder)?),
+            Request::CreateQuickNote { blocks } => {
+                to_value(store.create_note_with_blocks("inbox", blocks, vec![])?)
+            }
             Request::MoveNote { id, folder } => {
                 store.move_note(&id, &folder)?;
                 Ok(Value::Null)

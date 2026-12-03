@@ -2,6 +2,19 @@ import AppKit
 import Combine
 import SwiftUI
 
+enum NotesPalette {
+    static let accent = NSColor(name: nil) { appearance in
+        appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            ? NSColor(srgbRed: 1, green: 214 / 255, blue: 10 / 255, alpha: 1)
+            : NSColor(srgbRed: 217 / 255, green: 163 / 255, blue: 30 / 255, alpha: 1)
+    }
+
+    static let tag = NSColor(name: nil) { appearance in
+        appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            ? accent : NSColor(srgbRed: 130 / 255, green: 88 / 255, blue: 0, alpha: 1)
+    }
+}
+
 private enum LibraryDialog: String, Identifiable {
     case folder, subfolder, rename, smart, protect, unlock, changeLock, removeLock, sync, find
     var id: String { rawValue }
@@ -26,10 +39,16 @@ struct LibraryView: View {
     @ObservedObject var model: LibraryModel
     @Environment(\.scenePhase) private var scenePhase
     @State private var dialog: LibraryDialog?
+    @State private var folderTarget: Folder?
+    @State private var folderToDelete: Folder?
     @State private var findQuery = ""
     @State private var lastPoll = Date.distantPast
+    @State private var columnVisibility: NavigationSplitViewVisibility = .automatic
     @FocusState private var searchFocused: Bool
+    @Environment(\.colorScheme) private var colorScheme
     private let timer = Timer.publish(every: 5, on: .main, in: .common).autoconnect()
+
+    static let compactWidth: CGFloat = 900
 
     var body: some View {
         Group {
@@ -42,13 +61,22 @@ struct LibraryView: View {
                     Button("Thử lại", action: model.start)
                 }
             } else {
-                NavigationSplitView {
+                NavigationSplitView(columnVisibility: $columnVisibility) {
                     sidebar.navigationSplitViewColumnWidth(min: 175, ideal: 220)
                 } content: {
                     noteList.navigationSplitViewColumnWidth(min: 225, ideal: 285)
                 } detail: { detail }
                 .navigationSplitViewStyle(.balanced)
                 .toolbar { toolbar }
+                .background {
+                    GeometryReader { geometry in
+                        Color.clear
+                            .onChange(of: geometry.size.width < Self.compactWidth, initial: true) { _, compact in
+                                columnVisibility = compact ? .doubleColumn : .all
+                            }
+                    }
+                    .allowsHitTesting(false)
+                }
             }
         }
         .disabled(model.busy)
@@ -56,7 +84,7 @@ struct LibraryView: View {
             if item == .sync {
                 SyncSheet(model: model)
             } else {
-                LibraryForm(dialog: item, model: model, findQuery: findQuery) { value in
+                LibraryForm(dialog: item, model: model, folder: folderTarget, findQuery: findQuery) { value in
                     findQuery = value
                     model.findInDocument(value)
                 }
@@ -65,6 +93,15 @@ struct LibraryView: View {
         .alert("Notes", isPresented: Binding(get: { model.message != nil }, set: { if !$0 { model.message = nil } })) {
             Button("OK", role: .cancel) { model.message = nil }
         } message: { Text(model.message ?? "") }
+        .alert("Xóa thư mục?", isPresented: Binding(
+            get: { folderToDelete != nil }, set: { if !$0 { folderToDelete = nil } }
+        ), presenting: folderToDelete) { folder in
+            Button("Hủy", role: .cancel) {}
+            Button("Xóa thư mục", role: .destructive) { model.deleteFolder(folder) }
+        } message: { folder in
+            Text(folder.kind == "smart" ? "Bộ lọc “\(folder.name)” sẽ bị xóa. Các ghi chú vẫn ở trong thư viện."
+                 : "Ghi chú trong “\(folder.name)” sẽ chuyển vào Hộp thư. Thư mục con sẽ chuyển lên một cấp.")
+        }
         .task { model.start() }
         .onChange(of: model.query) { _, _ in model.run { try model.refreshNotes() } }
         .onChange(of: model.selectedTags) { _, _ in model.run { try model.refreshNotes() } }
@@ -91,53 +128,73 @@ struct LibraryView: View {
 
     private var sidebar: some View {
         List(selection: Binding(get: { model.folderID }, set: model.selectFolder)) {
-            Section("Thư viện") {
-                Label("Tất cả ghi chú", systemImage: "square.stack").tag("all")
-                Label("Hộp thư", systemImage: "tray").tag("inbox")
-                Label("Đã xóa", systemImage: "trash").tag("trash")
-            }
-            Section("Thư mục") {
+            Section {
+                sidebarRow("Tất cả ghi chú", icon: "square.stack", id: "all")
+                sidebarRow("Hộp thư", icon: "tray", id: "inbox")
+                sidebarRow("Đã xóa", icon: "trash", id: "trash")
                 ForEach(orderedFolders, id: \.folder.id) { item in
-                    Label(item.folder.name, systemImage: "folder")
-                        .padding(.leading, CGFloat(item.depth) * 12)
-                        .tag(item.folder.id)
+                    sidebarRow(item.folder.name, icon: "folder", id: item.folder.id,
+                               depth: item.depth, folder: item.folder)
                 }
-            }
-            let smart = model.folders.filter { $0.kind == "smart" }
-            if !smart.isEmpty {
-                Section("Smart Folders") {
-                    ForEach(smart) { folder in
-                        Label(folder.name, systemImage: "folder.badge.gearshape").tag(folder.id)
-                    }
+                ForEach(model.folders.filter { $0.kind == "smart" }) { folder in
+                    sidebarRow(folder.name, icon: "folder.badge.gearshape", id: folder.id, folder: folder)
                 }
+            } header: {
+                Text("Thư mục").contextMenu { folderMenu(nil) }
             }
             if !model.tags.isEmpty {
-                Section("Tag") {
+                Section("Tags") {
                     ForEach(model.tags) { tag in
                         Button {
                             if !model.selectedTags.insert(tag.tag).inserted { model.selectedTags.remove(tag.tag) }
                         } label: {
-                            Label("#" + tag.tag, systemImage: model.selectedTags.contains(tag.tag) ? "checkmark.circle.fill" : "number")
+                            HStack {
+                                Text("#" + tag.tag)
+                                Spacer()
+                                if model.selectedTags.contains(tag.tag) { Image(systemName: "checkmark") }
+                            }
+                            .foregroundStyle(Color(nsColor: NotesPalette.tag))
+                            .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
+                        .accessibilityAddTraits(model.selectedTags.contains(tag.tag) ? .isSelected : [])
                     }
                 }
             }
         }
         .listStyle(.sidebar)
-        .safeAreaInset(edge: .bottom) {
-            Menu {
-                Button("Thư mục mới") { dialog = .folder }
-                Button("Thư mục con mới") { dialog = .subfolder }.disabled(!normalFolder)
-                Button("Đổi tên thư mục") { dialog = .rename }.disabled(!normalFolder)
-                Button("Smart Folder mới") { dialog = .smart }
-            } label: { Label("Quản lý thư mục", systemImage: "folder.badge.plus") }
-            .padding(10)
+        .tint(Color(nsColor: NotesPalette.accent))
+        .contextMenu { folderMenu(nil) }
+    }
+
+    private func sidebarRow(_ title: String, icon: String, id: String, depth: Int = 0,
+                            folder: Folder? = nil) -> some View {
+        Label(title, systemImage: icon)
+            .lineLimit(1)
+            .padding(.leading, CGFloat(depth) * 12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+            .contextMenu { folderMenu(folder) }
+            .tag(id)
+    }
+
+    @ViewBuilder
+    private func folderMenu(_ folder: Folder?) -> some View {
+        Button("Thư mục mới") { showFolderForm(.folder) }
+        if let folder, folder.kind == "normal" {
+            Button("Thư mục con mới") { showFolderForm(.subfolder, target: folder) }
+        }
+        Button("Smart Folder mới") { showFolderForm(.smart) }
+        if let folder {
+            Divider()
+            Button("Đổi tên thư mục") { showFolderForm(.rename, target: folder) }
+            Button("Xóa thư mục", role: .destructive) { folderToDelete = folder }
         }
     }
 
-    private var normalFolder: Bool {
-        model.folders.contains { $0.id == model.folderID && $0.kind == "normal" }
+    private func showFolderForm(_ form: LibraryDialog, target: Folder? = nil) {
+        folderTarget = target
+        dialog = form
     }
 
     private var orderedFolders: [(folder: Folder, depth: Int)] {
@@ -183,40 +240,127 @@ struct LibraryView: View {
                 }
             }
             if model.notes.isEmpty {
-                ContentUnavailableView("Chưa có ghi chú", systemImage: "note.text")
+                ContentUnavailableView(model.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                                       && model.selectedTags.isEmpty ? "Chưa có ghi chú" : "Không có kết quả",
+                                       systemImage: "note.text")
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 List(selection: Binding(get: { model.note?.id }, set: { if let id = $0 { model.open(id) } })) {
-                    ForEach(model.notes) { note in noteRow(note).tag(note.id) }
-                }.listStyle(.inset)
+                    ForEach(noteGroups, id: \.title) { group in
+                        if group.title.isEmpty {
+                            noteRows(group.notes)
+                        } else {
+                            Section(group.title) { noteRows(group.notes) }
+                        }
+                    }
+                }
+                .listStyle(.inset)
+                .scrollContentBackground(.hidden)
+                .tint(Color(nsColor: NotesPalette.accent))
             }
+        }
+        .background(colorScheme == .dark ? Color(white: 0.127) : Color(white: 0.98))
+    }
+
+    private var noteGroups: [(title: String, notes: [NoteSummary])] {
+        guard model.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return [("", model.notes)]
+        }
+        let calendar = Calendar.current
+        let buckets: [(String, (NoteSummary) -> Bool)] = [
+            ("Đã ghim", { $0.pinned }),
+            ("Hôm nay", { !$0.pinned && calendar.isDateInToday($0.updatedDate) }),
+            ("Hôm qua", { !$0.pinned && calendar.isDateInYesterday($0.updatedDate) }),
+            ("Trước đó", { !$0.pinned && !calendar.isDateInToday($0.updatedDate)
+                && !calendar.isDateInYesterday($0.updatedDate) })
+        ]
+        return buckets.compactMap { title, filter in
+            let notes = model.notes.filter(filter)
+            return notes.isEmpty ? nil : (title, notes)
+        }
+    }
+
+    private func noteRows(_ notes: [NoteSummary]) -> some View {
+        ForEach(notes) { note in
+            noteRow(note)
+                .listRowInsets(EdgeInsets(top: 2, leading: 0, bottom: 2, trailing: 0))
+                .tag(note.id)
         }
     }
 
     private func noteRow(_ note: NoteSummary) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
+        let selected = model.note?.id == note.id
+        let secondary: Color = selected
+            ? (colorScheme == .dark ? Color(white: 0.9) : Color(white: 0.19))
+            : .secondary
+        return VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 5) {
                 Text(note.displayTitle).font(.callout.weight(.semibold)).lineLimit(1)
                 if note.pinned { Image(systemName: "pin.fill").imageScale(.small).accessibilityLabel("Đã ghim") }
                 if note.locked { Image(systemName: "lock.fill").imageScale(.small).accessibilityLabel("Đã khóa") }
             }
-            if !note.locked && !note.snippet.isEmpty {
-                Text(note.snippet).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(Calendar.current.isDateInToday(note.updatedDate)
+                     ? note.updatedDate.formatted(.dateTime.hour().minute())
+                     : note.updatedDate.formatted(.dateTime.day().month()))
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+                Text(note.locked ? "Đã khóa" : note.snippet)
+                    .lineLimit(2)
             }
-        }.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 5)
+            .font(.caption)
+            .foregroundStyle(secondary)
+            if let folder = model.folders.first(where: { $0.id == note.folderID && $0.kind == "normal" }),
+               model.folderID != folder.id {
+                Text(folder.name).font(.caption).foregroundStyle(secondary).lineLimit(1)
+            }
+        }
+        .foregroundStyle(selected ? (colorScheme == .dark ? Color.white : Color.black) : .primary)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 11)
+        .padding(.vertical, 8)
+        .background {
+            if selected {
+                RoundedRectangle(cornerRadius: 8)
+                    .fill(colorScheme == .dark ? Color(red: 0.36, green: 0.31, blue: 0.12)
+                          : Color(nsColor: NotesPalette.accent))
+            }
+        }
+        .contentShape(Rectangle())
     }
 
     @ViewBuilder
     private var detail: some View {
+        editor
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(colorScheme == .dark ? Color(white: 0.11) : Color.white)
+    }
+
+    @ViewBuilder
+    private var editor: some View {
         if let note = model.note {
             if note.locked && !model.isUnlocked {
                 ContentUnavailableView {
-                    Label(note.displayTitle, systemImage: "lock.fill")
+                    VStack(spacing: 12) {
+                        Image(systemName: "lock.fill").font(.system(size: 36))
+                            .foregroundStyle(Color(nsColor: NotesPalette.accent))
+                            .accessibilityHidden(true)
+                        Text(note.displayTitle).font(.title2.bold())
+                    }
                 } description: {
-                    if let hint = model.lockHint, !hint.isEmpty { Text(hint) }
+                    VStack(spacing: 6) {
+                        Text("Ghi chú này được khóa bằng mật khẩu.")
+                        if let hint = model.lockHint, !hint.isEmpty { Text("Gợi ý: \(hint)") }
+                    }
                 } actions: {
-                    Button("Nhập mật khẩu") { dialog = .unlock }
-                    Button("Touch ID", action: model.unlockWithTouchID)
+                    HStack {
+                        Button("Touch ID", systemImage: "touchid", action: model.unlockWithTouchID)
+                            .buttonStyle(.borderedProminent)
+                            .tint(Color(nsColor: NotesPalette.accent))
+                            .foregroundStyle(.black)
+                        Button("Nhập mật khẩu") { dialog = .unlock }
+                            .buttonStyle(.bordered)
+                    }
                 }
             } else {
                 VStack(spacing: 0) {
@@ -230,8 +374,6 @@ struct LibraryView: View {
                     }
                     NoteCanvas(model: model)
                         .id(model.editorEpoch)
-                        .frame(maxWidth: 860, maxHeight: .infinity)
-                        .padding(.horizontal, 24)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                     if model.linkQuery != nil {
                         let candidates = model.links()
@@ -248,12 +390,21 @@ struct LibraryView: View {
                     }
                     Divider()
                     HStack {
-                        if let info = model.syncInfo, info.enabled {
-                            Label("\(info.pending_outbox_count) đang chờ đồng bộ", systemImage: "arrow.trianglehead.clockwise")
+                        if model.syncing {
+                            ProgressView().controlSize(.small)
+                            Text("Đang đồng bộ")
+                        } else if let error = model.syncError, model.syncInfo?.enabled == true {
+                            Label("Lỗi đồng bộ", systemImage: "exclamationmark.icloud").help(error)
+                        } else if let info = model.syncInfo, info.enabled {
+                            Label(info.authenticated && info.unlocked
+                                  ? "Đã kết nối E2EE · \(info.pending_outbox_count) đang chờ đồng bộ"
+                                  : "Đồng bộ chưa kết nối", systemImage: "icloud")
+                                .lineLimit(1)
                         }
                         Spacer()
-                        Text(note.deleted ? "Trong thùng rác" : model.pending ? "Chưa lưu" : "Đã lưu")
-                    }.font(.caption).foregroundStyle(.secondary).padding(8)
+                        Label(note.deleted ? "Trong thùng rác" : model.pending ? "Chưa lưu" : "Đã lưu",
+                              systemImage: note.deleted ? "trash" : model.pending ? "exclamationmark.circle" : "checkmark")
+                    }.font(.caption).foregroundStyle(.secondary).padding(.horizontal, 14).padding(.vertical, 7)
                 }
             }
         } else {
@@ -263,7 +414,7 @@ struct LibraryView: View {
 
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
-        ToolbarItemGroup {
+        ToolbarItemGroup(placement: .automatic) {
             Button("Ghi chú mới", systemImage: "square.and.pencil") { model.newNote() }
                 .keyboardShortcut("n", modifiers: .command)
                 .disabled(model.pending)
@@ -298,16 +449,49 @@ struct LibraryView: View {
                 if let field = model.activeField, field.row != nil {
                     Button("Thêm hàng sau") { model.activeCanvas?.addTableDimension(field, row: true) }
                     Button("Thêm cột sau") { model.activeCanvas?.addTableDimension(field, row: false) }
+                    Divider()
+                    Button("Xóa hàng") { model.activeCanvas?.removeTableDimension(field, row: true) }
+                        .disabled((currentBlock?.rows?.count ?? 0) < 2)
+                    Button("Xóa cột") { model.activeCanvas?.removeTableDimension(field, row: false) }
+                        .disabled((currentBlock?.rows?.first?.count ?? 0) < 2)
                 } else {
                     Button("Chèn bảng") { model.activeCanvas?.insertTable() }
                 }
             } label: { Label("Bảng", systemImage: "tablecells") }
             .disabled(!canEditCanvas)
+        }
+        #if compiler(>=6.2)
+        if #available(macOS 26, *) {
+            ToolbarSpacer(.flexible, placement: .automatic)
+        }
+        #endif
+        ToolbarItemGroup(placement: .primaryAction) {
             Menu {
                 Button("Tìm tất cả") { searchFocused = true }.keyboardShortcut("f", modifiers: [.command, .option])
                 Button("Tìm trong ghi chú") {
                     dialog = .find
                 }.keyboardShortcut("f", modifiers: .command).disabled(model.blocks.isEmpty)
+            } label: { Label("Tìm kiếm", systemImage: "magnifyingglass") }
+            Menu {
+                if model.note?.locked == true {
+                    if model.isUnlocked {
+                        Button("Khóa lại", action: model.lockNow)
+                        Button("Đổi mật khẩu ghi chú") { dialog = .changeLock }
+                        Button("Bỏ bảo vệ") { dialog = .removeLock }
+                    } else {
+                        Button("Touch ID", action: model.unlockWithTouchID)
+                        Button("Nhập mật khẩu") { dialog = .unlock }
+                    }
+                } else {
+                    Button("Khóa ghi chú") { dialog = .protect }
+                }
+            } label: { Label("Bảo vệ ghi chú", systemImage: "lock") }
+            .disabled(model.note == nil || model.note?.deleted == true || model.pending)
+            Menu {
+                Button("Cài đặt đồng bộ") { dialog = .sync }
+                Button("Đồng bộ ngay") { model.sync() }.disabled(model.syncInfo?.unlocked != true)
+            } label: { Label("Đồng bộ", systemImage: "arrow.clockwise.icloud") }
+            Menu {
                 if let note = model.note {
                     if note.deleted {
                         Button("Khôi phục") { model.editNote("set_deleted", fields: ["deleted": false]) }
@@ -320,12 +504,7 @@ struct LibraryView: View {
                         }
                         Button("Chuyển vào thùng rác", role: .destructive) { model.editNote("set_deleted", fields: ["deleted": true]) }
                         Divider()
-                        if note.locked && model.isUnlocked {
-                            Button("Khóa lại", action: model.lockNow)
-                            Button("Đổi mật khẩu ghi chú") { dialog = .changeLock }
-                            Button("Bỏ bảo vệ") { dialog = .removeLock }
-                        } else if !note.locked {
-                            Button("Khóa ghi chú") { dialog = .protect }
+                        if !note.locked {
                             Menu("Xuất ghi chú") {
                                 Button("Markdown") { model.transfer("markdown", importing: false) }
                                 Button("HTML") { model.transfer("html", importing: false) }
@@ -339,10 +518,6 @@ struct LibraryView: View {
                     Button("Apple Notes HTML") { model.transfer("apple_html", importing: true) }
                 }
             } label: { Label("Thao tác ghi chú", systemImage: "ellipsis.circle") }
-            Menu {
-                Button("Cài đặt đồng bộ") { dialog = .sync }
-                Button("Đồng bộ ngay") { model.sync() }.disabled(model.syncInfo?.unlocked != true)
-            } label: { Label("Đồng bộ", systemImage: "arrow.clockwise.icloud") }
         }
     }
 
@@ -370,6 +545,7 @@ struct LibraryView: View {
 
 private struct LibraryForm: View {
     let dialog: LibraryDialog
+    let folder: Folder?
     @ObservedObject var model: LibraryModel
     @Environment(\.dismiss) private var dismiss
     @State private var name = ""
@@ -382,13 +558,14 @@ private struct LibraryForm: View {
     @State private var remember = false
     let onFind: (String) -> Void
 
-    init(dialog: LibraryDialog, model: LibraryModel, findQuery: String, onFind: @escaping (String) -> Void) {
+    init(dialog: LibraryDialog, model: LibraryModel, folder: Folder?, findQuery: String, onFind: @escaping (String) -> Void) {
         self.dialog = dialog
         self.model = model
+        self.folder = folder
         self.onFind = onFind
         if dialog == .find { _name = State(initialValue: findQuery) }
         if dialog == .rename {
-            _name = State(initialValue: model.folders.first { $0.id == model.folderID }?.name ?? "")
+            _name = State(initialValue: folder?.name ?? "")
         }
     }
 
@@ -452,8 +629,10 @@ private struct LibraryForm: View {
         dismiss()
         switch dialog {
         case .folder: model.editFolder(name: name)
-        case .subfolder: model.editFolder(name: name, parent: model.folderID)
-        case .rename: model.editFolder(name: name, rename: true)
+        case .subfolder:
+            if let folder { model.editFolder(name: name, parent: folder.id) }
+        case .rename:
+            if let folder { model.editFolder(name: name, renaming: folder.id) }
         case .smart:
             model.run {
                 var query: [String: Any] = [:]

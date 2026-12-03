@@ -11,9 +11,10 @@ Hoàn thiện màn hình chính và các trạng thái trong sáu mockup macOS v
 ## Đầu vào
 
 - [Mockup và quy ước UI/UX](../ui-ux/README.md), [spec client](../specs/05-platform-clients-and-roadmap.md) và [spec editor](../specs/03-features-and-editor.md).
-- macOS đã có danh sách một cột, tìm kiếm cố định, TextKit 1 và màn hình khóa. Sidebar còn chia ba nhóm thư viện, thư mục và Smart Folders trước nhóm tag. Quick Note hiện tạo ghi chú trong cửa sổ thư viện. [Giao diện hiện tại](../../clients/macos/Notes/LibraryView.swift) · [Điểm vào Quick Note](../../clients/macos/Notes/NotesApp.swift) · [TD-024](../technical-debt.md#active-technical-debt)
+- Baseline macOS ngày 02/12/2026 có danh sách một cột, tìm kiếm cố định, TextKit 1 và màn hình khóa. Sidebar chia các nhóm thư viện, thư mục và Smart Folders trước nhóm tag. Quick Note từng tạo ghi chú trong cửa sổ thư viện. [Giao diện thư viện](../../clients/macos/Notes/LibraryView.swift) · [Điểm vào Quick Note](../../clients/macos/Notes/NotesApp.swift)
 - Windows đã có preview một dòng, thanh icon cuộn ngang, Cài đặt và Tags cùng vùng cuộn với thư mục. Cửa sổ Quick Note hiện nhập và lưu văn bản. [Bằng chứng Windows](../tasks/windows-notes-ui-polish.md) · [Quick Note hiện tại](../../clients/windows/Notes/QuickNoteWindow.cs)
 - Dùng kho thử có thư mục lồng nhau, Smart Folder, tag, ghi chú ghim và khóa, ghi chú cũ và một ghi chú hỗn hợp có Title, bảng, checklist, danh sách và emoji. Dùng thêm kho trống, truy vấn không có kết quả và phiên sync hai thiết bị.
+- Đầu vào đợt macOS ngày 03/12/2026 gồm ba mockup macOS trong repo và editor TextKit 2 đã tích hợp ở `ba5c8c1`. Kiểm tra UI với bản Release và thư mục dữ liệu biệt lập.
 
 ## Đầu ra và tiêu chí nghiệm thu
 
@@ -34,11 +35,11 @@ Hoàn thiện màn hình chính và các trạng thái trong sáu mockup macOS v
 
 ## Trạng thái và tiến độ
 
-Cập nhật 02/12/2026 · **Đang thực hiện** · **1/4 task đạt đủ tiêu chí**. UI.2 đã hoàn thành.
+Cập nhật 03/12/2026 · **Đang thực hiện** · **1/4 task đạt đủ tiêu chí**. UI.2 đã hoàn thành.
 
 | Task | Trạng thái | Kết quả kiểm chứng hoặc vướng mắc | Bước tiếp theo |
 | --- | --- | --- | --- |
-| UI.1 | Chưa bắt đầu | Baseline từ mã nguồn có danh sách một cột và tìm kiếm cố định. | Gom nhóm sidebar, bổ sung menu ngữ cảnh và kiểm tra cửa sổ hẹp. |
+| UI.1 | Đang thực hiện | Đã triển khai sidebar, danh sách, toolbar và bố cục hẹp. Đã kiểm tra hai theme, chuyển sang hai cột và menu Bảng trên Release. | Hoàn tất kiểm tra bàn phím trong menu thư mục, lọc tag và giữ vùng chọn khi resize. |
 | UI.2 | Hoàn thành | WinUI đã đối chiếu hai theme, cửa sổ hẹp, menu thư mục gồm xóa và Cài đặt. M2 đạt 12/12 và M3 HTTP đạt 7/7, gồm đồng bộ xóa thư mục. | Đưa ảnh và báo cáo Windows vào ma trận UI.4. |
-| UI.3 | Chưa bắt đầu | Đã có luồng khóa và các điểm vào Quick Note. Windows hiện có cửa sổ nhập văn bản riêng. | Hoàn thiện hai cửa sổ Quick Note theo mockup rồi chạy ca khóa và lưu. |
-| UI.4 | Chưa bắt đầu | Có bằng chứng một phần từ UX.5 và lượt kiểm tra WinUI. | Tái dùng fixture và chạy ma trận ở các mốc tương ứng. |
+| UI.3 | Đang thực hiện | macOS đã có màn hình khóa và Quick Note nổi. Release đạt ca mật khẩu, mở Quick Note trong app và mở lại dữ liệu SQLCipher. | Kiểm tra phím toàn cục, Touch ID trên bản ký phát hành và tiến độ UI.W.2–UI.W.3. |
+| UI.4 | Đang thực hiện | Đã đối chiếu hai theme, cửa sổ hẹp và Quick Note macOS. `--verify-desktop` đạt. | Hoàn tất phần còn lại của ma trận UI.4 và xác minh sync M3. |

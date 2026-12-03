@@ -29,13 +29,16 @@ struct NoteSummary: Decodable, Identifiable {
     let deleted: Bool
     let locked: Bool
     let pinned: Bool
+    let updatedAt: Int64
 
     enum CodingKeys: String, CodingKey {
         case id, title, snippet, deleted, locked, pinned
         case folderID = "folder_id"
+        case updatedAt = "updated_at"
     }
 
     var displayTitle: String { title.isEmpty ? "Ghi chú mới" : title }
+    var updatedDate: Date { Date(timeIntervalSince1970: Double(updatedAt) / 1000) }
 }
 
 struct NoteError: LocalizedError {

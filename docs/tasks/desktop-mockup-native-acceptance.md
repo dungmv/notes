@@ -19,6 +19,10 @@ Nghiệm thu ma trận giao diện trên hai app native và liên kết kết qu
 - [ ] Chạy ca ghi chú hỗn hợp bằng Telex cạnh emoji trong đoạn và ô bảng, chuyển Title sang Body, kiểm tra danh sách, thêm hàng/cột từ ô giữa và cuối, undo/redo rồi lưu và mở lại. So sánh nhịp dòng, lề, đệm và viền ô với [quy tắc typography và bảng](../ui-ux/README.md#4-quy-tắc-typography-nhịp-dòng--bảng-chung-cho-cả-2-nền-tảng).
 - [ ] Ghi kết quả hồi quy offline theo thứ tự M1.8 rồi M2, kết quả trạng thái sync ở M3 và kết quả khóa/Quick Note trên bản cài ứng viên M4. Cập nhật task tương ứng và sổ nợ kỹ thuật khi có lỗi còn mở.
 
-## Tiến độ ngày 02/12/2026
+## Tiến độ ngày 03/12/2026
 
-**Chưa bắt đầu.** UX.5 và Windows UI polish có bằng chứng riêng cho editor và một số kích thước WinUI. Ma trận đủ mockup trên hai app native chưa có kết quả.
+**Đang thực hiện.** Đã đối chiếu cửa sổ sáng, cửa sổ hẹp và Quick Note của bản Release arm64 từ cây thay đổi UI macOS trên nền `ba5c8c1`, chạy trên macOS 27.2.1 (26B131). Fixture biệt lập gồm kho trống và ghi chú có Title, nội dung tiếng Việt và tag. Cửa sổ chính 1.100 × 700 pt và 757 × 949 pt ở 2×. Bài kiểm tra native `--verify-desktop fixtures/m1/pixel.png` đạt với fixture hỗn hợp, SQLCipher, khóa/mật khẩu, Quick Note và thao tác bảng. [Chi tiết UI.1](./desktop-mockup-macos-library-and-compact.md) · [Chi tiết UI.3](./desktop-mockup-locked-note-and-quick-note.md)
+
+Bản thử Release đặt `darkAqua` riêng trong tiến trình cho thấy màu tối của ba cột, hàng đang chọn, tag, checklist tròn và bảng. Menu Bảng hiện đủ lệnh theo vị trí con trỏ. Đã nhấn Esc rồi nhập tiếp vào ô đang mở.
+
+Ma trận còn chờ bộ ảnh lưu cùng bản ứng viên, màn hình khóa có gợi ý, các ca VoiceOver/Telex bằng bàn phím, phím Quick Note toàn cục trong phiên không có bản Notes khác cạnh tranh, Touch ID trên bản ký phát hành và trạng thái đồng bộ M3 hai thiết bị. [TD-023, TD-025 và TD-036](../technical-debt.md#active-technical-debt)

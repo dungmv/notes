@@ -169,6 +169,7 @@ enum DesktopVerification {
         let reopened = try DesktopSession.open(path: root.path, key: key)
         try verifyLibraryCanvas(root: root, session: reopened, note: note)
         try verifyEditorFormatting(root: root, session: reopened)
+        try verifyQuickNote(root: root, session: reopened, currentNote: note, key: key)
         var snapshot: Snapshot = try ask(reopened, "open_note", ["id": note])
         let image = try required(snapshot.blocks.first(where: { $0.kind == "image" })?.attachment_id, "ảnh sau khi mở lại")
         struct ImageData: Decodable { let data: String }
@@ -273,6 +274,15 @@ enum DesktopVerification {
         try select(view.projection.lines[4].field)
         view.insertTable()
         let table = try required(model.blocks.first { $0.kind == "table" }?.id, "ID bảng")
+        let manager = try required(view.textLayoutManager, "layout của bảng")
+        let gridCells = try [(0, 0), (0, 1), (1, 0)].map { row, column in
+            let index = try required(view.displayIndex(for: Field(id: table, row: row, column: column)),
+                                     "vị trí ô cần áp viền")
+            return try required(manager.canvasCellFrame(at: index, column: column), "viền ô đầy đủ")
+        }
+        try check(gridCells[0].maxX == gridCells[1].minX && gridCells[0].minX == gridCells[2].minX
+                  && gridCells[0].width > 100 && gridCells[0].minY < gridCells[2].minY,
+                  "Viền ô dùng toàn chiều rộng cột và giữ thẳng hai hàng.")
         let existing = Field(id: table, row: 0, column: 1)
         try select(existing)
         view.insertText("Ô cũ có dấu 😀", replacementRange: native)
@@ -292,7 +302,47 @@ enum DesktopVerification {
         try check(rows.count == 3 && rows.allSatisfy { $0.count == 3 }, "Mở lại bảng 3×3.")
         try check(rows[0][1].text == "Ô cũ có dấu 😀" && rows[1][2].text == "Ô mới 😀" &&
                   saved.blocks.first?.style == "title", "Mở lại giữ dữ liệu ô cũ, ô mới và Title.")
-        print("PASS editor toolbar styles, Title, checklist, numbering, table focus, undo/redo and reopen")
+        view.removeTableDimension(newColumn, row: false)
+        let remaining = Field(id: table, row: 1, column: 1)
+        try check(view.selection(view.selectedRange()).first?.0.field == remaining, "Xóa cột cuối đặt focus vào ô liền kề.")
+        view.removeTableDimension(remaining, row: true)
+        try check(view.selection(view.selectedRange()).first?.0.field == remaining, "Xóa hàng giữa chọn hàng còn lại.")
+        model.history(redo: false)
+        model.history(redo: false)
+        let restored: Snapshot = try ask(session, "open_note", ["id": id])
+        try check(restored.blocks.first { $0.id == table }?.rows == rows, "Undo hai thao tác xóa khôi phục đủ ô.")
+        print("PASS editor toolbar styles, Title, checklist, numbering, table add/delete focus, undo/redo and reopen")
+    }
+
+    @MainActor
+    private static func verifyQuickNote(root: URL, session: DesktopSession, currentNote: String, key: String) throws {
+        let model = LibraryModel(root: root, session: session)
+        model.open(currentNote)
+        let editing = model.blocks
+        let previous: [NoteSummary] = try ask(session, "notes", ["folder": "inbox"])
+        let items = [QuickNoteItem(text: "Chốt tiêu đề 😀", checked: true), QuickNoteItem(text: "Xem lại")]
+        model.busy = true
+        let failed = Result {
+            try model.saveQuickNote(title: "Ý tưởng họp sáng", items: items, tags: "#quick")
+        }
+        model.busy = false
+        try check((try? failed.get()) == nil, "Quick Note báo lỗi khi kho đang bận.")
+        let unchanged: [NoteSummary] = try ask(session, "notes", ["folder": "inbox"])
+        try check(unchanged.count == previous.count, "Lỗi lưu Quick Note không tạo bản ghi rỗng.")
+        try model.saveQuickNote(title: "Ý tưởng họp sáng", items: items, tags: "#quick #ux")
+        try check(model.note?.id == currentNote && model.blocks == editing, "Lưu Quick Note giữ phiên đang soạn.")
+        let reopened = try DesktopSession.open(path: root.path, key: key)
+        let inbox: [NoteSummary] = try ask(reopened, "notes", ["folder": "inbox"])
+        let ids = Set(previous.map(\.id))
+        let created = inbox.filter { !ids.contains($0.id) }
+        try check(created.count == 1, "Thử lại chỉ tạo một ghi chú.")
+        let quick = try required(created.first, "Quick Note trong Hộp thư")
+        let tagged: [NoteSummary] = try ask(reopened, "tagged_notes", ["tags": ["quick", "ux"]])
+        let content: Snapshot = try ask(reopened, "open_note", ["id": quick.id])
+        try check(quick.displayTitle == "Ý tưởng họp sáng" && tagged.contains { $0.id == quick.id }
+                  && content.blocks.filter { $0.kind == "checklist" }.map(\.checked) == [true, false],
+                  "Quick Note giữ tiêu đề, tag và trạng thái checklist khi mở lại SQLCipher.")
+        print("PASS Quick Note retry, single committed inbox note, title, checklist and tags after reopen")
     }
 
     @MainActor
@@ -310,7 +360,7 @@ enum DesktopVerification {
             block("check", "Một việc", kind: "checklist"),
             block("title", "Tiêu đề", kind: "styled", style: "title"), block("end", "")
         ])
-        try check(projection.display.string == "\(body)\n\n1.\tMục một\n2.\tMục hai\n☐\tMột việc\nTiêu đề\n",
+        try check(projection.display.string == "\(body)\n\n1.\tMục một\n2.\tMục hai\n◯\tMột việc\nTiêu đề\n",
                   "giữ dấu xuống dòng và marker của canvas")
         let display = projection.display.string as NSString
         for (id, text) in [("first", "Mục một"), ("second", "Mục hai"), ("check", "Một việc")] {

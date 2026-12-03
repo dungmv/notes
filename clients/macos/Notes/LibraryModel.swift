@@ -104,6 +104,8 @@ final class LibraryModel: ObservableObject {
     @Published var devices: [SyncDevice] = []
     @Published var recoveryKey: String?
     @Published var busy = false
+    @Published private(set) var syncing = false
+    @Published private(set) var syncError: String?
     @Published var lockHint: String?
     @Published var isUnlocked = false
     @Published var checklistSort = false
@@ -392,10 +394,10 @@ final class LibraryModel: ObservableObject {
         }
     }
 
-    func editFolder(name: String, smart: String? = nil, rename: Bool = false, parent: String? = nil) {
-        guard !busy else { return }
+    func editFolder(name: String, smart: String? = nil, renaming id: String? = nil, parent: String? = nil) {
+        guard canLeaveEditor() else { return }
         run {
-            if rename { try command("rename_folder", ["id": folderID, "name": name]) }
+            if let id { try command("rename_folder", ["id": id, "name": name]) }
             else if let smart {
                 let id: String = try call("create_smart_folder", ["name": name, "query": smart])
                 try refresh()
@@ -410,6 +412,32 @@ final class LibraryModel: ObservableObject {
             try refresh()
             scheduleSync(after: 1.5)
         }
+    }
+
+    func deleteFolder(_ folder: Folder) {
+        guard canLeaveEditor(), ["normal", "smart"].contains(folder.kind) else { return }
+        run {
+            try command("delete_folder", ["id": folder.id])
+            if folderID == folder.id { selectFolder(folder.parentID ?? "all") }
+            try refresh()
+            didSave()
+        }
+    }
+
+    func saveQuickNote(title: String, items: [QuickNoteItem], tags: String) throws {
+        var blocks: [[String: Any]] = [
+            ["id": UUID().uuidString, "kind": "styled", "style": "title", "content": ["text": title]]
+        ]
+        for item in items {
+            blocks.append(["id": item.id.uuidString, "kind": "checklist", "depth": 0, "checked": item.checked,
+                           "content": ["text": item.text]])
+        }
+        if !tags.isEmpty {
+            blocks.append(["id": UUID().uuidString, "kind": "paragraph", "content": ["text": tags]])
+        }
+        let _: String = try call("create_quick_note", ["blocks": blocks])
+        // The create transaction is already committed. Refresh errors must not retry it.
+        didSave()
     }
 
     func setChecklistSort(_ enabled: Bool) {
@@ -550,16 +578,22 @@ final class LibraryModel: ObservableObject {
                                                       receive: @escaping (T) throws -> Void) {
         guard !busy, !pending, !isUnlocked, activeCanvas?.hasMarkedText() != true, let session else { return }
         busy = true
+        if type == "sync_now" {
+            syncing = true
+            syncError = nil
+        }
         Task {
             let outcome = await Task.detached { () -> Result<T, Error> in
                 Result { try request(session, type, fields) }
             }.value
             busy = false
+            syncing = false
             do {
                 syncInfo = try call("sync_status")
                 if persist { try persistSyncToken() }
                 try receive(outcome.get())
             } catch {
+                if type == "sync_now" { syncError = error.localizedDescription }
                 if !quiet { message = error.localizedDescription }
             }
         }

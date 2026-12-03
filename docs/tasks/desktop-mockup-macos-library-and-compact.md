@@ -4,11 +4,11 @@
 
 ## Phạm vi
 
-Hoàn thiện bố cục SwiftUI/AppKit ở hai theme. Tổ chức lại sidebar, danh sách, Unified Toolbar và chuyển bố cục ở cửa sổ hẹp. Tái dùng TextKit 1 và các lệnh soạn thảo đã có.
+Hoàn thiện bố cục SwiftUI/AppKit ở hai theme. Tổ chức lại sidebar, danh sách, Unified Toolbar và chuyển bố cục ở cửa sổ hẹp. Tái dùng canvas TextKit 2 và các lệnh soạn thảo đã có.
 
 ## Phụ thuộc
 
-[Mockup macOS](../ui-ux/README.md#2-mockup-macos-swiftui--appkit--textkit-1) · [LibraryView.swift](../../clients/macos/Notes/LibraryView.swift) · [UX.3](./desktop-ux-3-editor-and-toolbar.md)
+[Mockup macOS](../ui-ux/README.md#2-mockup-macos-swiftui--appkit--textkit-2) · [LibraryView.swift](../../clients/macos/Notes/LibraryView.swift) · [UX.3](./desktop-ux-3-editor-and-toolbar.md)
 
 ## Tiêu chí nghiệm thu
 
@@ -17,6 +17,11 @@ Hoàn thiện bố cục SwiftUI/AppKit ở hai theme. Tổ chức lại sidebar
 - [ ] Unified Toolbar tách nhóm soạn thảo và nhóm tiện ích theo mockup. Canvas giữ chiều rộng tối đa 860 pt và đệm ngang 24 pt theo đặc tả thiết kế, có chỉ báo lưu/đồng bộ ở đáy. Đối chiếu Vibrancy, màu nhấn vàng, Title, checklist tròn và bảng ở hai theme.
 - [ ] Ở khoảng 820 px, hiển thị danh sách và editor, mở lại được sidebar và vẫn truy cập các lệnh chính. Đổi kích thước qua ngưỡng hẹp giữ ghi chú đang mở, văn bản truy vấn và vùng chọn editor khi đang soạn.
 
-## Tiến độ ngày 02/12/2026
+## Tiến độ ngày 03/12/2026
 
-**Chưa bắt đầu.** Mã nguồn đã có tìm kiếm cố định, dấu ghim/khóa và canvas TextKit 1. Sidebar còn nhóm Thư viện, Thư mục, Smart Folders riêng và menu quản lý ở đáy.
+**Đang thực hiện.** Sidebar có nhóm Thư mục và Tags, menu theo hàng, xác nhận xóa và chọn lại thư mục cha. Danh sách có nhóm ghim, ngày sửa, màu nhấn vàng và tìm kiếm cố định. Canvas dùng lề 24 pt, vùng văn bản tối đa 860 pt, tag màu nhấn và checklist tròn. Nút Bảng dùng vị trí ô để hiện lệnh thêm và xóa. Sidebar chuyển sang hai cột dưới 900 pt.
+
+- Bản Release arm64 trên macOS 27.2.1 hiển thị ba cột ở 1.100 pt và hai cột ở 757 pt, tỷ lệ 2×. Ghi chú mẫu “Kế hoạch phát hành Notes Desktop”, con trỏ, tag và toàn bộ nút toolbar hiện diện sau khi thu hẹp. Nút Show Sidebar còn trong toolbar. Đã kiểm tra kho trống, thông báo không kết quả và nút xóa truy vấn.
+- Đã đối chiếu theme tối với bản thử đặt `darkAqua` riêng trong tiến trình. Menu Bảng hiện Chèn bảng ở đoạn văn, bốn lệnh thêm/xóa khi ở trong ô, và Esc giữ vị trí nhập trong ô.
+- `--verify-desktop` đạt với Title, checklist, thêm/xóa hàng và cột, chọn ô còn lại sau xóa, undo/redo và mở lại từ SQLCipher.
+- Nghiệm thu còn lại gồm lưu bộ ảnh, thao tác bàn phím ở menu thư mục, lọc tag và các ca đổi kích thước với vùng chọn có nội dung. Theo dõi ở [UI.4](./desktop-mockup-native-acceptance.md) và [TD-036](../technical-debt.md#active-technical-debt).

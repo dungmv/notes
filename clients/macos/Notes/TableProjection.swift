@@ -245,13 +245,27 @@ final class GridFragment: NSTextLayoutFragment {
             as? TableProjection.GridStripe
     }
 
+    private var gridOriginX: CGFloat { textLayoutManager?.textContainer?.lineFragmentPadding ?? 0 }
+
+    private var gridHeight: CGFloat {
+        // The last fragment can contain the extra insertion line after the table.
+        textLineFragments.last(where: { $0.characterRange.length > 0 })?.typographicBounds.maxY
+            ?? layoutFragmentFrame.height
+    }
+
+    func cellFrame(column: Int) -> CGRect? {
+        guard let grid = Self.stripe(in: textElement), (0..<grid.columns).contains(column) else { return nil }
+        return CGRect(x: gridOriginX + CGFloat(column) * grid.columnWidth, y: layoutFragmentFrame.minY,
+                      width: grid.columnWidth, height: gridHeight)
+    }
+
     override func draw(at point: CGPoint, in context: CGContext) {
         super.draw(at: point, in: context)
         guard let grid = Self.stripe(in: textElement) else { return }
-        let x = point.x - TableProjection.inset
+        let x = point.x + gridOriginX - layoutFragmentFrame.minX
         let right = x + CGFloat(grid.columns) * grid.columnWidth
         let top = point.y
-        let bottom = top + layoutFragmentFrame.height
+        let bottom = top + gridHeight
         context.saveGState()
         context.setStrokeColor(NSColor.separatorColor.cgColor)
         context.setLineWidth(1)
@@ -275,13 +289,22 @@ final class GridFragment: NSTextLayoutFragment {
     override var renderingSurfaceBounds: CGRect {
         let bounds = super.renderingSurfaceBounds
         guard let grid = Self.stripe(in: textElement) else { return bounds }
-        return bounds.union(CGRect(x: -TableProjection.inset - 1, y: -1,
+        return bounds.union(CGRect(x: gridOriginX - layoutFragmentFrame.minX - 1, y: -1,
                                    width: grid.columnWidth * CGFloat(grid.columns) + 2,
-                                   height: layoutFragmentFrame.height + 2))
+                                   height: gridHeight + 2))
     }
 }
 
 extension NSTextLayoutManager {
+    func canvasCellFrame(at index: Int, column: Int) -> CGRect? {
+        guard let content = textContentManager,
+              let start = content.location(documentRange.location, offsetBy: index),
+              let end = content.location(start, offsetBy: 1),
+              let range = NSTextRange(location: start, end: end) else { return nil }
+        ensureLayout(for: range)
+        return (textLayoutFragment(for: start) as? GridFragment)?.cellFrame(column: column)
+    }
+
     func canvasRects(for range: NSRange) -> [CGRect] {
         guard let content = textContentManager,
               let start = content.location(documentRange.location, offsetBy: range.location),

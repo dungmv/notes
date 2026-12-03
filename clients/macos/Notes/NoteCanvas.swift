@@ -27,6 +27,9 @@ struct CanvasLine {
 
 struct CanvasProjection {
     static let bodyFontSize: CGFloat = 15
+    private static let inlineTag = try? NSRegularExpression(
+        pattern: #"(?<![^\s,;.!?()"])#[\p{L}\p{N}_-]+"#
+    )
 
     let lines: [CanvasLine]
     let display: NSAttributedString
@@ -45,7 +48,7 @@ struct CanvasProjection {
             listNumber = block.style == "numbered" ? listNumber + 1 : 0
             let prefix: String
             switch block.kind {
-            case "checklist": prefix = (block.checked == true ? "☑" : "☐") + "\t"
+            case "checklist": prefix = (block.checked == true ? "✓" : "◯") + "\t"
             case "styled":
                 switch block.style {
                 case "bullet": prefix = "•\t"
@@ -165,10 +168,31 @@ struct CanvasProjection {
         if let link, !text.isEmpty {
             value.addAttribute(.link, value: link, range: NSRange(location: 0, length: text.utf16.count))
         }
+        if line.isBody, text.contains("#"), let inlineTag {
+            inlineTag.enumerateMatches(in: text, range: NSRange(location: 0, length: text.utf16.count)) { match, _, _ in
+                guard let range = match?.range else { return }
+                value.addAttribute(.foregroundColor, value: NotesPalette.tag,
+                                   range: NSRange(location: line.prefix.utf16.count + range.location, length: range.length))
+            }
+        }
         let prefixLength = line.prefix.utf16.count
         if prefixLength > 0 {
             value.addAttribute(.foregroundColor, value: NSColor.secondaryLabelColor,
                                range: NSRange(location: 0, length: prefixLength))
+        }
+        if line.kind == "checklist" {
+            let checked = line.checked == true
+            let symbol = checked ? "checkmark.circle.fill" : "circle"
+            let color = checked ? NotesPalette.accent : NSColor.secondaryLabelColor
+            let configuration = NSImage.SymbolConfiguration(pointSize: Self.bodyFontSize, weight: .regular)
+                .applying(NSImage.SymbolConfiguration(hierarchicalColor: color))
+            if let image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
+                .withSymbolConfiguration(configuration) {
+                let marker = NSTextAttachment()
+                marker.image = image
+                marker.bounds = CGRect(x: 0, y: -2, width: 16, height: 16)
+                value.addAttribute(.attachment, value: marker, range: NSRange(location: 0, length: 1))
+            }
         }
         let validMarks = line.content.marks.filter { $0.start >= 0 && $0.end <= line.content.text.utf16.count }
         let boundaries = Set(validMarks.flatMap { [$0.start, $0.end] }).sorted()
@@ -334,6 +358,10 @@ final class CanvasTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
     }
 
     override func setFrameSize(_ newSize: NSSize) {
+        if textContainer?.widthTracksTextView == true {
+            let inset = max(24 - (textContainer?.lineFragmentPadding ?? 0), (newSize.width - 860) / 2)
+            if textContainerInset.width != inset { textContainerInset.width = inset }
+        }
         super.setFrameSize(newSize)
         if tableProjection != nil { refresh() }
     }
@@ -395,15 +423,15 @@ final class CanvasTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
         guard window?.firstResponder === self, !hasMarkedText(), selectedRange().length == 0,
-              let field = indicatedCell, let manager = textLayoutManager else { return }
-        let rectangles = displayRanges(for: field, includingPadding: true).flatMap { range in
-            manager.canvasRects(for: NSRange(location: range.location, length: max(1, range.length)))
+              let field = indicatedCell, let column = field.column, let manager = textLayoutManager else { return }
+        let rectangles = displayRanges(for: field, includingPadding: true).compactMap { range in
+            manager.canvasCellFrame(at: range.location, column: column)
         }
         guard let first = rectangles.first else { return }
         let indicator = rectangles.dropFirst().reduce(first) { $0.union($1) }
-            .offsetBy(dx: textContainerOrigin.x, dy: textContainerOrigin.y).insetBy(dx: -3, dy: -2)
+            .offsetBy(dx: textContainerOrigin.x, dy: textContainerOrigin.y).insetBy(dx: 0.5, dy: 0.5)
         if indicator.intersects(dirtyRect) {
-            NSColor.controlAccentColor.setStroke()
+            NotesPalette.accent.setStroke()
             NSBezierPath(rect: indicator).stroke()
         }
     }
@@ -668,6 +696,24 @@ final class CanvasTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
             : ["type": "table_insert_column", "id": field.id, "after_column": column]
         model.apply([operation], focus: (target, 0))
         refresh()
+        window?.makeFirstResponder(self)
+    }
+
+    func removeTableDimension(_ field: Field, row removingRow: Bool) {
+        guard isEditable, !hasMarkedText(), let model, model.editorEpoch == editorEpoch,
+              let row = field.row, let column = field.column,
+              let rows = model.blocks.first(where: { $0.id == field.id })?.rows,
+              rows.indices.contains(row), rows[row].indices.contains(column) else { return }
+        let size = removingRow ? rows.count : rows[row].count
+        guard size > 1 else { return }
+        let target = Field(id: field.id, row: removingRow ? min(row, size - 2) : row,
+                           column: removingRow ? column : min(column, size - 2))
+        let operation: [String: Any] = removingRow
+            ? ["type": "table_remove_row", "id": field.id, "row": row]
+            : ["type": "table_remove_column", "id": field.id, "column": column]
+        model.apply([operation], focus: (target, 0))
+        refresh()
+        window?.makeFirstResponder(self)
     }
 
     func format(_ style: String) {

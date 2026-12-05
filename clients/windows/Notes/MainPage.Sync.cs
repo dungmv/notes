@@ -795,7 +795,7 @@ public sealed partial class MainPage
             // 1. Create offline note on WinUI before enabling sync
             var noteId = offline!.Call<string>(new { type = "create_note", folder = "inbox" });
             RefreshNotes();
-            var noteItem = NoteList.Items.OfType<NoteItem>().First(n => n.Id == noteId);
+            var noteItem = NoteList.Items.Cast<NoteRow>().Select(row => row.Note).First(n => n.Id == noteId);
             SetCurrent(noteItem);
             var firstBlockId = blockOrder[0];
             Apply(new { type = "replace", id = firstBlockId, start = 0, end = 0, text = "Ghi chú WinUI M3" });

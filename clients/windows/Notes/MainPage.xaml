@@ -185,7 +185,7 @@
                     </GroupStyle>
                 </ListView.GroupStyle>
                 <ListView.ItemTemplate>
-                    <DataTemplate x:DataType="local:NoteItem">
+                    <DataTemplate x:DataType="local:NoteRow">
                         <StackPanel Padding="0,7" Spacing="3">
                             <Grid ColumnSpacing="5">
                                 <Grid.ColumnDefinitions>
@@ -193,14 +193,14 @@
                                     <ColumnDefinition Width="Auto" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Text="{x:Bind DisplayTitle}" TextTrimming="CharacterEllipsis"
+                                <TextBlock Text="{x:Bind Note.DisplayTitle, Mode=OneWay}" TextTrimming="CharacterEllipsis"
                                            MaxLines="1" Style="{StaticResource BodyStrongTextBlockStyle}" />
-                                <FontIcon Grid.Column="1" Glyph="&#xE718;" FontSize="12" Visibility="{x:Bind PinGlyph}"
+                                <FontIcon Grid.Column="1" Glyph="&#xE718;" FontSize="12" Visibility="{x:Bind Note.PinGlyph, Mode=OneWay}"
                                           AutomationProperties.Name="Đã ghim" />
-                                <FontIcon Grid.Column="2" Glyph="&#xE72E;" FontSize="12" Visibility="{x:Bind LockGlyph}"
+                                <FontIcon Grid.Column="2" Glyph="&#xE72E;" FontSize="12" Visibility="{x:Bind Note.LockGlyph, Mode=OneWay}"
                                           AutomationProperties.Name="Đã khóa" />
                             </Grid>
-                            <TextBlock Text="{x:Bind Preview}" Visibility="{x:Bind PreviewVisibility}"
+                            <TextBlock Text="{x:Bind Note.Preview, Mode=OneWay}" Visibility="{x:Bind Note.PreviewVisibility, Mode=OneWay}"
                                        Style="{StaticResource CaptionTextBlockStyle}"
                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                        MaxLines="1" TextTrimming="CharacterEllipsis" />

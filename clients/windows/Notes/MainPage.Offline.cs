@@ -21,6 +21,8 @@ public sealed partial class MainPage
     private readonly bool prototypeMode = Environment.GetCommandLineArgs().Contains("--m0-replay") ||
         Environment.GetEnvironmentVariable("NOTES_M0_REPLAY") == "1";
     private NoteItem? currentNote;
+    private (string Id, bool Pinned, long? UpdatedAt)? noteOrderBeforeEditing;
+    private IGrouping<string, NoteRow>[] displayedNoteGroups = [];
     private FolderItem? currentFolder;
     private FolderItem[] folders = [];
     private readonly Dictionary<string, (string Block, Cell? Cell, int Start, int End)> savedSelections = [];
@@ -224,10 +226,26 @@ public sealed partial class MainPage
         try
         {
             var today = DateTime.Today;
-            NoteGroups.Source = notes.OrderByDescending(note => note.Pinned)
-                .ThenByDescending(note => note.UpdatedAt)
-                .GroupBy(note => NoteGroup(note, today)).ToArray();
-            NoteList.SelectedItem = notes.FirstOrDefault(note => note.Id == currentNote?.Id);
+            var rows = displayedNoteGroups.SelectMany(group => group).ToDictionary(row => row.Note.Id);
+            var groups = notes.Select(note => (Note: note, SortTime: NoteSortTime(note)))
+                .OrderByDescending(item => item.Note.Pinned)
+                .ThenByDescending(item => item.SortTime)
+                .ThenBy(item => item.Note.Id, StringComparer.Ordinal)
+                .GroupBy(item => NoteGroup(item.Note.Pinned, item.SortTime, today), item =>
+                {
+                    var note = item.Note;
+                    if (!rows.TryGetValue(note.Id, out var row)) return new NoteRow(note);
+                    row.Update(note);
+                    return row;
+                }).ToArray();
+            if (groups.Length != displayedNoteGroups.Length || !groups.Zip(displayedNoteGroups).All(pair =>
+                pair.First.Key == pair.Second.Key && pair.First.SequenceEqual(pair.Second)))
+            {
+                displayedNoteGroups = groups;
+                NoteGroups.Source = groups;
+            }
+            var selected = groups.SelectMany(group => group).FirstOrDefault(row => row.Note.Id == currentNote?.Id);
+            if (!ReferenceEquals(NoteList.SelectedItem, selected)) NoteList.SelectedItem = selected;
             RefreshTags(query);
         }
         finally { refreshing = false; }
@@ -237,10 +255,15 @@ public sealed partial class MainPage
         RefreshSyncOutbox();
     }
 
-    private static string NoteGroup(NoteItem note, DateTime today)
+    private long? NoteSortTime(NoteItem note) =>
+        noteOrderBeforeEditing is { } previous && previous.Id == note.Id && previous.Pinned == note.Pinned
+            ? previous.UpdatedAt : note.UpdatedAt;
+
+    private static string NoteGroup(bool pinned, long? timestamp, DateTime today)
     {
-        if (note.Pinned) return "Đã ghim";
-        if (note.UpdatedDate is not { } updated) return "Ghi chú";
+        if (pinned) return "Đã ghim";
+        if (timestamp is null) return "Ghi chú";
+        var updated = DateTimeOffset.FromUnixTimeMilliseconds(timestamp.Value).LocalDateTime;
         var daysAgo = (today - updated.Date).Days;
         return daysAgo switch
         {
@@ -260,6 +283,7 @@ public sealed partial class MainPage
             var (start, end) = Selection(active);
             savedSelections[currentNote.Id] = (active.Id, active.Cell, start, end);
         }
+        if (note?.Id != currentNote?.Id) noteOrderBeforeEditing = null;
         currentNote = note;
         lastMatch = null;
         lockedSessionNoteId = null;
@@ -330,10 +354,15 @@ public sealed partial class MainPage
 
     private void NoteChanged(object sender, SelectionChangedEventArgs args)
     {
-        if (refreshing || offline is null || NoteList.SelectedItem is not NoteItem selected) return;
+        if (refreshing || offline is null || NoteList.SelectedItem is not NoteRow selected) return;
         Run(() =>
         {
-            if (TryCloseEditor()) SetCurrent(selected);
+            if (TryCloseEditor())
+            {
+                var needsSort = noteOrderBeforeEditing is not null;
+                SetCurrent(selected.Note);
+                if (needsSort) RefreshNotes();
+            }
             else RefreshNotes();
         });
     }

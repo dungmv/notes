@@ -161,8 +161,8 @@ public sealed partial class MainPage
             // 6. Grouped note list, search and clear.
             offline.Call(new { type = "set_pinned", id = note.Id, pinned = true });
             RefreshNotes();
-            Require(NoteList.Items[0] is NoteItem first && first.Id == note.Id && first.Pinned &&
-                first.UpdatedDate is not null && (NoteList.SelectedItem as NoteItem)?.Id == first.Id,
+            Require(NoteList.Items[0] is NoteRow { Note: { } first } && first.Id == note.Id && first.Pinned &&
+                first.UpdatedDate is not null && (NoteList.SelectedItem as NoteRow)?.Note.Id == first.Id,
                 "Pinned note appears first with its date and keeps selection");
             GlobalSearch.Text = "nevermatchingquery";
             RefreshNotes();
@@ -172,7 +172,7 @@ public sealed partial class MainPage
             RefreshNotes();
             Require(GlobalSearch.Text.Length == 0 &&
                 EmptyNoteList.Visibility == Visibility.Collapsed &&
-                NoteList.SelectedItem is NoteItem selected && selected.Id == note.Id,
+                NoteList.SelectedItem is NoteRow selected && selected.Note.Id == note.Id,
                 "Clear restores the list and the selected note");
             RefreshFolders(smart);
             GlobalSearch.Text = "nevermatchingquery";
@@ -181,10 +181,12 @@ public sealed partial class MainPage
             RefreshNotes();
             var smartIds = offline.Call<NoteItem[]>(new { type = "smart_folder_notes", id = smart })
                 .Select(item => item.Id).ToHashSet();
-            Require(currentFolder?.Id == smart && smartIds.SetEquals(NoteList.Items.Cast<NoteItem>().Select(item => item.Id)),
+            Require(currentFolder?.Id == smart && smartIds.SetEquals(NoteList.Items.Cast<NoteRow>().Select(row => row.Note.Id)),
                 "Clear restores the selected Smart Folder's filters");
             passed.Add("Single note list, pinned ordering, search and clear");
 
+            await VerifyStableNoteList(parent);
+            passed.Add("Autosave updates note rows in place and reorders after switching notes");
             await VerifyEditorUx(passed);
             RefreshFolders(parent);
             var direct = offline.Call<string>(new { type = "create_note", folder = parent });
@@ -213,6 +215,47 @@ public sealed partial class MainPage
             CloseSession();
             Application.Current.Exit();
         }
+    }
+
+    private async Task VerifyStableNoteList(string folderId)
+    {
+        RefreshFolders(folderId);
+        CreateNote();
+        var older = (NoteRow)NoteList.SelectedItem;
+        await Task.Delay(25);
+        CreateNote();
+        var newer = (NoteRow)NoteList.SelectedItem;
+        Require(ReferenceEquals(NoteList.Items[0], newer), "Newest note starts at the top");
+
+        NoteList.SelectedItem = older;
+        NoteList.UpdateLayout();
+        var container = (ListViewItem)NoteList.ContainerFromItem(older);
+        var template = (StackPanel)container.ContentTemplateRoot;
+        var titleLabel = (TextBlock)((Grid)template.Children[0]).Children[0];
+        var previewLabel = (TextBlock)template.Children[1];
+        var source = NoteGroups.Source;
+        foreach (var (title, text, preview) in new[]
+        {
+            ("Tiêu đề thứ nhất", "Tiêu đề thứ nhất", ""),
+            ("Tiêu đề thứ hai", "Tiêu đề thứ hai\rĐoạn xem trước", "Đoạn xem trước"),
+        })
+        {
+            var field = TextField(blockOrder[0]);
+            await EnterAcceptanceText(field, text);
+            var caret = Selection(field);
+            for (var attempt = 0; older.Note.Title != title && attempt < 100; attempt++) await Task.Delay(25);
+            Require(titleLabel.Text == title && previewLabel.Text == preview && GetNote(older.Note.Id) == older.Note,
+                "An autosave updates the existing row's title and preview from storage");
+            Require(ReferenceEquals(NoteGroups.Source, source) && ReferenceEquals(NoteList.Items[0], newer) &&
+                ReferenceEquals(NoteList.Items[1], older) && ReferenceEquals(NoteList.SelectedItem, older) &&
+                ReferenceEquals(NoteList.ContainerFromItem(older), container) &&
+                Selection(field) == caret && field.Control.FocusState != FocusState.Unfocused,
+                "Autosave preserves the list source, row order, selection and editor caret");
+        }
+
+        NoteList.SelectedItem = newer;
+        Require(ReferenceEquals(NoteList.Items[0], older) && ReferenceEquals(NoteList.SelectedItem, newer),
+            "Switching notes applies the saved timestamp and preserves the new selection");
     }
 
     private async Task VerifyStartupWindowSize()

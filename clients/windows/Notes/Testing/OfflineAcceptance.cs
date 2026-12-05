@@ -28,7 +28,7 @@ public sealed partial class MainPage
             Require(GetNote(target.Id).Title == title && Status.Text == "Đã lưu", "Native edit and commit");
             GlobalSearch.Text = "de xuat tieng viet";
             RefreshNotes();
-            var found = NoteList.Items.Cast<NoteItem>().ToArray();
+            var found = NoteList.Items.Cast<NoteRow>().Select(row => row.Note).ToArray();
             Require(found.Length == 1 && found[0].Id == target.Id,
                 $"FTS5 search from WinUI (found={found.Length} titles=[{string.Join(" | ", found.Select(item => item.Title))}])");
             FindQuery.Text = "tieng viet";

@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Runtime.CompilerServices;
+using System.ComponentModel;
 using System.Text.Json;
 using Microsoft.Win32.SafeHandles;
 
@@ -180,3 +181,18 @@ public sealed record NoteItem(string Id, string FolderId, string Title, string S
 }
 
 internal sealed record TextMatch(int Start, int End);
+
+public sealed class NoteRow(NoteItem note) : INotifyPropertyChanged
+{
+    public NoteItem Note { get; private set; } = note;
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    internal void Update(NoteItem updated)
+    {
+        if (Note == updated) return;
+        Note = updated;
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Note)));
+    }
+
+    public override string ToString() => Note.DisplayTitle;
+}

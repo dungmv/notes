@@ -1007,7 +1007,13 @@ public sealed partial class MainPage : Page
         if (update.Patches.Length > 0)
         {
             if (prototypeMode) patches.Add(Stopwatch.GetElapsedTime(started).TotalMilliseconds);
-            else refreshTimer?.Start();
+            else
+            {
+                // Use the previous sort time until the user leaves this note.
+                if (noteOrderBeforeEditing is null && NoteList.SelectedItem is NoteRow row && row.Note.Id == currentNote?.Id)
+                    noteOrderBeforeEditing = (row.Note.Id, row.Note.Pinned, row.Note.UpdatedAt);
+                refreshTimer?.Start();
+            }
         }
         Report();
     }

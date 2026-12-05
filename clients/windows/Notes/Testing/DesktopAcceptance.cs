@@ -1,9 +1,7 @@
 #if DEBUG
 using System.Security.Cryptography;
 using System.Text.Json;
-using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Controls;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.Storage.Streams;
 
@@ -39,14 +37,10 @@ public sealed partial class MainPage
             {
                 SetCurrent(GetNote(FixtureNote));
                 var field = TextField("intro");
-                var inputTicks = 0L;
-                field.Control.TextChanging += (_, _) =>
-                {
-                    if (inputTicks == 0) inputTicks = DateTime.UtcNow.Ticks;
-                };
+                RestoreSelection(field, 0, 0);
+                var inputTicks = DateTime.UtcNow.Ticks;
                 await EnterAcceptanceText(field, "Tiếng Việt!");
-                Require(inputTicks > 0 && field.Control.FocusState != FocusState.Unfocused,
-                    "Focused native editor received the first input");
+                Require(GetEditorFocus() == libraryEditor, "Focused native editor received the first input");
                 var launchTicks = long.Parse(Environment.GetEnvironmentVariable("NOTES_M2_LAUNCH_TICKS")!);
                 measurements = new { launchToInputMs = TimeSpan.FromTicks(inputTicks - launchTicks).TotalMilliseconds };
                 passed.Add("New WinUI process reached focused editor and accepted the first scripted edit");
@@ -54,11 +48,11 @@ public sealed partial class MainPage
             }
             Trace(root, "verify:snapshot-fixture");
             await VerifyDesktopSnapshot(fixture);
-            Require(LinkLabels().SequenceEqual(new[] { "Đích fixture", "Nhãn riêng" }), "Fixture link labels");
+            RequireLinkLabels("Đích fixture", "Nhãn riêng");
             Require(offline!.Call<NoteItem[]>(new { type = "find", query = "tieng viet" }).Single().Id == FixtureNote,
                 "Accentless FTS, including after schema 1 migration");
             var intro = TextField("intro");
-            var table = views["table"].Fields.Single(field => field.Cell == new Cell(1, 1));
+            var table = FieldFor("table", new Cell(1, 1))!;
             if (mode is "--m2-text" or "--m2-image")
             {
                 if (mode == "--m2-text") await EnterAcceptanceText(table, "Hai 😀");
@@ -93,12 +87,12 @@ public sealed partial class MainPage
                 try { await PasteFixtureBitmap(intro); }
                 catch (InvalidOperationException) when (pending is not null) { }
                 Require(pending is not null && revision == before + 1 &&
-                    views.Values.Count(view => view.Kind == "image") == 1, "SQLite rejected image without ACK");
+                    blockData.Values.Count(block => block.Kind == "image") == 1, "SQLite rejected image without ACK");
                 File.WriteAllText(Path.Combine(root, "rejected-image"), "image");
                 await WaitForAcceptanceFile(Path.Combine(root, "retry-image"));
                 RetryClick(RetryButton, new RoutedEventArgs());
                 Require(pending is null && revision == before + 2 &&
-                    views.Values.Count(view => view.Kind == "image") == 2 && Status.Text == "Đã lưu",
+                    blockData.Values.Count(block => block.Kind == "image") == 2 && Status.Text == "Đã lưu",
                     "Image retry committed one reference");
                 WriteCheckpoint(root, ackFile);
                 await VerifyDesktopSnapshot(ackFile);
@@ -107,14 +101,10 @@ public sealed partial class MainPage
             }
 
             Require(mode == "--m2-verify", "Unknown M2 acceptance mode");
-            table.Control.UpdateLayout();
-            Require(table.Control.Focus(FocusState.Programmatic) && table.Control.FocusState != FocusState.Unfocused,
-                "Table cell accepts focus");
+            RestoreSelection(table, 0, 0);
             Trace(root, "verify:table-edit");
             await EnterAcceptanceText(table, "Mộta");
-            for (var attempt = 0; active != table && attempt < 100; attempt++) await Task.Delay(25);
-            Require(active == table, "WinUI dispatched focus to the edited table cell");
-            table.Control.Document.Selection.SetRange(0, 3);
+            RestoreSelection(table, 0, 3);
             Format("italic");
             Require(table.Content.Marks is [var italic] && italic == new Mark(0, 3, "italic"),
                 "Formatting command applies to the selected table text");
@@ -122,7 +112,8 @@ public sealed partial class MainPage
             Require(table.Content.Marks.Length == 0, "Undo table formatting");
             History(true);
             Require(table.Content.Marks.Single() == new Mark(0, 3, "italic"), "Redo table formatting");
-            var unchanged = views["table"].Fields.Where(field => field != table).Select(ReadText);
+            var unchanged = librarySegments.Where(segment => segment.Id == table.Id && segment.Cell != table.Cell)
+                .Select(segment => ReadNativeTestField(segment.Id, segment.Cell));
             Require(unchanged.SequenceEqual(new[] { "Mục", "Giá trị", "Ghi chú" }), "Other table cells stayed intact");
             ApplyExternal(table, 0);
             try
@@ -131,13 +122,10 @@ public sealed partial class MainPage
                 throw new Exception("Undo should detect the external change to the table block.");
             }
             catch (HistoryConflictException) { }
-            Require(pending is null && !table.Control.IsReadOnly && table.Content.Text == "✓ Mộta",
+            Require(pending is null && !ReadOnlyNote && table.Content.Text == "✓ Mộta",
                 "Rejected undo preserves the patch and leaves the editor usable");
             var emoji = TextField("link-custom-tail");
-            Require(emoji.Control.Focus(FocusState.Programmatic), "Focus emoji paragraph");
-            for (var attempt = 0; active != emoji && attempt < 100; attempt++) await Task.Delay(25);
-            Require(active == emoji, "RichEditBox dispatched emoji paragraph focus");
-            emoji.Control.Document.Selection.SetRange(1, 8);
+            RestoreSelection(emoji, 1, 8);
             Require(Selection(emoji) == (1, 8), "WinUI selected the emoji grapheme");
             var target = offline.Call<NoteItem[]>(new { type = "find", query = "dich fixture" }).Single();
             SetCurrent(target);
@@ -151,30 +139,33 @@ public sealed partial class MainPage
             Trace(root, "verify:before-longnote");
             var longText = string.Concat(Enumerable.Repeat("Đề xuất cho dự án tiếng Việt và thử nghiệm 😀\n", 2_000));
             var longField = TextField("link-custom-tail");
-            var longCanvas = longField.Canvas!;
-            // Canvas chứa cả checklist của fixture phía sau tail; giữ lại dòng
-            // đuôi để đối chiếu sau khi dán nhiều dòng.
-            var trailingLines = longCanvas.Lines.Skip(1).Select(line => line.Field.Content.Text).ToArray();
+            // Compare the following text blocks separately from the native objects.
+            var trailingLines = blockOrder.Skip(blockOrder.IndexOf(longField.Id) + 1)
+                .Select(id => blockData[id].Content).OfType<RichText>().Select(content => content.Text).ToArray();
             Trace(root, "verify:longnote-written");
-            await EnterAcceptanceText(longField, longText);
+            RestoreSelection(longField, 0, longField.Content.Text.Length);
+            Require(GetLibraryCanvasSelection(libraryCanvas, out var longSelection), "Select the long fixture insertion point");
+            var longClipboard = new DataPackage();
+            longClipboard.SetText(longText);
+            await PasteLibraryContent(longSelection, longClipboard.GetView());
             // Canvas: dán nhiều dòng tạo các block paragraph riêng (Apple Notes),
             // kể cả đoạn trống sau '\n' cuối của văn bản dán.
             var expectedLines = longText.Split('\n');
-            var actualLines = longCanvas.Lines.Select(line => line.Field.Content.Text).ToArray();
+            var actualLines = blockOrder.Skip(blockOrder.IndexOf(longField.Id))
+                .Select(id => blockData[id].Content).OfType<RichText>().Select(content => content.Text).ToArray();
             Require(actualLines.Length == expectedLines.Length + trailingLines.Length &&
                 actualLines.Take(expectedLines.Length).SequenceEqual(expectedLines) &&
                 actualLines.Skip(expectedLines.Length).SequenceEqual(trailingLines),
-                $"Canvas retained the complete long fixture (lines={actualLines.Length} " +
-                $"expected={expectedLines.Length}+{trailingLines.Length} " +
-                $"head=[{string.Join(" | ", actualLines.Take(2).Select(line => line.Length + ":" + line))}] " +
-                $"tail=[{string.Join(" | ", actualLines.TakeLast(trailingLines.Length + 1).Select(line => line.Length + ":" + line))}])");
+                $"Canvas retained the complete long fixture (lines={actualLines.Length}, " +
+                $"expected={expectedLines.Length}+{trailingLines.Length}, first length={actualLines.FirstOrDefault()?.Length})");
             acceptanceAcks = [];
             acceptanceProjections = [];
             for (var i = 0; i < 40; i++)
             {
                 await Task.Yield();
                 var previous = revision;
-                longField.Control.Document.GetRange(0, 0).SetText(TextSetOptions.None, "a");
+                RestoreSelection(longField, 0, 0);
+                SendLibraryMessage(libraryEditor, 0x0102, 'a', 0);
                 for (var j = 0; revision == previous && pending is null && j < 200; j++) await Task.Delay(25);
                 if (revision != previous + 1)
                     throw new InvalidOperationException(
@@ -191,7 +182,7 @@ public sealed partial class MainPage
             acceptanceAcks = acceptanceProjections = null;
             WriteCheckpoint(root, ackFile);
             await VerifyDesktopSnapshot(ackFile);
-            passed.Add("40 long-note edits through RichEditBox, ACK timings, and persisted snapshot");
+            passed.Add("40 long-note edits through native Rich Edit, ACK timings, and persisted snapshot");
         }
         catch (Exception failure) { error = failure.ToString(); }
         finally
@@ -247,21 +238,10 @@ public sealed partial class MainPage
             if (index == images.Length - 1)
                 Require(hash.Equals(FixtureImageHash, StringComparison.OrdinalIgnoreCase), "Original fixture blob hash");
         }
-        var rendered = views.Values.Where(view => view.Kind == "image")
-            .Select(view => ((Panel)view.Root).Children.OfType<Image>().Single()).ToArray();
-        for (var i = 0; rendered.Any(image => image.Source is null) && i < 400; i++) await Task.Delay(25);
-        var imageMessages = views.Values.Where(view => view.Kind == "image")
-            .SelectMany(view => ((Panel)view.Root).Children.OfType<TextBlock>())
-            .Select(block => block.Text).Where(text => text.Length > 0 && text != "Đang tải ảnh…").ToArray();
-        var reread = views.Values.Where(view => view.Kind == "image")
-            .Select(view => ((Panel)view.Root).Children.OfType<Image>().Single().Source?.GetType().Name ?? "null")
-            .ToArray();
-        Require(rendered.Length == images.Length && rendered.All(image => image.Source is not null),
-            $"All persisted images render (rendered={rendered.Length} snapshotImages={images.Length} " +
-            $"sources=[{string.Join(",", rendered.Select(image => image.Source?.GetType().Name ?? "null"))}] " +
-            $"reread=[{string.Join(",", reread)}] messages=[{string.Join(" | ", imageMessages)}])");
+        var rendered = blockOrder.Where(id => blockData[id].Kind == "image").ToArray();
+        Require(rendered.Length == images.Length && rendered.All(ReadEmbeddedImage), "All persisted images render in Rich Edit");
         Require(CanvasProjectionMatchesCore(),
-            "Native RichEditBox text matches all core fields");
+            "Native Rich Edit text matches all core fields");
     }
 
     private void WriteCheckpoint(string root, string path)
@@ -274,7 +254,7 @@ public sealed partial class MainPage
         File.Move(temporary, path, overwrite: true);
     }
 
-    private async Task PasteFixtureBitmap(Field field)
+    private async Task PasteFixtureBitmap(TestField field)
     {
         RestoreSelection(field, 5, 5);
         var bytes = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "M1", "pixel.png"));
@@ -288,7 +268,8 @@ public sealed partial class MainPage
         stream.Seek(0);
         var clipboard = new DataPackage();
         clipboard.SetBitmap(RandomAccessStreamReference.CreateFromStream(stream));
-        await InsertClipboardImage(field, clipboard.GetView());
+        Require(GetLibraryCanvasSelection(libraryCanvas, out var range), "Select bitmap insertion point");
+        await PasteLibraryContent(range, clipboard.GetView());
     }
 
     private static async Task WaitForAcceptanceFile(string path)

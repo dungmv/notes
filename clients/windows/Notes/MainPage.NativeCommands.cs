@@ -17,7 +17,7 @@ public sealed partial class MainPage
         SelectLibraryCanvas(libraryCanvas, anchor, caret);
         if (focus)
         {
-            NativeRichEditProbe.SetFocus(libraryEditor);
+            NativeRichEditHost.SetFocus(libraryEditor);
             SendLibraryMessage(libraryEditor, 0x00B7, 0, 0); // EM_SCROLLCARET
         }
         UpdateEditorCommands();
@@ -65,7 +65,7 @@ public sealed partial class MainPage
         }
         if (operations.Count == 0) Report("Bôi đen văn bản để định dạng.");
         else CommitLibraryOperations([.. operations], range.Selection, range.Selection);
-        NativeRichEditProbe.SetFocus(libraryEditor);
+        NativeRichEditHost.SetFocus(libraryEditor);
         return true;
     }
 
@@ -85,7 +85,7 @@ public sealed partial class MainPage
                 id = block.Id, style = style is "body" or "checklist" ? null : style, checklist }).ToArray(),
                 range.Selection, range.Selection);
         }
-        NativeRichEditProbe.SetFocus(libraryEditor);
+        NativeRichEditHost.SetFocus(libraryEditor);
         return true;
     }
 

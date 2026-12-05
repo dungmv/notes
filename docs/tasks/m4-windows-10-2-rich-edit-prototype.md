@@ -21,7 +21,7 @@ Môi trường WinUI/Windows App SDK, `notes_ffi.dll` đúng kiến trúc và t�
 
 ## Kết quả ngày 01/12/2026
 
-Chạy x64 Debug trên Windows `10.0.26300.0`, Windows App SDK `2.7.0`. Chạy `Notes.exe --rich-edit-prototype` và chọn **Thử sửa và hoàn tác**. Cùng fixture được nạp vào `RichEditBox` của WinUI (RTF báo `Riched20 12.7.0000`) và `RICHEDIT50W` (`msftedit.dll 10.0.26100.8117`) qua `EM_STREAMIN`. [Mã thử WinUI](../../clients/windows/Notes/Testing/RichEditPrototype.cs) · [Mã thử Win32](../../clients/windows/Notes/NativeRichEditProbe.cs) · [Log](../../target/w10-evidence/rich-edit-prototype.txt)
+Lượt thử dùng x64 Debug trên Windows `10.0.26300.0`, Windows App SDK `2.7.0` và cờ `--rich-edit-prototype`. Cùng fixture được nạp vào `RichEditBox` của WinUI (RTF báo `Riched20 12.7.0000`) và `RICHEDIT50W` (`msftedit.dll 10.0.26100.8117`) qua `EM_STREAMIN`. Sau khi tích hợp editor native, các cửa sổ thử này đã được gỡ. [Log](../../target/w10-evidence/rich-edit-prototype.txt) · [Nghiệm thu editor thư viện](./m4-windows-10-3-single-canvas-integration.md)
 
 | Ca thử | Yêu cầu | RichEditBox TOM | Win32 EM_EXSETSEL/EM_EXGETSEL |
 | --- | --- | --- | --- |
@@ -85,7 +85,7 @@ Trong lượt nối Rust đầu tiên, adapter thử ánh xạ đoạn trước 
 
 ## Host WinUI nhúng và giao dịch block ngày 01/12/2026
 
-- `Notes.exe --embedded-rich-edit-prototype` dùng một HWND con `RICHEDIT50W` hiển thị trong cửa sổ WinUI Debug. HWND thường bị XAML che khi chụp cửa sổ, kể cả sau khi đưa lên đầu Z-order. Thêm `WS_EX_LAYERED` với alpha 255, canvas hiện đủ bảng, ảnh và liên kết. UI Automation đọc được một tài liệu Rich Edit, bảng 2×2, ảnh và hyperlink. [Mã cửa sổ thử](../../clients/windows/Notes/Testing/EmbeddedRichEditPrototype.cs)
+- Cửa sổ thử `--embedded-rich-edit-prototype` dùng một HWND con `RICHEDIT50W` trong WinUI Debug. HWND thường bị XAML che khi chụp cửa sổ, kể cả sau khi đưa lên đầu Z-order. Thêm `WS_EX_LAYERED` với alpha 255, canvas hiện đủ bảng, ảnh và liên kết. UI Automation đọc được một tài liệu Rich Edit, bảng 2×2, ảnh và hyperlink. [Host trong editor thư viện](../../clients/windows/Notes/NativeRichEditHost.cs)
 - Kéo chuột trên desktop giữ đúng các cặp anchor→active `2→15`, `15→2`, `15→47` và `47→15`. Cả bốn ca báo `exact=1` và `focus=1`. Click vào TextBox WinUI làm Rich Edit mất focus. Nút Focus native canvas đưa focus trở lại. [Log kéo và focus](../../target/w10-embedded-layered/embedded-probe.txt)
 - Sample PNG được thêm qua `paste_image` và thẻ trỏ đến một ghi chú thử có thật. Probe đọc hai subrange TOM2 và ánh xạ chúng thành hai `remove_embed` trong một batch revision 2→3. Phiên Rust khác mở lại xác nhận chỉ mất đúng hai block. Một lần undo 3→4 trả hai patch `upsert`, đúng ID, vị trí, nội dung, tệp PNG và vùng chọn trong native sau khi nạp lại fixture. [Log Rust trên host nhúng](../../target/w10-embedded-layered/embedded-probe.txt)
 - Trên cùng host nhúng, Shift+Phải đi qua ngắt đoạn `2→10→13→15` và Shift+Trái đi ngược `15→13→10→9`. Telex thật qua một ACK lưu `tiếng`, rồi undo trả `2→15`. Ca hủy giữ revision 3. Commit cạnh emoji trong A1 lên revision 4, undo lên 5 và trả caret về 29. [Log bàn phím và Telex nhúng](../../target/w10-embedded-final/embedded-probe.txt) · [Replay standalone sau sửa](../../target/w10-embedded-standalone/rust.txt)

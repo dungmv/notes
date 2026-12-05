@@ -335,9 +335,6 @@ public sealed partial class MainPage
             return;
         }
 
-        var (savedBlock, savedCell, savedStart, savedEnd) = active is not null
-            ? (active.Id, active.Cell, Selection(active).Item1, Selection(active).Item2)
-            : ("", (Cell?)null, 0, 0);
         var nativeBookmark = CurrentLibrarySelection();
 
         var snapshot = offline.Call<EditorSnapshot>(new { type = "open_note", id = updatedNote.Id });
@@ -348,11 +345,6 @@ public sealed partial class MainPage
             // If one endpoint was removed remotely, retain the surviving end.
             if (!RestoreLibrarySelection(new LibrarySelection(bookmark.Active, bookmark.Active), focus: false))
                 RestoreLibrarySelection(new LibrarySelection(bookmark.Anchor, bookmark.Anchor), focus: false);
-        }
-        if (!string.IsNullOrEmpty(savedBlock) && FieldFor(savedBlock, savedCell) is { } restored)
-        {
-            active = restored;
-            RestoreSelection(restored, savedStart, savedEnd);
         }
         SetEditLock();
     }
@@ -878,7 +870,7 @@ public sealed partial class MainPage
                 throw new InvalidOperationException($"Đồng bộ thất bại: {SyncStatusText.Text}, cursor={syncStatus?.LastServerCursor}, deltas={deltasCount}");
             passed.Add("WinUI pending outbox, running sync, completion, and last run verified");
 
-            // 4. Simulate second device editing the same note over HTTP and pull into live RichEditBox
+            // 4. Pull a second device's edit into the live Rich Edit document.
             var secondDir = Path.Combine(root, "device2");
             using (var dev2 = await Task.Run(async () =>
                 OfflineSession.Open(secondDir, await LocalDbKeyStore.LoadOrCreateAsync(secondDir))))
@@ -925,11 +917,10 @@ public sealed partial class MainPage
                         "Native reload kept the directed selection and the original table");
                 }
                 else await TriggerSyncAsync();
-                var renderedText = libraryCanvas == 0 ? ReadText(TextField(firstBlockId)) : ReadNativeTestField(firstBlockId);
+                var renderedText = ReadNativeTestField(firstBlockId);
                 if (renderedText != "[Remote] Ghi chú WinUI M3")
                     throw new InvalidOperationException($"Live merge không cập nhật vùng soạn thảo: '{renderedText}'");
-                passed.Add(nativeBookmark is null ? "Two-device HTTP E2EE pull and live RichEditBox merge verified" :
-                    "Two-device HTTP E2EE native projection deferred during simulated composition and restored selection");
+                passed.Add("Two-device HTTP E2EE native projection deferred during simulated composition and restored selection");
 
                 var parent = offline.Call<string>(new { type = "create_folder", name = "M3 parent" });
                 var removed = offline.Call<string>(new { type = "create_folder", name = "M3 removed", parent });

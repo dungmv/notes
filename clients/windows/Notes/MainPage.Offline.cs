@@ -1,10 +1,8 @@
-using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
-using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.Graphics.Imaging;
 using Windows.Storage.Streams;
@@ -18,14 +16,11 @@ public sealed partial class MainPage
     internal static string? DataRootStatic;
 
     private OfflineSession? offline;
-    private readonly bool prototypeMode = Environment.GetCommandLineArgs().Contains("--m0-replay") ||
-        Environment.GetEnvironmentVariable("NOTES_M0_REPLAY") == "1";
     private NoteItem? currentNote;
     private (string Id, bool Pinned, long? UpdatedAt)? noteOrderBeforeEditing;
     private IGrouping<string, NoteRow>[] displayedNoteGroups = [];
     private FolderItem? currentFolder;
     private FolderItem[] folders = [];
-    private readonly Dictionary<string, (string Block, Cell? Cell, int Start, int End)> savedSelections = [];
     private DispatcherQueueTimer? refreshTimer;
     private bool refreshing;
     private bool opening;
@@ -41,27 +36,18 @@ public sealed partial class MainPage
     private const int AutoLockMinutes = 5;
     private const double CompactLibraryWidth = 900;
 
-    private bool ReadOnlyNote => !prototypeMode && (currentNote?.Deleted != false || pending is not null);
-    private bool IsComposing =>
-        libraryComposing ||
-        canvasList.Any(canvas => canvas.Composing) ||
-        views.Values.SelectMany(view => view.Fields).Any(item => item.Composing);
+    private bool ReadOnlyNote => currentNote?.Deleted != false || pending is not null;
+    private bool IsComposing => libraryComposing;
 
     private async void InitializeEditor()
     {
-        if (prototypeMode)
-        {
-            LibraryLayout.IsPaneOpen = false;
-            NoteColumn.Width = new GridLength(0);
-            NotePane.Visibility = NoteActions.Visibility = Visibility.Collapsed;
-            PrototypeActions.Visibility = Visibility.Visible;
-            Run(Reset);
 #if DEBUG
-            if (Environment.GetCommandLineArgs().Contains("--m0-verify"))
-                DispatcherQueue.TryEnqueue(() => _ = VerifyM0Replay());
-#endif
+        if (Environment.GetCommandLineArgs().Any(arg => arg is "--m0-verify" or "--m0-replay"))
+        {
+            DispatcherQueue.TryEnqueue(VerifyM0Replay);
             return;
         }
+#endif
         if (offline is not null || opening) return;
         using var cancellation = new CancellationTokenSource();
         lifetime = cancellation;
@@ -145,8 +131,6 @@ public sealed partial class MainPage
             refreshTimer.Tick -= RefreshTick;
             refreshTimer = null;
         }
-        editor?.Dispose();
-        editor = null;
         CloseSync();
         offline?.Dispose();
         offline = null;
@@ -180,7 +164,6 @@ public sealed partial class MainPage
 
     private void LibrarySizeChanged(object sender, SizeChangedEventArgs args)
     {
-        if (prototypeMode) return;
         var compact = args.NewSize.Width < CompactLibraryWidth;
         var mode = compact ? SplitViewDisplayMode.Overlay : SplitViewDisplayMode.Inline;
         if (LibraryLayout.DisplayMode == mode) return;
@@ -274,14 +257,8 @@ public sealed partial class MainPage
     {
         if (note is not null && note.Id == currentNote?.Id && note.Deleted == currentNote.Deleted &&
             note.Locked == currentNote.Locked) return;
-        ClearNoteSelection();
         if (currentNote is { } previousNote && CurrentLibrarySelection() is { } previousSelection)
             savedLibrarySelections[previousNote.Id] = previousSelection;
-        if (currentNote is not null && active is not null)
-        {
-            var (start, end) = Selection(active);
-            savedSelections[currentNote.Id] = (active.Id, active.Cell, start, end);
-        }
         if (note?.Id != currentNote?.Id) noteOrderBeforeEditing = null;
         currentNote = note;
         lastMatch = null;
@@ -305,13 +282,7 @@ public sealed partial class MainPage
         {
             if (note is null || !savedLibrarySelections.TryGetValue(note.Id, out var bookmark) ||
                 !RestoreLibrarySelection(bookmark))
-                NativeRichEditProbe.SetFocus(libraryEditor);
-        }
-        if (note is not null && savedSelections.TryGetValue(note.Id, out var selection) &&
-            FieldFor(selection.Block, selection.Cell) is { } restored)
-        {
-            active = restored;
-            RestoreSelection(restored, selection.Start, selection.End);
+                NativeRichEditHost.SetFocus(libraryEditor);
         }
         SetEditLock();
         MoveButton.IsEnabled = note?.Deleted == false;
@@ -467,7 +438,7 @@ public sealed partial class MainPage
         GlobalSearch.Text = "";
         SetCurrent(GetNote(id));
         RefreshNotes();
-        if (blockOrder.Count > 0 && FieldFor(blockOrder[0]) is { } first) first.Control.Focus(FocusState.Programmatic);
+        FocusEditor();
     }
 
     private NoteItem GetNote(string id) => offline!.Call<NoteItem>(new { type = "note", id });
@@ -521,12 +492,7 @@ public sealed partial class MainPage
 
     private void ArrangeBlocks()
     {
-        if (prototypeMode) return;
-        if (libraryCanvas != 0 && TryProjectLibraryCanvas()) return;
-        // Tự sắp checklist là thứ tự trình bày trong từng nhóm trên canvas
-        // (TD-013); thứ tự gốc vẫn nằm trong tài liệu.
-        foreach (var canvas in canvasList) ReorderChecklistLines(canvas);
-        foreach (var canvas in canvasList) ProjectCanvas(canvas);
+        if (libraryCanvas != 0) TryProjectLibraryCanvas();
     }
 
     private void SetEditLock()
@@ -535,14 +501,6 @@ public sealed partial class MainPage
         foreach (var control in EditActions.Children.OfType<Control>())
             control.IsEnabled = !ReadOnlyNote;
         UpdateEditorCommands();
-        foreach (var canvas in canvasList)
-        {
-            canvas.Box.IsReadOnly = ReadOnlyNote;
-            foreach (var row in canvas.ListMarkers.Values)
-                if (row.Marker is ToggleButton toggle) toggle.IsEnabled = !ReadOnlyNote;
-        }
-        foreach (var view in views.Values)
-            foreach (var field in view.Fields) field.Control.IsReadOnly = ReadOnlyNote;
         RetryButton.Visibility = pending is null ? Visibility.Collapsed : Visibility.Visible;
     }
 
@@ -588,77 +546,25 @@ public sealed partial class MainPage
 
     internal bool TryCloseEditor()
     {
-        if (prototypeMode || offline is null) return true;
+        if (offline is null) return true;
         if (pending is not null || loadingImage || IsComposing)
         {
             Report(pending is not null ? "Hãy thử lưu lại trước khi rời ghi chú."
                 : loadingImage ? "Đang đọc ảnh từ clipboard…" : "Hãy kết thúc nhập liệu trước khi rời ghi chú.");
             return false;
         }
-        try
-        {
-            foreach (var canvas in canvasList)
-                if (ReadTom(canvas.Box) != canvas.Tom) SubmitCanvas(canvas);
-            foreach (var field in views.Values.SelectMany(view => view.Fields).ToArray())
-                SubmitText(field);
-            return pending is null;
-        }
-        catch (Exception error)
-        {
-            Report(error.Message);
-            return false;
-        }
+        return true;
     }
 
     private void FormatClick(object sender, RoutedEventArgs args) =>
         Run(() => Format((string)((Button)sender).Tag));
 
-    private void Format(string style)
-    {
-        if (FormatLibrarySelection(style)) return;
-        if (active is not { } field || field.Composing || ReadOnlyNote) return;
-        if (field.Line is { } && field.Canvas is { } canvas)
-        {
-            // Vùng chọn có thể phủ nhiều dòng trong cùng canvas: áp cho từng block.
-            var selection = canvas.Box.Document.Selection;
-            var from = Math.Min(selection.StartPosition, selection.EndPosition);
-            var to = Math.Max(selection.StartPosition, selection.EndPosition);
-            var operations = new List<object>();
-            foreach (var line in canvas.Lines)
-            {
-                var length = line.Field.Content.Text.Length;
-                var start = Math.Clamp(from - line.TomStart, 0, length);
-                var end = Math.Clamp(to - line.TomStart, 0, length);
-                if (end > start)
-                    operations.Add(new { type = "format", id = line.Id, cell = (object?)null, start, end, style });
-            }
-            if (operations.Count == 0)
-            {
-                Report("Bôi đen văn bản để định dạng.");
-                return;
-            }
-            ApplyBatch([.. operations]);
-            canvas.Box.Focus(FocusState.Programmatic);
-            return;
-        }
-        var (cellStart, cellEnd) = Selection(field);
-        if (cellStart == cellEnd)
-        {
-            Report("Bôi đen văn bản để định dạng.");
-            return;
-        }
-        Apply(new { type = "format", id = field.Id, cell = field.Cell, start = cellStart, end = cellEnd, style });
-        field.Control.Focus(FocusState.Programmatic);
-    }
+    private void Format(string style) => FormatLibrarySelection(style);
 
     private sealed record EditorCommandPoint(string Id, Cell? Cell);
 
-    private EditorCommandPoint? GetEditorCommandPoint()
-    {
-        if (libraryCanvas != 0)
-            return CurrentLibrarySelection()?.Active is { } point ? new(point.Id, point.Cell) : null;
-        return active is { } field && blockData.ContainsKey(field.Id) ? new(field.Id, field.Cell) : null;
-    }
+    private EditorCommandPoint? GetEditorCommandPoint() =>
+        CurrentLibrarySelection()?.Active is { } point ? new(point.Id, point.Cell) : null;
 
     private void UpdateEditorCommands()
     {
@@ -670,7 +576,7 @@ public sealed partial class MainPage
         ListMenuButton.IsEnabled = paragraph;
         ChecklistButton.IsEnabled = paragraph;
         ChecklistButton.IsChecked = paragraph && block!.Kind == "checklist";
-        TableMenuButton.IsEnabled = editable && !prototypeMode;
+        TableMenuButton.IsEnabled = editable;
     }
 
     private void EditorMenuOpening(object sender, object args)
@@ -721,29 +627,7 @@ public sealed partial class MainPage
     private void StyleClick(object sender, RoutedEventArgs args) =>
         Run(() => ApplyParagraphStyle((string)((FrameworkElement)sender).Tag));
 
-    private void ApplyParagraphStyle(string style)
-    {
-        if (StyleLibraryParagraphs(style)) return;
-        if (active is not { Canvas: { } canvas } field || IsComposing || ReadOnlyNote) return;
-        var selection = canvas.Box.Document.Selection;
-        var start = selection.StartPosition;
-        var end = selection.EndPosition;
-        if (FieldAt(canvas, start)?.Line is not { } startLine || FieldAt(canvas, end)?.Line is not { } endLine) return;
-        var from = Math.Min(start, end);
-        var to = Math.Max(start, end);
-        var lines = canvas.Lines.Where(line => from == to ? line.Field == field
-            : line.TomEnd >= from && line.TomStart - line.PrefixLen < to).ToArray();
-        if (lines.Length == 0) return;
-        var checklist = style == "checklist" && lines.Any(line => !line.Field.Checklist);
-        var startOffset = start - startLine.TomStart;
-        var endOffset = end - endLine.TomStart;
-        ApplyBatch(lines.Select(line => (object)new { type = "paragraph_style", id = line.Id,
-            style = style is "body" or "checklist" ? null : style, checklist }).ToArray());
-        canvas.Box.Focus(FocusState.Programmatic);
-        selection.SetRange(startLine.TomStart + ClampCaret(startLine.Field.Content.Text, Math.Max(0, startOffset)),
-            endLine.TomStart + ClampCaret(endLine.Field.Content.Text, Math.Max(0, endOffset)));
-        SetActiveField(LineAtCaret(canvas));
-    }
+    private void ApplyParagraphStyle(string style) => StyleLibraryParagraphs(style);
 
     private bool HandleOfflineKeys(KeyRoutedEventArgs args)
     {
@@ -760,38 +644,9 @@ public sealed partial class MainPage
             OpenEditorFind(shift);
         }
         else if (args.Key == VirtualKey.N) Run(CreateNote);
-        else if (active?.Control.FocusState is null or FocusState.Unfocused) return false;
-        else if (args.Key == VirtualKey.K) _ = ShowLinkPicker(active);
-        else if (shift && args.Key == VirtualKey.L && active is { Cell: null } field && !ReadOnlyNote)
-            Run(() => ToggleChecklist(field));
-        else if (args.Key is VirtualKey.B or VirtualKey.I or VirtualKey.U)
-            Run(() => Format(args.Key switch { VirtualKey.B => "bold", VirtualKey.I => "italic", _ => "underline" }));
         else return false;
         args.Handled = true;
         return true;
-    }
-
-    private void ToggleChecklist(Field field)
-    {
-        if (!field.Checklist)
-        {
-            Apply(new { type = "paragraph_style", id = field.Id, style = (string?)null, checklist = true });
-            return;
-        }
-
-        var canvas = field.Canvas!;
-        var selection = canvas.Box.Document.Selection;
-        var start = selection.StartPosition;
-        var end = selection.EndPosition;
-        var startLine = FieldAt(canvas, start)?.Line;
-        var endLine = FieldAt(canvas, end)?.Line;
-        var startOffset = start - (startLine?.TomStart ?? 0);
-        var endOffset = end - (endLine?.TomStart ?? 0);
-        Apply(new { type = "toggle", id = field.Id });
-        if (startLine is null || endLine is null) return;
-        // Auto-sort can move either end of the selection to a different TOM offset.
-        selection.SetRange(startLine.TomStart + startOffset, endLine.TomStart + endOffset);
-        if (canvas.Box.FocusState != FocusState.Unfocused) SetActiveField(LineAtCaret(canvas));
     }
 
     private void FindKeyDown(object sender, KeyRoutedEventArgs args)
@@ -814,12 +669,7 @@ public sealed partial class MainPage
 
     private void FocusEditor()
     {
-        if (libraryEditor != 0)
-        {
-            NativeRichEditProbe.SetFocus(libraryEditor);
-            return;
-        }
-        active?.Control.Focus(FocusState.Programmatic);
+        if (libraryEditor != 0) NativeRichEditHost.SetFocus(libraryEditor);
     }
 
     private void OpenEditorFind(bool global)
@@ -836,53 +686,10 @@ public sealed partial class MainPage
     private void FindNext()
     {
         var query = FindQuery.Text.Trim();
-        if (offline is null || query.Length == 0) return;
-        if (FindLibraryNext(query)) return;
-        var targets = canvasList.SelectMany(canvas => canvas.Lines.Select(line => line.Field))
-            .Concat(views.Values.SelectMany(view => view.Fields).Where(field => field.Cell is not null));
-        var matches = targets.SelectMany(field => offline.Call<TextMatch[]>(new
-            { type = "find_in_text", text = field.Content.Text, query })
-            .Select(match => (Field: field, Match: match))).ToArray();
-        if (matches.Length == 0)
-        {
-            Report("Không tìm thấy trong ghi chú.");
-            return;
-        }
-        var index = Array.FindIndex(matches, item =>
-            lastMatch == (item.Field.Id, item.Field.Cell, item.Match.Start, item.Match.End, query));
-        var (field, match) = matches[(index + 1) % matches.Length];
-        lastMatch = (field.Id, field.Cell, match.Start, match.End, query);
-        RestoreSelection(field, match.Start, match.End);
+        if (offline is not null && query.Length != 0) FindLibraryNext(query);
     }
 
-    private async void LinkClick(object sender, RoutedEventArgs args)
-    {
-        if (libraryCanvas != 0)
-        {
-            HandleLibraryShortcut("-K");
-            return;
-        }
-        if (active is { } field) await ShowLinkPicker(field);
-    }
-
-    private void SuggestAfterTrigger(Field field, int end)
-    {
-        if (field.Cell is not null || dialogOpen || ReadOnlyNote) return;
-        if (end < 2 || end > field.Content.Text.Length ||
-            field.Content.Text.AsSpan(end - 2, 2) is not ['>', '>']) return;
-        DispatcherQueue.TryEnqueue(() =>
-        {
-            if (active == field && Selection(field) == (end, end))
-                _ = ShowLinkPicker(field, end - 2);
-        });
-    }
-
-    private async Task ShowLinkPicker(Field field, int? trigger = null)
-    {
-        if (offline is null || currentNote is null || field.Cell is not null || ReadOnlyNote || field.Composing) return;
-        var (start, end) = Selection(field);
-        await ShowLinkPicker(field.Id, trigger ?? start, end);
-    }
+    private void LinkClick(object sender, RoutedEventArgs args) => HandleLibraryShortcut("-K");
 
     private async Task ShowLinkPicker(string blockId, int start, int end)
     {
@@ -922,9 +729,6 @@ public sealed partial class MainPage
         });
     }
 
-    private void InsertNoteLink(Field field, int start, int end, NoteItem target, string? label) =>
-        InsertNoteLink(field.Id, start, end, target, label);
-
     private void InsertNoteLink(string blockId, int start, int end, NoteItem target, string? label)
     {
         var id = Guid.NewGuid().ToString("N");
@@ -932,9 +736,7 @@ public sealed partial class MainPage
         var operation = new { type = "insert_at", id = blockId, start, end,
             tail_id = tail, block = new { id, kind = "note_link", note_id = target.Id,
                 label = string.IsNullOrWhiteSpace(label) ? null : label.Trim() } };
-        if (ApplyLibraryCommand(operation, tail)) return;
-        Apply(operation);
-        if (FieldFor(tail) is { } tailField) RestoreSelection(tailField, 0, 0);
+        ApplyLibraryCommand(operation, tail);
     }
 
     private void OpenLinkedNote(string id)
@@ -963,19 +765,10 @@ public sealed partial class MainPage
             Report("Đang ở trong ô bảng rồi.");
             return;
         }
-        int start, end;
-        if (libraryCanvas != 0)
-        {
-            if (CurrentLibrarySelection() is not { } selection || selection.Anchor.Id != point.Id ||
-                selection.Anchor.Cell is not null || blockData[point.Id].Content is null) return;
-            start = Math.Min(selection.Anchor.Offset, selection.Active.Offset);
-            end = Math.Max(selection.Anchor.Offset, selection.Active.Offset);
-        }
-        else
-        {
-            if (active is null) return;
-            (start, end) = Selection(active);
-        }
+        if (CurrentLibrarySelection() is not { } selection || selection.Anchor.Id != point.Id ||
+            selection.Anchor.Cell is not null || blockData[point.Id].Content is null) return;
+        var start = Math.Min(selection.Anchor.Offset, selection.Active.Offset);
+        var end = Math.Max(selection.Anchor.Offset, selection.Active.Offset);
         var table = new
         {
             id = Guid.NewGuid().ToString("N"),
@@ -989,9 +782,7 @@ public sealed partial class MainPage
         Run(() =>
         {
             var operation = new { type = "insert_at", id = point.Id, start, end, block = table, tail_id = Guid.NewGuid().ToString("N") };
-            if (ApplyLibraryCommand(operation, table.id, new(0, 0))) return;
-            Apply(operation);
-            if (FieldFor(table.id, new Cell(0, 0)) is { } target) RestoreSelection(target, 0, 0);
+            ApplyLibraryCommand(operation, table.id, new(0, 0));
         });
     }
 
@@ -1024,9 +815,7 @@ public sealed partial class MainPage
             Report("Không di chuyển thêm được nữa.");
             return;
         }
-        if (libraryCanvas != 0)
-        {
-            var next = code switch
+        var next = code switch
             {
                 "table_insert_row" or "table_move_row_down" => cell with { Row = cell.Row + 1 },
                 "table_insert_column" or "table_move_column_right" => cell with { Column = cell.Column + 1 },
@@ -1036,21 +825,7 @@ public sealed partial class MainPage
                 "table_remove_column" when cell.Column == rows[cell.Row].Length - 1 => cell with { Column = cell.Column - 1 },
                 _ => cell,
             };
-            ApplyLibraryCommand(operation, field.Id, next);
-            return;
-        }
-        Apply(operation);
-        var destination = code switch
-        {
-            "table_insert_row" => new Cell(cell.Row + 1, cell.Column),
-            "table_insert_column" => new Cell(cell.Row, cell.Column + 1),
-            _ => active?.Cell,
-        };
-        if (destination is not null && FieldFor(field.Id, destination) is { } target)
-        {
-            var (start, end) = destination == cell ? Selection(target) : (0, 0);
-            RestoreSelection(target, start, end);
-        }
+        ApplyLibraryCommand(operation, field.Id, next);
     }
 
     private async void CreateSmartFolderClick(object sender, RoutedEventArgs args)
@@ -1184,7 +959,6 @@ public sealed partial class MainPage
     private void ShowLockScreen(NoteItem note)
     {
         ShowSnapshot(new EditorSnapshot(0, []));
-        EditorScroll.Visibility = Visibility.Collapsed;
         LockScreen.Visibility = Visibility.Visible;
         LockTitle.Text = note.DisplayTitle;
         LockPassphrase.Password = "";
@@ -1209,7 +983,6 @@ public sealed partial class MainPage
     private void HideLockScreen()
     {
         LockScreen.Visibility = Visibility.Collapsed;
-        EditorScroll.Visibility = Visibility.Visible;
         LockPassphrase.Password = "";
         RelockButton.Visibility = Visibility.Collapsed;
     }
@@ -1252,9 +1025,9 @@ public sealed partial class MainPage
                 await HelloUnlockStore.SaveAsync(dataRoot!, passphrase.Password);
             else
                 await HelloUnlockStore.DeleteAsync(dataRoot!);
-            currentNote = GetNote(note.Id);
+            var locked = GetNote(note.Id);
             RefreshNotes();
-            SetCurrent(currentNote);
+            SetCurrent(locked);
             Report("Ghi chú đã được khóa.");
         });
     }
@@ -1291,8 +1064,9 @@ public sealed partial class MainPage
         {
             var snapshot = offline.Call<EditorSnapshot>(new { type = "unlock_note", id = note.Id, passphrase });
             HideLockScreen();
-            ShowSnapshot(snapshot);
             lockedSessionNoteId = note.Id;
+            ShowSnapshot(snapshot);
+            FocusEditor();
             RelockButton.Visibility = Visibility.Visible;
             Report("Ghi chú đã mở khóa cho phiên này.");
             ResetAutoLock();
@@ -1321,8 +1095,8 @@ public sealed partial class MainPage
         offline.Call(new { type = "relock_note", id });
         lockedSessionNoteId = null;
         RefreshNotes();
-        currentNote = GetNote(id);
-        SetCurrent(currentNote);
+        currentNote = null;
+        SetCurrent(GetNote(id));
         Report("Đã khóa lại ghi chú.");
     }
 
@@ -1345,145 +1119,6 @@ public sealed partial class MainPage
         autoLockTimer?.Start();
     }
 
-    private FrameworkElement CreateEmbed(Block block)
-    {
-        var row = new StackPanel { Spacing = 6, Orientation = Orientation.Horizontal };
-        if (block.Kind == "note_link")
-        {
-            NoteItem? target = null;
-            try { target = GetNote(block.NoteId!); }
-            catch (InvalidOperationException) { }
-            var link = new Button
-            {
-                Content = block.Label ?? target?.DisplayTitle ?? "Ghi chú không còn tồn tại",
-                IsEnabled = target?.Deleted == false,
-            };
-            link.Click += (_, _) => Run(() => OpenLinkedNote(block.NoteId!));
-            row.Children.Add(link);
-        }
-        else if (IsLockedSession)
-        {
-            var image = new Image { MaxHeight = 260, MaxWidth = 480, Stretch = Stretch.Uniform };
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(image, "Ảnh đính kèm");
-            var message = new TextBlock { Text = "Đang tải ảnh…" };
-            row.Children.Add(image);
-            row.Children.Add(message);
-            try
-            {
-                var bytes = offline!.Call<ImageDataDto>(new { type = "image_data", id = block.AttachmentId });
-                _ = LoadImageBytes(image, message, bytes.Data);
-            }
-            catch (Exception error) { message.Text = error.Message; }
-        }
-        else
-        {
-            var image = new Image { MaxHeight = 260, MaxWidth = 480, Stretch = Stretch.Uniform };
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(image, "Ảnh đính kèm");
-            var message = new TextBlock { Text = "Đang tải ảnh…" };
-            row.Children.Add(image);
-            row.Children.Add(message);
-            try
-            {
-                var path = offline!.Call<string>(new { type = "image_path", id = block.AttachmentId });
-                LoadImage(image, message, path);
-            }
-            catch (Exception error) { message.Text = error.Message; }
-        }
-        if (currentNote?.Deleted == false)
-        {
-            var remove = new Button { Content = "Gỡ", VerticalAlignment = VerticalAlignment.Top };
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(remove, block.Kind == "image" ? "Gỡ ảnh" : "Gỡ liên kết");
-            remove.Click += (_, _) => Run(() =>
-            {
-                if (TryCloseEditor()) Apply(new { type = "remove_embed", id = block.Id });
-            });
-            row.Children.Add(remove);
-        }
-        return row;
-    }
-
-    private static async Task LoadImageBytes(Image image, TextBlock message, string base64)
-    {
-        try
-        {
-            var bytes = Convert.FromBase64String(base64);
-            using var stream = new InMemoryRandomAccessStream();
-            using (var writer = new DataWriter(stream))
-            {
-                writer.WriteBytes(bytes);
-                await writer.StoreAsync();
-                writer.DetachStream();
-            }
-            stream.Seek(0);
-            var bitmap = new BitmapImage { DecodePixelWidth = 960 };
-            await bitmap.SetSourceAsync(stream);
-            image.Source = bitmap;
-            message.Visibility = Visibility.Collapsed;
-        }
-        catch (Exception) { message.Text = "Không đọc được ảnh đính kèm."; }
-    }
-
-    private static void LoadImage(Image image, TextBlock message, string path)
-    {
-        // BitmapImage theo URI decode nội bộ: không await WinRT op từ UI thread
-        // (continuation của WinRT async trên .NET 11 từng bị mất, ảnh treo vĩnh viễn).
-        try
-        {
-            image.Source = new BitmapImage { DecodePixelWidth = 960, UriSource = new Uri(path) };
-            message.Visibility = Visibility.Collapsed;
-        }
-        catch (Exception) { message.Text = "Không đọc được ảnh đính kèm."; }
-    }
-
-    private async void Paste(Field field, TextControlPasteEventArgs args)
-    {
-        if (ReadOnlyNote || loadingImage || field.Composing || field.Cell is not null) return;
-        try
-        {
-            var clipboard = Clipboard.GetContent();
-            if (!clipboard.Contains(StandardDataFormats.Bitmap)) return;
-            args.Handled = true;
-            await InsertClipboardImage(field, clipboard);
-        }
-        catch (Exception error) { Report(error.Message); }
-    }
-
-    private void PasteCanvas(Canvas canvas, TextControlPasteEventArgs args)
-    {
-        var field = LineAtCaret(canvas);
-        if (args.Handled || field is null || ReadOnlyNote || loadingImage || canvas.Composing) return;
-        try
-        {
-            var clipboard = Clipboard.GetContent();
-            if (!clipboard.Contains(StandardDataFormats.Bitmap)) return;
-            args.Handled = true;
-            _ = InsertClipboardImage(field, clipboard);
-        }
-        catch (Exception error) { Report(error.Message); }
-    }
-
-    private async Task InsertClipboardImage(Field field, DataPackageView clipboard)
-    {
-        var (start, end) = Selection(field);
-        var expected = revision;
-        var note = currentNote?.Id;
-        loadingImage = true;
-        try
-        {
-            var png = await EncodeClipboardPng(clipboard);
-            if (expected != revision || note != currentNote?.Id)
-                throw new InvalidOperationException("Vị trí đã thay đổi. Hãy dán lại ảnh.");
-            Commit(() => offline!.Call<EditorUpdate>(new
-            {
-                type = "paste_image", revision = expected, id = field.Id, start, end, png,
-            }));
-            var index = blockOrder.IndexOf(field.Id);
-            if (index + 2 < blockOrder.Count && FieldFor(blockOrder[index + 2]) is { } tail)
-                tail.Control.Focus(FocusState.Programmatic);
-        }
-        finally { loadingImage = false; }
-    }
-
     private static async Task<string> EncodeClipboardPng(DataPackageView clipboard)
     {
         var reference = await clipboard.GetBitmapAsync();
@@ -1502,24 +1137,6 @@ public sealed partial class MainPage
         await reader.LoadAsync((uint)bytes.Length);
         reader.ReadBytes(bytes);
         return Convert.ToBase64String(bytes);
-    }
-
-    private (int Start, int End) Selection(Field field)
-    {
-        var selection = field.Control.Document.Selection;
-        if (field.Line is { } line)
-        {
-            // Đưa vùng chọn TOM về tọa độ nội dung của dòng chứa nó.
-            var length = field.Content.Text.Length;
-            int Map(int offset)
-            {
-                offset = Math.Clamp(offset, line.TomStart - line.PrefixLen, line.TomEnd);
-                return Math.Clamp(offset - line.TomStart, 0, length);
-            }
-            return (Map(selection.StartPosition), Map(selection.EndPosition));
-        }
-        var cellLength = field.Content.Text.Length;
-        return (Math.Clamp(selection.StartPosition, 0, cellLength), Math.Clamp(selection.EndPosition, 0, cellLength));
     }
 
     private ContentDialog Dialog(string title, FrameworkElement content, string primary) => new()

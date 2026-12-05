@@ -6,14 +6,14 @@ namespace Notes;
 
 public sealed partial class MainPage
 {
-    private async Task PasteLibraryContent(NativeSpan selection)
+    private async Task PasteLibraryContent(NativeSpan selection, DataPackageView? data = null)
     {
         var note = currentNote?.Id;
         var expected = revision;
         var canvas = libraryCanvas;
         try
         {
-            var clipboard = Clipboard.GetContent();
+            var clipboard = data ?? Clipboard.GetContent();
             if (clipboard.Contains(StandardDataFormats.Bitmap) && CurrentLibrarySelection() is { } bookmark &&
                 bookmark.Anchor.Id == bookmark.Active.Id && bookmark.Anchor.Cell is null &&
                 blockData[bookmark.Anchor.Id].Content is not null && !loadingImage)
@@ -45,7 +45,7 @@ public sealed partial class MainPage
             var text = await clipboard.GetTextAsync();
             if (string.IsNullOrEmpty(text) || !StillSelected()) return;
             DispatchLibraryEdit(CanvasCommand.Insert, selection.Start, selection.End,
-                text.Replace("\r\n", "\n").Replace('\r', '\n'));
+                text.Replace("\r\n", "\r").Replace('\n', '\r'));
         }
         catch (Exception error) { Report(error.Message); }
 
@@ -92,7 +92,7 @@ public sealed partial class MainPage
                 plain.Add(AppendClipboardText(html, content, group.First().span, from, to));
             else
             {
-                var label = block.Label ?? (block.Kind == "image" ? "[Ảnh]" : "Liên kết ghi chú");
+                var label = block.Kind == "image" ? "[Ảnh]" : LibraryLinkLabel(block);
                 plain.Add(label);
                 html.Append(WebUtility.HtmlEncode(label));
             }

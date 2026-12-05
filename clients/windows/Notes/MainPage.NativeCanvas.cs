@@ -34,18 +34,6 @@ public sealed partial class MainPage
     [return: MarshalAs(UnmanagedType.Bool)]
     private delegate bool NativeEdit(CanvasCommand command, int anchor, int active, nint text);
 
-    private static readonly bool libraryCanvasEnabled = UseNativeLibraryCanvas();
-
-    private static bool UseNativeLibraryCanvas()
-    {
-        var args = Environment.GetCommandLineArgs();
-        if (args.Contains("--legacy-library-canvas")) return false;
-#if NOTES_NATIVE_CANVAS
-        return true;
-#else
-        return args.Contains("--native-library-canvas");
-#endif
-    }
 #if DEBUG
     private static readonly bool libraryImeDiagnostics =
         Environment.GetCommandLineArgs().Contains("--native-library-telex-diagnostics");
@@ -61,12 +49,13 @@ public sealed partial class MainPage
     private LibrarySelection? librarySelection;
     private bool libraryComposing;
     private bool libraryMenuOpen;
+    private string? libraryLoadError;
     private readonly Stack<LibraryHistory> libraryUndo = [];
     private readonly Stack<LibraryHistory> libraryRedo = [];
 
     private bool TryProjectLibraryCanvas()
     {
-        if (!libraryCanvasEnabled || prototypeMode || currentNote is not { Locked: false } ||
+        if (currentNote is null || currentNote.Locked && !IsLockedSession ||
             blockOrder.Count == 0 || offline is null || App.MainWindow is not { } window)
             return false;
         try
@@ -74,7 +63,7 @@ public sealed partial class MainPage
             if (libraryCanvas == 0)
             {
                 libraryModule = NativeLibrary.Load(Path.Combine(Environment.SystemDirectory, "msftedit.dll"));
-                libraryEditor = NativeRichEditProbe.CreateVisible(WinRT.Interop.WindowNative.GetWindowHandle(window));
+                libraryEditor = NativeRichEditHost.CreateVisible(WinRT.Interop.WindowNative.GetWindowHandle(window));
                 libraryEditCallback = ApplyLibraryCanvasEdit;
                 libraryCanvas = CreateLibraryCanvas(libraryEditor, libraryEditCallback, libraryImeDiagnostics);
                 if (libraryCanvas == 0)
@@ -95,7 +84,6 @@ public sealed partial class MainPage
             librarySegments = segments;
             librarySelection = null;
             if (bookmark is { } selection) RestoreLibrarySelection(selection, focus: false);
-            EditorScroll.Visibility = Visibility.Collapsed;
             UpdateLibraryTheme();
             SetLibraryEditLock();
             PlaceLibraryCanvas();
@@ -103,8 +91,8 @@ public sealed partial class MainPage
         }
         catch (Exception error)
         {
-            // Leave the existing editor usable when the optional bridge or fixture cannot be projected.
             ReleaseLibraryCanvas();
+            libraryLoadError = "Không mở được trình soạn thảo ghi chú.";
             try
             {
                 File.AppendAllText(Path.Combine(AppContext.BaseDirectory, "native-library-canvas.txt"), error + Environment.NewLine);
@@ -149,7 +137,9 @@ public sealed partial class MainPage
         void Content(Block block, Cell? cell, RichText text)
         {
             Boundary();
-            AppendRtfText(rtf, text);
+            var titleEnd = cell is null && block.Id == blockOrder[0] && block.Kind == "paragraph"
+                ? text.Text.IndexOf('\n') : 0;
+            AppendRtfText(rtf, text, titleEnd < 0 ? text.Text.Length : titleEnd);
             Boundary();
             segments.Add(new LibrarySegment(block.Id, cell, text.Text));
         }
@@ -206,7 +196,7 @@ public sealed partial class MainPage
                     rtf.Append(@"{\field{\*\fldinst HYPERLINK ""notes://note/");
                     AppendRtfText(rtf, new RichText(block.NoteId ?? "", []));
                     rtf.Append(@"""}{\fldrslt ");
-                    AppendRtfText(rtf, new RichText(block.Label ?? "Liên kết ghi chú", []));
+                    AppendRtfText(rtf, new RichText(LibraryLinkLabel(block), []));
                     rtf.Append("}}");
                 }
                 else if (block.Kind == "image")
@@ -223,6 +213,13 @@ public sealed partial class MainPage
             rtf.Append(@"\par ");
         }
         return (Encoding.ASCII.GetBytes(rtf.Append('}').ToString()), [.. segments]);
+    }
+
+    private string LibraryLinkLabel(Block block)
+    {
+        if (block.Label is { } label) return label;
+        try { return GetNote(block.NoteId!).DisplayTitle; }
+        catch (InvalidOperationException) { return "Ghi chú không còn tồn tại"; }
     }
 
     private IEnumerable<string> LibraryDocumentOrder()
@@ -245,15 +242,16 @@ public sealed partial class MainPage
         return display;
     }
 
-    private static void AppendRtfText(StringBuilder rtf, RichText value)
+    private static void AppendRtfText(StringBuilder rtf, RichText value, int titleEnd = 0)
     {
         var boundaries = value.Marks.SelectMany(mark => new[] { mark.Start, mark.End })
-            .Append(0).Append(value.Text.Length).Distinct().Order().ToArray();
+            .Append(0).Append(titleEnd).Append(value.Text.Length).Distinct().Order().ToArray();
         for (var index = 0; index < boundaries.Length - 1; index++)
         {
             var from = boundaries[index];
             var to = boundaries[index + 1];
             rtf.Append('{');
+            if (from < titleEnd) rtf.Append(@"\fs40\b ");
             foreach (var mark in value.Marks.Where(mark => mark.Start <= from && mark.End >= to))
                 rtf.Append(mark.Style switch
                 {
@@ -336,6 +334,7 @@ public sealed partial class MainPage
         var to = Math.Max(anchor, activePosition);
         if (command == CanvasCommand.SelectionChanged)
         {
+            ResetAutoLock();
             UpdateEditorCommands();
             return true;
         }
@@ -428,10 +427,12 @@ public sealed partial class MainPage
                 enter = false;
                 text = "\n";
             }
-            var needsInsertion = text.Length != 0;
             LibrarySelection? after = null;
             var first = anchor <= activePosition ? originalSelection?.Anchor : originalSelection?.Active;
             var last = anchor <= activePosition ? originalSelection?.Active : originalSelection?.Anchor;
+            var paragraphs = first?.Cell is null ? text.Split('\r') : [text.Replace('\r', '\n')];
+            text = paragraphs[0];
+            var needsInsertion = text.Length != 0 || paragraphs.Length > 1;
             var selectedTables = new HashSet<string>();
             if (from < to)
             {
@@ -472,12 +473,22 @@ public sealed partial class MainPage
                 if (!insert && start == end)
                     continue;
                 var replacement = insert ? text : "";
+                var checklistTrigger = insert && paragraphs.Length == 1 && segment.Cell is null &&
+                    blockData[segment.Id].Kind != "checklist" &&
+                    length - (end - start) + replacement.Length == 3 &&
+                    string.Concat(segment.Text.AsSpan(0, start), replacement, segment.Text.AsSpan(end)) == "[] ";
+                var editStart = checklistTrigger ? 0 : start;
+                var editEnd = checklistTrigger ? length : end;
+                if (checklistTrigger) replacement = "";
                 if (insert || after is null)
                 {
-                    var caret = new LibraryPoint(segment.Id, segment.Cell, start + replacement.Length);
+                    var caret = new LibraryPoint(segment.Id, segment.Cell, editStart + replacement.Length);
                     after = new LibrarySelection(caret, caret);
                 }
-                operations.Add(new { type = "replace", id = segment.Id, cell = segment.Cell, start, end, text = replacement });
+                operations.Add(new { type = "replace", id = segment.Id, cell = segment.Cell,
+                    start = editStart, end = editEnd, text = replacement });
+                if (checklistTrigger)
+                    operations.Add(new { type = "paragraph_style", id = segment.Id, style = (string?)null, checklist = true });
                 needsInsertion &= !insert;
             }
             if (first is { Cell: null } && last is { Cell: null } && first.Id != last.Id &&
@@ -495,18 +506,31 @@ public sealed partial class MainPage
                 var caret = new LibraryPoint(first.Id, null, first.Offset + text.Length);
                 after = new LibrarySelection(caret, caret);
             }
+            if (paragraphs.Length > 1 && after?.Active is { Cell: null } point)
+            {
+                var splitType = blockData[point.Id].Kind == "checklist" ? "split_checklist" : "split_paragraph";
+                foreach (var paragraph in paragraphs.Skip(1))
+                {
+                    var id = Guid.NewGuid().ToString("N");
+                    operations.Add(new { type = splitType, id = point.Id, offset = point.Offset, new_id = id });
+                    if (paragraph.Length != 0)
+                        operations.Add(new { type = "replace", id, start = 0, end = 0, text = paragraph });
+                    point = new LibraryPoint(id, null, paragraph.Length);
+                }
+                after = new LibrarySelection(point, point);
+            }
             if (enter)
             {
-                var point = after?.Active ?? first;
-                if (point is { Cell: null } && blockData.TryGetValue(point.Id, out var block) && block.Content is { } content)
+                var enterPoint = after?.Active ?? first;
+                if (enterPoint is { Cell: null } && blockData.TryGetValue(enterPoint.Id, out var block) && block.Content is { } content)
                 {
                     if (block.Kind == "checklist" && content.Text.Length == 0 && from == to)
-                        operations.Add(new { type = "paragraph_style", id = point.Id, style = (string?)null, checklist = false });
+                        operations.Add(new { type = "paragraph_style", id = enterPoint.Id, style = (string?)null, checklist = false });
                     else
                     {
                         var id = Guid.NewGuid().ToString("N");
                         operations.Add(new { type = block.Kind == "checklist" ? "split_checklist" : "split_paragraph",
-                            id = point.Id, offset = point.Offset, new_id = id });
+                            id = enterPoint.Id, offset = enterPoint.Offset, new_id = id });
                         var caret = new LibraryPoint(id, null, 0);
                         after = new LibrarySelection(caret, caret);
                     }
@@ -516,6 +540,8 @@ public sealed partial class MainPage
             {
                 CommitLibraryOperations([.. operations], originalSelection, after ?? originalSelection);
                 if (libraryEditor != 0) SendLibraryMessage(libraryEditor, 0x00B7, 0, 0); // EM_SCROLLCARET
+                if (text.EndsWith('>') && after?.Active is { Cell: null } caret)
+                    SuggestLibraryLink(caret);
                 if (command == CanvasCommand.ImeCommit)
                     TraceLibrarySelection($"Telex commit [{text}]");
             }
@@ -526,8 +552,26 @@ public sealed partial class MainPage
         return true;
     }
 
+    private void SuggestLibraryLink(LibraryPoint caret)
+    {
+        if (dialogOpen || ReadOnlyNote || caret.Offset < 2 ||
+            !blockData.TryGetValue(caret.Id, out var block) || block.Content is not { } content ||
+            caret.Offset > content.Text.Length || content.Text.AsSpan(caret.Offset - 2, 2) is not ['>', '>']) return;
+        var note = currentNote?.Id;
+        var expected = revision;
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (note == currentNote?.Id && revision == expected && !IsComposing &&
+                CurrentLibrarySelection() is { } selection && selection.Anchor == caret && selection.Active == caret)
+                _ = ShowLinkPicker(caret.Id, caret.Offset - 2, caret.Offset);
+        });
+    }
+
     private void CommitLibraryOperations(object[] operations, LibrarySelection? before, LibrarySelection? after)
     {
+#if DEBUG
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
+#endif
         var session = offline!;
         var expected = revision;
         Commit(() =>
@@ -541,6 +585,9 @@ public sealed partial class MainPage
             librarySelection = after;
             return update;
         });
+#if DEBUG
+        acceptanceProjections?.Add(System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+#endif
     }
 
     private bool TryLibraryHistory(bool redo)
@@ -573,7 +620,7 @@ public sealed partial class MainPage
         const uint noActivate = 0x0010;
         const uint show = 0x0040;
         const uint hide = 0x0080;
-        NativeRichEditProbe.SetWindowPos(libraryEditor, 0,
+        NativeRichEditHost.SetWindowPos(libraryEditor, 0,
             (int)Math.Round(origin.X * scale), (int)Math.Round(origin.Y * scale),
             (int)Math.Round(EditorSurface.ActualWidth * scale), (int)Math.Round(EditorSurface.ActualHeight * scale),
             noActivate | (dialogOpen || libraryMenuOpen ? hide : show));
@@ -596,9 +643,8 @@ public sealed partial class MainPage
     private void ReleaseLibraryCanvas()
     {
         if (libraryCanvas != 0) CloseLibraryCanvas(libraryCanvas);
-        if (libraryEditor != 0) NativeRichEditProbe.DestroyWindow(libraryEditor);
+        if (libraryEditor != 0) NativeRichEditHost.DestroyWindow(libraryEditor);
         if (libraryModule != 0) NativeLibrary.Free(libraryModule);
-        if (libraryEditor != 0) EditorScroll.Visibility = Visibility.Visible;
         libraryCanvas = libraryEditor = libraryModule = 0;
         libraryEditCallback = null;
         librarySegments = [];
@@ -606,6 +652,7 @@ public sealed partial class MainPage
         librarySelection = null;
         libraryComposing = false;
         libraryMenuOpen = false;
+        libraryLoadError = null;
         libraryUndo.Clear();
         libraryRedo.Clear();
     }
@@ -620,7 +667,6 @@ public sealed partial class MainPage
         }
         try
         {
-            RequireCanvas(libraryCanvasEnabled, "Run with --native-library-canvas to enable the native editor.");
             CreateNote();
             RequireCanvas(libraryCanvas != 0, "Empty note did not mount the native canvas.");
             var first = blockOrder[0];
@@ -704,6 +750,26 @@ public sealed partial class MainPage
                 "Replacing a partial table selection must retain the table and unselected cells.");
             History(false);
             result.Add("Reversed selection into A1 retained the remaining table and undo restored its contents");
+
+            foreach (var directed in new[] { new NativeSpan(beforeTable, inTable), new NativeSpan(inTable, beforeTable) })
+            {
+                SelectLibraryCanvas(libraryCanvas, directed.Start, directed.End);
+                var beforeIme = revision;
+                RequireCanvas(VerifyLibraryImeDraft(libraryCanvas, "tiếng") && revision == beforeIme + 1 &&
+                    ReadNativeTestField(first) == "Trước tiếng" &&
+                    ReadNativeTestField("body-table", new(0, 0)) == firstCell[2..] &&
+                    ReadNativeTestField("body-table", new(0, 1)) == "A2" &&
+                    ReadNativeTestField("body-table", new(1, 0)) == "B1" &&
+                    ReadNativeTestField("body-table", new(1, 1)) == "B2" &&
+                    ReadNativeTestField("body-after") == "Sau bảng",
+                    "Partial IME replacement must preserve the unselected cell text and following paragraph.");
+                History(false);
+                RequireCanvas(revision == beforeIme + 2 && ReadNativeTestField(first) == firstText &&
+                    ReadNativeTestField("body-table", new(0, 0)) == firstCell &&
+                    GetLibraryCanvasSelection(libraryCanvas, out var imeUndo) && imeUndo == directed,
+                    "Undo of partial IME replacement must restore the exact directed range.");
+            }
+            result.Add("Partial-cell IME replacement preserves unselected cells and restores both selection directions");
 
             var replacementData = new DataPackage();
             replacementData.SetText("tiếng");
@@ -921,46 +987,80 @@ public sealed partial class MainPage
     {
         var index = Array.FindIndex(librarySegments, segment => segment.Id == id && segment.Cell == cell);
         var span = librarySpans[index];
-        if (!GetLibraryRangeText(libraryCanvas, span.Start, span.End, out var text))
+        return ReadNativeTestRange(span.Start, span.End);
+    }
+
+    private string ReadNativeTestRange(int start, int end)
+    {
+        if (!GetLibraryRangeText(libraryCanvas, start, end, out var text))
             throw new InvalidOperationException("Could not read the rendered Rich Edit range.");
-        try { return Marshal.PtrToStringBSTR(text); }
+        try { return text == 0 ? "" : Marshal.PtrToStringBSTR(text); }
         finally { Marshal.FreeBSTR(text); }
     }
 
-    [DllImport("NotesRichEditProbe.dll", ExactSpelling = true)]
+    private string ReadNativePrefix(string id)
+    {
+        var index = Array.FindIndex(librarySegments, segment => segment.Id == id && segment.Cell is null);
+        return ReadNativeTestRange(index == 0 ? 0 : librarySpans[index - 1].End, librarySpans[index].Start);
+    }
+
+    private (float Points, bool Bold) ReadNativeFont(string id, int offset)
+    {
+        if (ToNativePosition(new LibraryPoint(id, null, offset)) is not { } position ||
+            !GetLibraryRangeFont(libraryCanvas, position, out var size, out var bold))
+            throw new InvalidOperationException("Could not read the Rich Edit character format.");
+        return (size, bold == -1);
+    }
+
+    [DllImport("user32.dll", EntryPoint = "GetFocus")]
+    private static extern nint GetEditorFocus();
+
+    [DllImport("NotesRichEditProbe.dll", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool GetLibraryRangeText(nint canvas, int start, int end, out nint text);
 
+    [DllImport("NotesRichEditProbe.dll", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetLibraryRangeFont(nint canvas, int position, out float size, out int bold);
+
+    [DllImport("NotesRichEditProbe.dll", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool HasLibraryEmbeddedObject(nint canvas, int position);
+
+    [DllImport("NotesRichEditProbe.dll", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true, CharSet = CharSet.Unicode)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool VerifyLibraryImeDraft(nint canvas, string text);
+
 #endif
 
-    [DllImport("NotesRichEditProbe.dll", ExactSpelling = true)]
+    [DllImport("NotesRichEditProbe.dll", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     private static extern nint CreateLibraryCanvas(nint editor, NativeEdit edit, [MarshalAs(UnmanagedType.Bool)] bool diagnostics);
 
-    [DllImport("NotesRichEditProbe.dll", ExactSpelling = true, CharSet = CharSet.Unicode)]
+    [DllImport("NotesRichEditProbe.dll", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true, CharSet = CharSet.Unicode)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool LoadLibraryCanvas(nint canvas, byte[] rtf, int length, string marker,
         int segments, [Out] NativeSpan[] spans);
 
-    [DllImport("NotesRichEditProbe.dll", ExactSpelling = true, CharSet = CharSet.Unicode)]
+    [DllImport("NotesRichEditProbe.dll", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true, CharSet = CharSet.Unicode)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool ReplaceLibraryText(nint canvas, int segment, int start, int end, string text,
         [Out] NativeSpan[] spans);
 
-    [DllImport("NotesRichEditProbe.dll", ExactSpelling = true)]
+    [DllImport("NotesRichEditProbe.dll", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     private static extern void SelectLibraryCanvas(nint canvas, int anchor, int active);
 
-    [DllImport("NotesRichEditProbe.dll", ExactSpelling = true)]
+    [DllImport("NotesRichEditProbe.dll", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     private static extern void CloseLibraryCanvas(nint canvas);
 
-    [DllImport("NotesRichEditProbe.dll", ExactSpelling = true)]
+    [DllImport("NotesRichEditProbe.dll", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool GetLibraryCanvasSelection(nint canvas, out NativeSpan selection);
 
-    [DllImport("NotesRichEditProbe.dll", ExactSpelling = true)]
+    [DllImport("NotesRichEditProbe.dll", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool GetLibraryCanvasPoint(nint canvas, int position, out NativePoint point);
 
-    [DllImport("NotesRichEditProbe.dll", ExactSpelling = true)]
+    [DllImport("NotesRichEditProbe.dll", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool GetLibraryParagraphMetrics(nint canvas, int position, out float after, out int rule);
 

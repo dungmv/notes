@@ -1,11 +1,7 @@
 #if DEBUG
 using System.Text.Json;
-using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Automation.Peers;
-using Microsoft.UI.Xaml.Automation.Provider;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Controls.Primitives;
 
 namespace Notes;
 
@@ -55,10 +51,10 @@ public sealed partial class MainPage
                 });
             }
             catch (InvalidOperationException error) when (error.InnerException is IOException) { }
-            Require(pending is not null && field.Control.IsReadOnly && !TryCloseEditor() &&
+            Require(pending is not null && ReadOnlyNote && !TryCloseEditor() &&
                 GetNote(target.Id).Title == title, "Preserve the pending edit and block navigation on write failure");
             RetryClick(RetryButton, new RoutedEventArgs());
-            Require(pending is null && revision == expected + 1 && !field.Control.IsReadOnly &&
+            Require(pending is null && revision == expected + 1 && !ReadOnlyNote &&
                 GetNote(target.Id).Title == title + "!", "Retry the pending write on its original note once");
             passed.Add("WinUI pending state, navigation guard and retry after an injected error");
             Trace(root, "step2-retry");
@@ -67,17 +63,16 @@ public sealed partial class MainPage
             var source = currentNote ?? throw new InvalidOperationException("Source note missing.");
             field = TextField(blockOrder[0]);
             await EnterAcceptanceText(field, "Nguồn");
-            field.Control.Document.Selection.SetRange(5, 5);
-            InsertNoteLink(field, 5, 5, target, null);
+            RestoreSelection(field, 5, 5);
+            InsertNoteLink(field.Id, 5, 5, target, null);
             var tail = TextField(blockOrder[^1]);
-            InsertNoteLink(tail, 0, 0, target, "Nhãn riêng");
+            InsertNoteLink(tail.Id, 0, 0, target, "Nhãn riêng");
             OpenLinkedNote(target.Id);
             Require(currentNote?.Id == target.Id, "Open a link by stable note ID");
             await EnterAcceptanceText(TextField(blockOrder[0]), "Đích đã đổi tên");
             offline.Call(new { type = "move_note", id = target.Id, folder = "inbox" });
             SetCurrent(GetNote(source.Id));
-            Require(LinkLabels().SequenceEqual(new[] { "Đích đã đổi tên", "Nhãn riêng" }),
-                "Refresh the title label while retaining the custom label");
+            RequireLinkLabels("Đích đã đổi tên", "Nhãn riêng");
             passed.Add("Link insertion, navigation, rename, move and both label modes");
             Trace(root, "step3-links");
 
@@ -86,32 +81,23 @@ public sealed partial class MainPage
             await EnterAcceptanceText(TextField(blockOrder[0]), "[] ");
             var firstId = blockOrder[0];
             Require(FieldFor(firstId)?.Checklist == true, "Automatic checklist conversion");
-            var checklistCanvas = canvasOf[firstId];
             var firstChecklistField = TextField(firstId);
-            var row = checklistCanvas.ListMarkers[firstChecklistField.Line!];
-            var marker = (ToggleButton)row.Marker;
-            for (var attempt = 0; marker.ActualWidth == 0 && attempt < 100; attempt++)
-                await Task.Delay(25);
-            Require(row.Gutter.Visibility == Visibility.Visible && marker.ActualWidth == 16 && marker.ActualHeight == 16 &&
-                ReadTom(checklistCanvas.Box) == "", "Empty checklist has a 16-DIP toggle and no editable spacer");
+            Require(ReadText(firstChecklistField) == "", "Empty checklist has no editable spacer");
             await EnterAcceptanceText(TextField(firstId), "Mục đầu");
             Apply(new { type = "split_checklist", id = firstId, offset = "Mục đầu".Length, new_id = "acceptance-tail" });
             Apply(new { type = "indent", id = "acceptance-tail", delta = 1 });
             await EnterAcceptanceText(TextField("acceptance-tail"), "Mục sau");
-            Require(FieldFor("acceptance-tail")?.Line?.Depth == 1, "Checklist indent preserved");
+            Require(blockData["acceptance-tail"].Depth == 1, "Checklist indent preserved");
             ChecklistSort.IsChecked = true;
             ChecklistSortClick(ChecklistSort, new RoutedEventArgs());
-            Require(ReadTom(checklistCanvas.Box) == "Mục đầu\rMục sau", "Checkbox margins do not add text positions");
+            Require(ReadText(firstChecklistField) == "Mục đầu", "Checkbox marker is outside the editable range");
             RestoreSelection(firstChecklistField, 2, 2);
-            var toggle = (IToggleProvider)new ToggleButtonAutomationPeer(marker).GetPattern(PatternInterface.Toggle);
-            toggle.Toggle();
-            Require(canvasOf[firstId].Lines.Select(line => line.Id).Take(2)
-                    .SequenceEqual(new[] { "acceptance-tail", firstId }) &&
-                    checklistCanvas.Box.Document.Selection.StartPosition == firstChecklistField.Line!.TomStart + 2,
+            ToggleLibraryChecklist(firstId);
+            Require(librarySegments.Take(2).Select(segment => segment.Id)
+                    .SequenceEqual(new[] { "acceptance-tail", firstId }) && Selection(firstChecklistField) == (2, 2),
                 "Checklist sorts the checked item while preserving its text caret");
-            toggle.Toggle();
-            Require(canvasOf[firstId].Lines.Select(line => line.Id).Take(2)
-                    .SequenceEqual(new[] { firstId, "acceptance-tail" }),
+            ToggleLibraryChecklist(firstId);
+            Require(librarySegments.Take(2).Select(segment => segment.Id).SequenceEqual(new[] { firstId, "acceptance-tail" }),
                 "Unchecked checklist item returns to its group");
             passed.Add("Checklist conversion, split, indent, sort and toggle");
             Trace(root, "step4-checklist");
@@ -131,13 +117,12 @@ public sealed partial class MainPage
             Trace(root, "img-after-reopen");
             RefreshFolders("all");
             SetCurrent(GetNote(photo.Id));
-            var image = ((Panel)views[blockOrder[1]].Root).Children.OfType<Image>().Single();
-            for (var attempt = 0; image.Source is null && attempt < 100; attempt++) await Task.Delay(25);
-            Require(image.Source is not null && ReadText(TextField(blockOrder[0])) == "Tiếng" &&
-                ReadText(TextField(blockOrder[2])) == " Việt 😀", "Reload bitmap from SQLite metadata and blob");
+            Require(blockData[blockOrder[1]].Kind == "image" && ReadEmbeddedImage(blockOrder[1]) &&
+                ReadText(TextField(blockOrder[0])) == "Tiếng" && ReadText(TextField(blockOrder[2])) == " Việt 😀",
+                "Reload bitmap from SQLite metadata and blob");
             SetCurrent(GetNote(checklist.Id));
-            Require(FieldFor(firstId)?.Line is { Checked: false } &&
-                FieldFor("acceptance-tail")?.Line?.Depth == 1 &&
+            Require(blockData[firstId] is { Checked: false } &&
+                blockData["acceptance-tail"].Depth == 1 &&
                 offline.Call<bool>(new { type = "checklist_sort" }), "Reload persisted checklist items and setting");
             passed.Add("Bitmap DataPackage, PNG encoding, caret position, blob rendering and reopen");
             Trace(root, "step5-image");
@@ -176,62 +161,91 @@ public sealed partial class MainPage
         await EnterAcceptanceText(first, "Trước 😀");
         RestoreSelection(first, first.Content.Text.Length, first.Content.Text.Length);
         InsertTableClick(TableMenuButton, new RoutedEventArgs());
-        var table = views[blockOrder[1]];
+        var table = blockOrder[1];
         var tail = TextField(blockOrder[^1]);
         await EnterAcceptanceText(tail, "Sau bảng");
-        var cell = table.Fields[0];
-        await EnterAcceptanceText(cell, "Ô đầu");
+        await EnterAcceptanceText(FieldFor(table, new Cell(0, 0))!, "Ô đầu");
 
-        foreach (var field in new[] { first, table.Fields[^1], tail })
-        {
-            RestoreSelection(field, 0, 0);
-            SelectNote(field.Control);
-            Require(NoteTextControls().All(box =>
-                    box.Document.Selection.StartPosition == 0 &&
-                    box.Document.Selection.EndPosition == ReadTom(box).Length) &&
-                table.SelectionOutline.Visibility == Visibility.Visible,
-                "Whole-note selection includes both text groups, all populated cells and the empty table area");
-            ClearNoteSelection();
-            Require(NoteTextControls().All(box => box.Document.Selection.Length == 0) &&
-                table.SelectionOutline.Visibility == Visibility.Collapsed,
-                "Clearing a whole-note selection removes every highlight");
-        }
-        Require(NoteSelectionText() == "Trước 😀\r\nÔ đầu\t\r\n\t\r\nSau bảng",
+        var anchor = librarySpans[0].Start;
+        var end = librarySpans[^1].End;
+        SelectLibraryCanvas(libraryCanvas, anchor, end);
+        Require(CurrentLibrarySelection() is { } selection && selection.Anchor.Id == first.Id && selection.Active.Id == tail.Id,
+            "Whole-note selection retains both text endpoints");
+        Require(BuildLibraryClipboard(anchor, end).Text == "Trước 😀\r\nÔ đầu\t\r\n\t\r\nSau bảng",
             "Whole-note clipboard text retains note order and the rows and columns");
 
-        SelectNote(tail.Control);
         var before = revision;
-        ReplaceNoteSelection("Dòng một\rDòng hai");
-        Require(revision == before + 1 && blockOrder.Count == 2 && views.Count == 0 &&
-            TextField(blockOrder[0]).Content.Text == "Dòng một" &&
-            TextField(blockOrder[1]).Content.Text == "Dòng hai", "Replace across the table in one edit");
+        DispatchLibraryEdit(CanvasCommand.Insert, anchor, end, "Dòng một\rDòng hai");
+        Require(revision == before + 1 && blockOrder.Count == 2 && !blockData.ContainsKey(table) &&
+            ReadText(TextField(blockOrder[0])) == "Dòng một" && ReadText(TextField(blockOrder[1])) == "Dòng hai",
+            "Replace across the table in one edit");
         History(false);
-        Require(blockOrder.Count == 3 && views[blockOrder[1]].Fields[0].Content.Text == "Ô đầu" &&
-            TextField(blockOrder[^1]).Content.Text == "Sau bảng", "Undo restores the table and trailing paragraph");
+        Require(blockOrder.Count == 3 && ReadNativeTestField(table, new Cell(0, 0)) == "Ô đầu" &&
+            ReadText(TextField(blockOrder[^1])) == "Sau bảng", "Undo restores the table and trailing paragraph");
     }
 
-    private async Task EnterAcceptanceText(Field field, string text, bool expectFailure = false)
+    private sealed record TestField(MainPage Page, string Id, Cell? Cell)
     {
-        for (var attempt = 0; !field.Control.IsLoaded && attempt < 100; attempt++) await Task.Delay(25);
-        Require(field.Control.IsLoaded, "RichEditBox loaded");
-        var previous = revision;
-        field.Control.Focus(FocusState.Programmatic);
-        if (field.Line is { } line)
-        {
-            // Ghi vào đúng span nội dung của dòng trong canvas dùng chung.
-            field.Control.Document.GetRange(line.TomStart, line.TomEnd)
-                .SetText(TextSetOptions.None, text);
-        }
-        else field.Control.Document.SetText(TextSetOptions.None, text);
-        // RichEditBox raises TextChanged through the XAML dispatcher.
-        for (var attempt = 0; revision == previous && pending is null && attempt < 100; attempt++) await Task.Delay(25);
-        Require(expectFailure ? pending is not null && revision == previous : revision > previous,
-            $"Unexpected RichEditBox write result. State: {Status.Text}.");
+        private Block Block => Page.blockData[Id];
+        internal RichText Content => Cell is { } cell ? Block.Rows![cell.Row][cell.Column] : Block.Content!;
+        internal bool Checklist => Block.Kind == "checklist";
+        internal string? ParagraphStyle => Block.Style;
     }
 
-    private IEnumerable<string> LinkLabels() => blockOrder
-        .Where(id => views.TryGetValue(id, out var view) && view.Kind == "note_link")
-        .Select(id => (string)((Panel)views[id].Root).Children.OfType<Button>().First().Content);
+    private TestField TextField(string id) => new(this, id, null);
+
+    private TestField? FieldFor(string id, Cell? cell = null) =>
+        librarySegments.Any(segment => segment.Id == id && segment.Cell == cell && !segment.Embed)
+            ? new(this, id, cell) : null;
+
+    private string ReadText(TestField field) => ReadNativeTestField(field.Id, field.Cell).Replace('\v', '\n');
+
+    private bool ReadEmbeddedImage(string id)
+    {
+        var index = Array.FindIndex(librarySegments, segment => segment.Id == id && segment.Embed);
+        return index >= 0 && HasLibraryEmbeddedObject(libraryCanvas, librarySpans[index].Start);
+    }
+
+    private void RestoreSelection(TestField field, int start, int end) =>
+        Require(RestoreLibrarySelection(new LibrarySelection(new LibraryPoint(field.Id, field.Cell, start),
+            new LibraryPoint(field.Id, field.Cell, end))), "Focus the requested native range");
+
+    private (int Start, int End) Selection(TestField field)
+    {
+        var selection = CurrentLibrarySelection();
+        Require(selection?.Anchor.Id == field.Id && selection.Anchor.Cell == field.Cell &&
+            selection.Active.Id == field.Id && selection.Active.Cell == field.Cell, "Selection belongs to the requested range");
+        return (selection!.Anchor.Offset, selection.Active.Offset);
+    }
+
+    private Task EnterAcceptanceText(TestField field, string text, bool expectFailure = false)
+    {
+        var previous = revision;
+        RestoreSelection(field, 0, field.Content.Text.Length);
+        Require(GetLibraryCanvasSelection(libraryCanvas, out var range), "Read the native selection before editing");
+        DispatchLibraryEdit(CanvasCommand.Insert, range.Start, range.End, text);
+        Require(expectFailure ? pending is not null && revision == previous : revision > previous,
+            $"Unexpected native write result. State: {Status.Text}.");
+        return Task.CompletedTask;
+    }
+
+    private static object Replace(TestField field, int start, int end, string text) =>
+        new { type = "replace", id = field.Id, cell = field.Cell, start, end, text };
+
+    private void ApplyExternal(TestField field, int offset) => Apply(Replace(field, offset, offset, "✓ "), external: true);
+
+    private bool CanvasProjectionMatchesCore() => librarySegments.Where(segment => !segment.Embed)
+        .All(segment => ReadNativeTestField(segment.Id, segment.Cell).Replace('\v', '\n') ==
+            new TestField(this, segment.Id, segment.Cell).Content.Text);
+
+    private void RequireLinkLabels(params string[] expected)
+    {
+        var labels = blockOrder.Where(id => blockData[id].Kind == "note_link")
+            .Select(id => ReadNativeTestField(id).TrimEnd('\u0015', '\0')).ToArray();
+        Require(labels.Length == expected.Length && labels.Zip(expected, (text, label) =>
+            text.EndsWith(label, StringComparison.Ordinal)).All(match => match),
+            $"Rendered link labels [{string.Join(" | ", labels)}] differ from [{string.Join(" | ", expected)}]");
+    }
 
     private static void Require(bool condition, string expectation)
     {

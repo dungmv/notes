@@ -18,10 +18,6 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
-  <PropertyGroup Condition="'$(NotesNativeCanvasDll)' != ''">
-    <DefineConstants>$(DefineConstants);NOTES_NATIVE_CANVAS</DefineConstants>
-  </PropertyGroup>
-
   <ItemGroup>
     <Content Include="Assets\SplashScreen.scale-200.png" />
     <Content Include="Assets\LockScreenLogo.scale-200.png" />

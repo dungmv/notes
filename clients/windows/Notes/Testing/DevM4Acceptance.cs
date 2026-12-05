@@ -1,6 +1,5 @@
 #if DEBUG
 using System.Text.Json;
-using Microsoft.UI.Text;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -39,18 +38,16 @@ public sealed partial class MainPage
             Apply(new { type = "insert_at", id = field.Id,
                 start = "M4 table note #kiem-tra-m4".Length, end = "M4 table note #kiem-tra-m4".Length,
                 block = table, tail_id = "m4-tail" });
-            Require(views.ContainsKey("m4-table") && views["m4-table"].Fields.Length == 4,
+            Require(librarySegments.Count(segment => segment.Id == "m4-table") == 4,
                 "Table 2x2 inserted");
             Apply(new { type = "table_insert_row", id = "m4-table", after_row = 0 });
-            Require(views["m4-table"].Fields.Length == 6, "Row inserted (3x2)");
+            Require(librarySegments.Count(segment => segment.Id == "m4-table") == 6, "Row inserted (3x2)");
             Apply(new { type = "replace", id = "m4-table",
                 cell = new { row = 1, column = 1 }, start = 0, end = 0, text = "bí mật ô bảng" });
             Apply(new { type = "table_move_row", id = "m4-table", from = 0, to = 2 });
             Apply(new { type = "table_remove_row", id = "m4-table", row = 2 });
-            Require(views["m4-table"].Fields.Length == 4, "Row moved and removed (2x2)");
-            var tableText = views["m4-table"].Fields
-                .FirstOrDefault(f => f.Cell?.Row == 0 && f.Cell?.Column == 1);
-            Require(tableText is not null && ReadText(tableText) == "bí mật ô bảng",
+            Require(librarySegments.Count(segment => segment.Id == "m4-table") == 4, "Row moved and removed (2x2)");
+            Require(ReadNativeTestField("m4-table", new Cell(0, 1)) == "bí mật ô bảng",
                 "Cell content follows structural change");
             passed.Add("Table insert, row ops, cell edit and move");
 
@@ -117,8 +114,7 @@ public sealed partial class MainPage
             await UnlockWith("m4-pass");
             Require(IsLockedSession && LockScreen.Visibility == Visibility.Collapsed,
                 "Unlocked session restores editor");
-            Require(ReadText(views["m4-table"].Fields
-                .First(f => f.Cell?.Row == 0 && f.Cell?.Column == 1)) == "bí mật ô bảng",
+            Require(ReadNativeTestField("m4-table", new Cell(0, 1)) == "bí mật ô bảng",
                 "Unlocked table content readable");
             RelockClick(RelockButton, new RoutedEventArgs());
             Require(GetNote(note.Id).Locked, "Relocked from UI");
@@ -242,14 +238,14 @@ public sealed partial class MainPage
         {
             var field = TextField(blockOrder[0]);
             await EnterAcceptanceText(field, text);
-            var caret = Selection(field);
+            var caret = CurrentLibrarySelection();
             for (var attempt = 0; older.Note.Title != title && attempt < 100; attempt++) await Task.Delay(25);
             Require(titleLabel.Text == title && previewLabel.Text == preview && GetNote(older.Note.Id) == older.Note,
                 "An autosave updates the existing row's title and preview from storage");
             Require(ReferenceEquals(NoteGroups.Source, source) && ReferenceEquals(NoteList.Items[0], newer) &&
                 ReferenceEquals(NoteList.Items[1], older) && ReferenceEquals(NoteList.SelectedItem, older) &&
                 ReferenceEquals(NoteList.ContainerFromItem(older), container) &&
-                Selection(field) == caret && field.Control.FocusState != FocusState.Unfocused,
+                CurrentLibrarySelection() == caret && GetEditorFocus() == libraryEditor,
                 "Autosave preserves the list source, row order, selection and editor caret");
         }
 
@@ -299,45 +295,40 @@ public sealed partial class MainPage
             RestoreSelection(item, 0, 0);
             ApplyParagraphStyle("numbered");
         }
-        var canvas = first.Canvas!;
-        string MarkerText(Field item) => ((TextBlock)canvas.ListMarkers[item.Line!].Marker).Text;
-        Require(MarkerText(first) == "1." && MarkerText(second) == "2." &&
+        Require(ReadNativePrefix(first.Id).Contains("1.") && ReadNativePrefix(second.Id).Contains("2.") &&
             Selection(second) == (0, 0), "Numbered toolbar command sets markers and restores caret");
         RestoreSelection(first, 0, 0);
         ApplyParagraphStyle("bullet");
-        Require(MarkerText(first) == "•" && MarkerText(second) == "1.",
+        Require(ReadNativePrefix(first.Id).Contains('•') && ReadNativePrefix(second.Id).Contains("1."),
             "Bullet resets the following numbered group");
         ApplyParagraphStyle("dashed");
-        Require(MarkerText(first) == "–" && MarkerText(second) == "1." &&
-            ReadTom(canvas.Box) == "Tiêu đề 😀\rMột\rHai\rViệc cần làm\rSau bảng",
-            "List markers and padding do not occupy editable positions");
+        Require(ReadNativePrefix(first.Id).Contains('-') && ReadNativePrefix(second.Id).Contains("1."),
+            "Dashed list marker remains outside the editable range");
         History(false);
         History(false);
-        Require(MarkerText(first) == "1." && MarkerText(second) == "2.", "Undo restores numbering");
+        Require(ReadNativePrefix(first.Id).Contains("1.") && ReadNativePrefix(second.Id).Contains("2."), "Undo restores numbering");
         RestoreSelection(checklist, 0, 0);
         ApplyParagraphStyle("checklist");
-        ToggleChecklist(checklist);
-        Require(ChecklistButton.IsChecked == true && checklist.Line is { Checked: true }, "Checklist toolbar and checkbox state");
-        var titleFormat = title.Control.Document.GetRange(title.Line!.TomStart, title.Line.TomEnd).CharacterFormat;
-        var bodyFormat = first.Control.Document.GetRange(first.Line!.TomStart, first.Line.TomEnd).CharacterFormat;
-        var checklistFormat = checklist.Control.Document.GetRange(checklist.Line!.TomStart, checklist.Line.TomEnd).CharacterFormat;
-        Require(titleFormat.Bold == FormatEffect.On && titleFormat.Size > bodyFormat.Size &&
-            bodyFormat.Size == checklistFormat.Size,
-            $"Title is larger and bold, and body and list sizes match ({titleFormat.Size}, {titleFormat.Bold}, {bodyFormat.Size}, {checklistFormat.Size})");
+        ToggleLibraryChecklist(checklist.Id);
+        Require(ChecklistButton.IsChecked == true && blockData[checklist.Id].Checked, "Checklist toolbar and checkbox state");
+        var titleSize = ReadNativeFont(title.Id, 0);
+        var bodySize = ReadNativeFont(first.Id, 0);
+        Require(titleSize.Bold && titleSize.Points > bodySize.Points &&
+            ReadNativeFont(checklist.Id, 0).Points == bodySize.Points, "Title, list and checklist font sizes");
         passed.Add("Title to Body, paragraph/list toolbar, numbering, checklist and undo");
 
         var after = TextField(blockOrder[^1]);
         RestoreSelection(after, 0, 0);
         InsertTableClick(TableMenuButton, new RoutedEventArgs());
         var table = blockOrder.Single(id => blockData[id].Kind == "table");
-        Require(active?.Id == table && active.Cell == new Cell(0, 0), "Insert table focuses A1");
+        Require(CurrentLibrarySelection()?.Active is { Cell: { Row: 0, Column: 0 } } cell && cell.Id == table, "Insert table focuses A1");
         var oldCell = FieldFor(table, new Cell(0, 1))!;
         await EnterAcceptanceText(oldCell, "Ô cũ có dấu 😀");
         RestoreSelection(oldCell, 0, 0);
         ApplyTableOperation("table_insert_row");
-        Require(active?.Cell == new Cell(1, 1) && blockData[table].Rows!.Length == 3, "Add row focuses new cell");
+        Require(CurrentLibrarySelection()?.Active.Cell == new Cell(1, 1) && blockData[table].Rows!.Length == 3, "Add row focuses new cell");
         ApplyTableOperation("table_insert_column");
-        Require(active?.Cell == new Cell(1, 2) && blockData[table].Rows![0].Length == 3, "Add column after last column focuses new cell");
+        Require(CurrentLibrarySelection()?.Active.Cell == new Cell(1, 2) && blockData[table].Rows![0].Length == 3, "Add column after last column focuses new cell");
         History(false);
         Require(blockData[table].Rows![0].Length == 2, "Undo removes just the added column");
         History(true);
@@ -349,11 +340,8 @@ public sealed partial class MainPage
         Require(rows.Length == 3 && rows[0][1].Text == "Ô cũ có dấu 😀" && rows[1][2].Text == "Ô mới 😀" &&
             blockData[blockOrder[0]].Style == "title" && CanvasProjectionMatchesCore(),
             "Reopen preserves table dimensions, Unicode and editor styles");
-        var reopened = TextField(blockOrder[0]);
-        for (var attempt = 0; !reopened.Control.IsLoaded && attempt < 100; attempt++) await Task.Delay(25);
-        var reopenedFormat = reopened.Control.Document.GetRange(reopened.Line!.TomStart, reopened.Line.TomEnd).CharacterFormat;
-        Require(reopened.Control.IsLoaded && reopenedFormat.Bold == FormatEffect.On && reopenedFormat.Size > bodyFormat.Size,
-            $"Title stays large and bold after the reopened control loads ({reopenedFormat.Size}, {reopenedFormat.Bold})");
+        var reopened = ReadNativeFont(blockOrder[0], 0);
+        Require(reopened.Bold && reopened.Points > bodySize.Points, "Title stays large and bold after reopen");
         passed.Add("Canvas table insertion, contextual row/column commands, focus, undo/redo and reopen");
 
         CreateNote();
@@ -361,12 +349,11 @@ public sealed partial class MainPage
         RestoreSelection(legacy, 0, 0);
         ApplyParagraphStyle("body");
         Apply(Replace(legacy, 0, 0, "Ghi chú cũ\nDòng đầu\nDòng sau"));
-        var legacyStart = legacy.Line!.TomStart;
-        var legacyTitle = legacy.Control.Document.GetRange(legacyStart, legacyStart + "Ghi chú cũ".Length).CharacterFormat;
-        var legacyBody = legacy.Control.Document.GetRange(legacyStart + "Ghi chú cũ\n".Length, legacy.Line.TomEnd).CharacterFormat;
-        Require(legacyTitle.Bold == FormatEffect.On && legacyTitle.Size > legacyBody.Size &&
-            legacyBody.Size == bodyFormat.Size, "Only the first line of a legacy paragraph displays as the title");
-        passed.Add("Legacy first-line title and normal body size");
+        var legacyTitle = ReadNativeFont(legacy.Id, 0);
+        var legacyBody = ReadNativeFont(legacy.Id, "Ghi chú cũ\n".Length);
+        Require(legacyTitle.Bold && legacyTitle.Points > legacyBody.Points &&
+            legacyBody.Points == bodySize.Points, "Only the first line of an imported paragraph displays as the title");
+        passed.Add("Imported first-line title and normal body size");
     }
 
     private static object CellText(string text) =>

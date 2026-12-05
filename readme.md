@@ -52,6 +52,8 @@ Cần .NET SDK 11, Rust stable với target MSVC và công cụ C++ của Visual
 
 Script build Rust DLL và ứng dụng WinUI, mở `target/windows-app/Notes.exe` và dùng lại kho ghi chú `target/windows-dev-data` giữa các lần chạy. Nếu cần chỉ build hoặc chọn kho khác, dùng `build-windows-core.ps1` với `-StandaloneOutput` và tùy chọn `-DataDirectory`. Kho mặc định của bản standalone khi bỏ `-DataDirectory` là `%LOCALAPPDATA%\Notes`.
 
+Bản build và gói MSIX Windows đều dùng Rich Edit native. Cài công cụ C++ của Visual Studio cho kiến trúc đích và Windows SDK để build cầu nối.
+
 `-Run` dùng riêng với `build-windows-core.ps1` sẽ mở bản packaged thông qua WinApp CLI. Nếu bước mở bản packaged báo `Access was denied` (`0x80070005`), dùng `run-windows.ps1`. Để chạy lại bản standalone đã build với cùng kho thử:
 
 ```powershell

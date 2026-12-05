@@ -1,5 +1,5 @@
 param([switch]$Run, [string]$DataDirectory, [switch]$ReplayM0, [switch]$VerifyM1, [string]$StandaloneOutput,
-    [switch]$NativeCanvas, [ValidateSet('Debug', 'Release')][string]$Configuration = 'Debug',
+    [ValidateSet('Debug', 'Release')][string]$Configuration = 'Debug',
     [string]$PackageOutput)
 
 $ErrorActionPreference = 'Stop'
@@ -28,12 +28,6 @@ $previousDll = $env:M0CoreDll
 $previousNativeDll = $env:NotesNativeCanvasDll
 $previousTelemetryOptOut = $env:DOTNET_CLI_TELEMETRY_OPTOUT
 $appArguments = @()
-if ($NativeCanvas) {
-    if ($architecture -ne 'x64') { throw 'The native editor preview requires an x64 build' }
-    if (!$StandaloneOutput -and !$PackageOutput) { $StandaloneOutput = Join-Path $root 'target/windows-native-app' }
-    if ($VerifyM1 -or $ReplayM0) { throw 'The native editor preview has its own acceptance mode' }
-    $appArguments += '--native-library-canvas'
-}
 if ($PackageOutput) {
     if ($Run -or $StandaloneOutput) { throw 'PackageOutput is a separate build from Run and StandaloneOutput' }
     $PackageOutput = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($PackageOutput)
@@ -68,29 +62,29 @@ try {
     }
     finally { $env:NOTES_OPENSSL_PDB_DIR = $previousPdbDirectory }
     $env:M0CoreDll = Join-Path $root "target/$triple/release/notes_ffi.dll"
-    if ($NativeCanvas) {
-        $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
-        $vsInstall = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
-        if (!$vsInstall) { throw 'Install Visual Studio Build Tools with the C++ x64 tools and Windows SDK' }
-        $vcvars = (Join-Path $vsInstall 'VC/Auxiliary/Build/vcvars64.bat').Replace('%', '%%')
-        $source = (Join-Path $root 'clients/windows/Notes/Testing/NativeRichEditSelectionProbe.cpp').Replace('%', '%%')
-        $nativeOutput = Join-Path $root "target/windows-native-bridge/$platform/$Configuration"
-        New-Item -ItemType Directory -Force -Path $nativeOutput | Out-Null
-        Push-Location $nativeOutput
-        try {
-            @"
+    $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
+    $component = if ($architecture -eq 'arm64') { 'Microsoft.VisualStudio.Component.VC.Tools.ARM64' }
+        else { 'Microsoft.VisualStudio.Component.VC.Tools.x86.x64' }
+    $vsInstall = & $vswhere -latest -products '*' -requires $component -property installationPath
+    if (!$vsInstall) { throw "Install Visual Studio Build Tools with the C++ $architecture tools and Windows SDK" }
+    $vcvars = (Join-Path $vsInstall 'VC/Auxiliary/Build/vcvarsall.bat').Replace('%', '%%')
+    $source = (Join-Path $root 'clients/windows/Notes/Testing/NativeRichEditSelectionProbe.cpp').Replace('%', '%%')
+    $nativeOutput = Join-Path $root "target/windows-native-bridge/$platform/$Configuration"
+    New-Item -ItemType Directory -Force -Path $nativeOutput | Out-Null
+    Push-Location $nativeOutput
+    try {
+        @"
 @echo off
-call "$vcvars"
+call "$vcvars" $architecture
 if errorlevel 1 exit /b %errorlevel%
 cl /nologo /LD /MT /DNOTES_EMBEDDED_PROBE /D_RICHEDIT_VER=0x0800 /EHsc /W4 /utf-8 /std:c++20 "$source" /Fe:NotesRichEditProbe.dll /link user32.lib oleaut32.lib ole32.lib comctl32.lib imm32.lib windowsapp.lib
 exit /b %errorlevel%
 "@ | Set-Content -Encoding oem build-native.cmd
-            cmd.exe /d /c build-native.cmd
-            if ($LASTEXITCODE) { throw 'Native Rich Edit bridge build failed' }
-        }
-        finally { Pop-Location }
-        $env:NotesNativeCanvasDll = Join-Path $nativeOutput 'NotesRichEditProbe.dll'
+        cmd.exe /d /c build-native.cmd
+        if ($LASTEXITCODE) { throw 'Native Rich Edit bridge build failed' }
     }
+    finally { Pop-Location }
+    $env:NotesNativeCanvasDll = Join-Path $nativeOutput 'NotesRichEditProbe.dll'
     Push-Location (Join-Path $root 'clients/windows/Notes')
     try {
         if ($StandaloneOutput) {

@@ -243,13 +243,33 @@ static void ComparePointerSelection(HWND editor, ITextDocument* document, long a
 // Row and cell delimiters are excluded when projecting the directed selection.
 using TextSpans = std::vector<CHARRANGE>;
 
+static void ShadeRange(ITextDocument* document, CHARRANGE span, bool selected)
+{
+    ComPtr<ITextRange> range;
+    ComPtr<ITextFont> font;
+    Check(document->Range(span.cpMin, span.cpMax, &range));
+    Check(range->GetFont(&font));
+    long foreground = 0;
+    if (selected) Check(font->GetForeColor(&foreground));
+    const auto tint = foreground == RGB(255, 255, 255) ? RGB(16, 72, 118) : RGB(185, 219, 249);
+    Check(font->SetBackColor(selected ? static_cast<long>(tint) : tomAutoColor));
+}
+
+static void ClearShading(ITextDocument* document, TextSpans& shaded)
+{
+    for (const auto& span : shaded)
+        ShadeRange(document, span, false);
+    shaded.clear();
+}
+
 static bool ProjectSelection(ITextDocument* document, const TextSpans& spans, long anchor, long active,
-    bool* continuous = nullptr)
+    bool* continuous = nullptr, TextSpans* shaded = nullptr)
 {
     ComPtr<ITextSelection> selection;
     ComPtr<ITextRange2> selection2;
     Check(document->GetSelection(&selection));
     Check(selection.As(&selection2));
+    if (shaded) ClearShading(document, *shaded);
     ClearSelection(selection.Get(), selection2.Get());
     const auto first = (std::min)(anchor, active);
     const auto last = (std::max)(anchor, active);
@@ -292,9 +312,18 @@ static bool ProjectSelection(ITextDocument* document, const TextSpans& spans, lo
         active > anchor ? activePiece.cpMax : activePiece.cpMin));
     for (size_t index = 0; index < count; ++index)
     {
-        if (index != activeIndex)
+        if (index == activeIndex) continue;
+        if (!shaded)
             Check(selection2->AddSubrange(pieces[index].cpMin, pieces[index].cpMax, tomFalse));
+        else
+        {
+            // TSF handles one real selection reliably. Paint the other pieces
+            // in the view and retain the complete range in the editor model.
+            ShadeRange(document, pieces[index], true);
+            shaded->push_back(pieces[index]);
+        }
     }
+    if (shaded) return true;
     long actualCount = 0;
     Check(selection2->GetCount(&actualCount));
     printf("Logical anchor %ld, active %ld\n", anchor, active);
@@ -339,6 +368,8 @@ struct PointerProjection
     void* context = nullptr;
     bool preferContinuous = false;
     bool continuous = false;
+    bool allowShading = true;
+    TextSpans shaded;
 };
 
 static long MoveEndpoint(ITextDocument* document, const TextSpans& spans, long cp, long direction)
@@ -366,7 +397,8 @@ static void ExtendSelection(PointerProjection& state, long direction)
 {
     state.active = MoveEndpoint(state.document, state.spans, state.active, direction);
     state.exact = ProjectSelection(state.document, state.spans, state.anchor, state.active,
-        state.preferContinuous ? &state.continuous : nullptr);
+        state.preferContinuous ? &state.continuous : nullptr,
+        state.preferContinuous && state.allowShading ? &state.shaded : nullptr);
 }
 
 static long NearestTextPosition(const TextSpans& spans, long position)
@@ -426,7 +458,8 @@ static LRESULT CALLBACK ProjectDrag(HWND editor, UINT message, WPARAM keys, LPAR
         {
             state.active = cp;
             state.exact = ProjectSelection(state.document, state.spans, state.anchor, state.active,
-                state.preferContinuous ? &state.continuous : nullptr);
+                state.preferContinuous ? &state.continuous : nullptr,
+                state.preferContinuous && state.allowShading ? &state.shaded : nullptr);
         }
         if (message == WM_LBUTTONUP)
         {
@@ -883,11 +916,13 @@ struct LibraryCanvas
     {
         pointer.anchor = anchor;
         pointer.active = active;
-        pointer.exact = ProjectSelection(document.Get(), spans, anchor, active, &pointer.continuous);
+        pointer.exact = ProjectSelection(document.Get(), spans, anchor, active, &pointer.continuous,
+            pointer.allowShading ? &pointer.shaded : nullptr);
     }
 
     void ReadSelection()
     {
+        ClearShading(document.Get(), pointer.shaded);
         ComPtr<ITextSelection> selection;
         long start = 0, end = 0, flags = 0;
         if (FAILED(document->GetSelection(&selection)) || FAILED(selection->GetStart(&start)) ||
@@ -976,7 +1011,7 @@ struct LibraryCanvas
 
     void PrepareTelex(WPARAM key)
     {
-        if (composing || (pointer.continuous && pointer.anchor != pointer.active) ||
+        if (composing || (pointer.anchor != pointer.active && (pointer.continuous || !pointer.shaded.empty())) ||
             key < 'A' || key > 'Z' || GetKeyState(VK_CONTROL) < 0 ||
             GetKeyState(VK_MENU) < 0)
             return;
@@ -1077,6 +1112,15 @@ struct LibraryCanvas
         UINT_PTR, DWORD_PTR reference)
     {
         auto& canvas = *reinterpret_cast<LibraryCanvas*>(reference);
+        if (message == EM_SETREADONLY)
+        {
+            canvas.pointer.allowShading = key == FALSE;
+            if (!canvas.pointer.allowShading && !canvas.pointer.shaded.empty())
+            {
+                try { ClearShading(canvas.document.Get(), canvas.pointer.shaded); }
+                catch (...) { canvas.pointer.shaded.clear(); }
+            }
+        }
         if (message == WM_CLEAR || message == WM_UNDO)
             return 0;
         if (message == WM_COPY || message == WM_PASTE || message == WM_CUT)
@@ -1276,6 +1320,7 @@ extern "C" __declspec(dllexport) BOOL LoadLibraryCanvas(void* handle, const char
         POINT scroll{};
         SendMessageW(canvas.editor, EM_GETSCROLLPOS, 0, reinterpret_cast<LPARAM>(&scroll));
         SendMessageW(canvas.editor, EM_SETREADONLY, FALSE, 0);
+        canvas.pointer.shaded.clear();
         LoadFixture(canvas.editor, std::string(bytes, count));
         const auto text = ReadDocument(canvas.document.Get());
         const std::wstring_view token(marker);
@@ -1330,6 +1375,7 @@ extern "C" __declspec(dllexport) BOOL ReplaceLibraryText(void* handle, int segme
         expected.replace(changed.cpMin, changed.cpMax - changed.cpMin, replacement);
         POINT scroll{};
         SendMessageW(canvas.editor, EM_GETSCROLLPOS, 0, reinterpret_cast<LPARAM>(&scroll));
+        ClearShading(canvas.document.Get(), canvas.pointer.shaded);
         SetTextAt(canvas.document.Get(), changed, text);
         if (ReadDocument(canvas.document.Get()) != expected)
             return FALSE;
@@ -1385,7 +1431,54 @@ extern "C" __declspec(dllexport) BOOL GetLibraryRangeText(void* handle, long sta
 {
     auto& canvas = *static_cast<LibraryCanvas*>(handle);
     ComPtr<ITextRange> range;
-    return SUCCEEDED(canvas.document->Range(start, end, &range)) && SUCCEEDED(range->GetText(text));
+    ComPtr<ITextRange2> range2;
+    return SUCCEEDED(canvas.document->Range(start, end, &range)) &&
+        SUCCEEDED(range.As(&range2)) && SUCCEEDED(range2->GetText2(tomNoHidden, text));
+}
+
+extern "C" __declspec(dllexport) BOOL GetLibraryRangeFont(void* handle, long position, float* size, long* bold)
+{
+    auto& canvas = *static_cast<LibraryCanvas*>(handle);
+    ComPtr<ITextRange> range;
+    ComPtr<ITextFont> font;
+    return SUCCEEDED(canvas.document->Range(position, position + 1, &range)) && SUCCEEDED(range->GetFont(&font)) &&
+        SUCCEEDED(font->GetSize(size)) && SUCCEEDED(font->GetBold(bold));
+}
+
+extern "C" __declspec(dllexport) BOOL HasLibraryEmbeddedObject(void* handle, long position)
+{
+    auto& canvas = *static_cast<LibraryCanvas*>(handle);
+    ComPtr<ITextRange> range;
+    ComPtr<IUnknown> object;
+    return SUCCEEDED(canvas.document->Range(position, position + 1, &range)) &&
+        SUCCEEDED(range->GetEmbeddedObject(&object)) && object != nullptr;
+}
+
+extern "C" __declspec(dllexport) BOOL VerifyLibraryImeDraft(void* handle, const wchar_t* text)
+{
+    auto& canvas = *static_cast<LibraryCanvas*>(handle);
+    try
+    {
+        if (!canvas.BeginIme(false)) return FALSE;
+        ComPtr<ITextSelection> selection;
+        ComPtr<ITextRange2> range;
+        long start = 0, end = 0, count = 0;
+        Check(canvas.document->GetSelection(&selection));
+        Check(selection.As(&range));
+        Check(selection->GetStart(&start));
+        Check(selection->GetEnd(&end));
+        Check(range->GetCount(&count));
+        if (count != 1 || start != canvas.draftRange.cpMin || end != canvas.draftRange.cpMax)
+        {
+            canvas.RequestFinish(true);
+            return FALSE;
+        }
+        SetTextAt(canvas.document.Get(), canvas.draftRange, text);
+        canvas.complete = true;
+        canvas.SettleIme();
+        return TRUE;
+    }
+    catch (...) { return FALSE; }
 }
 #endif
 

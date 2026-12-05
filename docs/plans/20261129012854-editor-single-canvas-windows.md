@@ -48,3 +48,7 @@ Vướng mắc đã xử lý khi triển khai: (1) `ProjectCanvas` dùng nhầm 
 - IME: Vietnamese Telex tích hợp và UniKey phiên bản đã xác chứng (`TD-011`) commit/hủy đúng trên canvas; emoji biên đoạn không lệch offset; fixture replay M0 và telemetry prototype vẫn PASS.
 - Độ trễ gõ và patch không tệ hơn baseline M2 trên tài liệu dài; kết quả ghi vào `TD-009`.
 - Sổ nợ `TD-009`, `TD-011`, `TD-013`, `TD-020` cập nhật trạng thái; kết quả ghép vào biên bản [M4-W.8](../tasks/m4-windows-8-desktop-acceptance.md) trước khi chốt Desktop 1.0 phần Windows.
+
+## Sửa thao tác bấm checkbox
+
+[Kiểm chứng thao tác tick và bỏ tick trên WinUI](../tasks/windows-canvas-checkbox-click.md).

@@ -15,6 +15,7 @@ public sealed partial class MainPage : Page
 {
     private const double BodyFontSize = 16;
     private const float TitleFontSizeInPoints = 21;
+    private const float ParagraphIndentInPoints = 24;
 
     // Bảng và block nhúng giữ control riêng; paragraph/checklist nằm chung canvas.
     private sealed record View(FrameworkElement Root, Field[] Fields, string Kind);
@@ -34,8 +35,8 @@ public sealed partial class MainPage : Page
         internal CanvasLine? Line { get; set; }
     }
 
-    // Một dòng canvas = một block paragraph/checklist; prefix glyph (☐, •, 1., …)
-    // chỉ mang tính trình bày, không thuộc nội dung CRDT.
+    // Một dòng canvas = một block paragraph/checklist; prefix chỉ dành cho trình bày.
+    // Nội dung CRDT bắt đầu sau prefix.
     private sealed class CanvasLine
     {
         internal required string Id { get; init; }
@@ -54,7 +55,6 @@ public sealed partial class MainPage : Page
         internal string? AppliedStyle { get; set; }
         internal int AppliedLegacyTitleLength { get; set; } = -1;
         internal int AppliedDepth { get; set; } = -1;
-        internal bool AppliedChecked { get; set; }
         internal string AppliedPrefix { get; set; } = "";
         internal string AppliedText { get; set; } = "";
         internal Mark[] AppliedMarks { get; set; } = [];
@@ -64,6 +64,10 @@ public sealed partial class MainPage : Page
     private sealed class Canvas
     {
         internal required RichEditBox Box { get; init; }
+        internal required Grid Root { get; init; }
+        internal Microsoft.UI.Xaml.Controls.Canvas? ChecklistLayer { get; set; }
+        internal Dictionary<CanvasLine, ChecklistRow> ChecklistMarkers { get; } = [];
+        internal bool ChecklistLayoutQueued { get; set; }
         internal List<CanvasLine> Lines { get; } = [];
         internal string Tom { get; set; } = "";
         internal bool Composing { get; set; }
@@ -152,7 +156,7 @@ public sealed partial class MainPage : Page
                 {
                     current = GetOrCreateCanvas(id);
                     groups.Add((current, []));
-                    desired.Add(current.Box);
+                    desired.Add(current.Root);
                 }
                 groups[^1].Ids.Add(id);
             }
@@ -307,7 +311,10 @@ public sealed partial class MainPage : Page
             box.Resources["TextControlBackgroundPointerOver"] = transparent;
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(box, "Nội dung ghi chú");
         }
-        var canvas = new Canvas { Box = box };
+        var root = new Grid();
+        root.Children.Add(box);
+        var canvas = new Canvas { Box = box, Root = root };
+        box.SizeChanged += (_, _) => QueueChecklistLayout(canvas);
         box.Loaded += (_, _) =>
         {
             // RichEditBox initializes its control font when the template loads.
@@ -367,20 +374,6 @@ public sealed partial class MainPage : Page
             }
         };
         box.Paste += (_, args) => PasteCanvas(canvas, args);
-        // Bấm vào ô checkbox đầu dòng checklist để tick/bỏ tick.
-        box.PointerReleased += (_, args) =>
-        {
-            if (ReadOnlyNote) return;
-            DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
-            {
-                if (LineAtCaret(canvas) is not { Line: { } line } field) return;
-                var offset = box.Document.Selection.StartPosition;
-                if (line.Kind != "checklist" || IsComposing || offset != box.Document.Selection.EndPosition ||
-                    offset < line.TomStart - line.PrefixLen || offset >= line.TomStart) return;
-                box.Document.Selection.SetRange(line.TomStart, line.TomStart);
-                Run(() => Apply(new { type = "toggle", id = line.Id }));
-            });
-        };
         return canvas;
     }
 
@@ -518,7 +511,7 @@ public sealed partial class MainPage : Page
     // ---- Ánh xạ TOM ↔ nội dung block ----
 
     private static string PrefixFor(CanvasLine line, int numbered) => line.Kind == "checklist"
-        ? line.Checked ? "\u2611\t" : "\u2610\t"
+        ? ""
         : line.Style switch
         {
             "bullet" => "•\t",
@@ -830,7 +823,7 @@ public sealed partial class MainPage : Page
                     }
                     var dirty = refreshAppearance || overlaps || line.AppliedKind != line.Kind || line.AppliedStyle != line.Style ||
                         line.AppliedLegacyTitleLength != legacyTitleLength ||
-                        line.AppliedDepth != line.Depth || line.AppliedChecked != line.Checked ||
+                        line.AppliedDepth != line.Depth ||
                         line.AppliedPrefix != line.PrefixText || line.AppliedText != line.Field.Content.Text ||
                         !line.AppliedMarks.SequenceEqual(line.Field.Content.Marks);
                     if (!dirty) continue;
@@ -839,7 +832,6 @@ public sealed partial class MainPage : Page
                     line.AppliedStyle = line.Style;
                     line.AppliedLegacyTitleLength = legacyTitleLength;
                     line.AppliedDepth = line.Depth;
-                    line.AppliedChecked = line.Checked;
                     line.AppliedPrefix = line.PrefixText;
                     line.AppliedText = line.Field.Content.Text;
                     line.AppliedMarks = line.Field.Content.Marks;
@@ -854,11 +846,12 @@ public sealed partial class MainPage : Page
                 if (readOnly) box.IsReadOnly = true;
             }
             canvas.Tom = expected;
+            SyncChecklistMarkers(canvas);
         }
         finally { projecting = previous; }
     }
 
-    // Text chèn tại caret là prefix của dòng chứa nó (☐, •, "1. ", …).
+    // Text chèn tại caret là prefix của dòng chứa nó.
     private static bool PrefixFollowsCaret(Canvas canvas, (int Start, int End, string Text) change)
     {
         if (change.Start != change.End || change.Text.Length == 0) return false;
@@ -895,18 +888,13 @@ public sealed partial class MainPage : Page
             appearance.Bold = FormatEffect.On;
             title.CharacterFormat = appearance;
         }
-        if (line.Kind == "checklist" && line.PrefixLen > 0)
-        {
-            var prefix = box.Document.GetRange(line.TomStart - line.PrefixLen, line.TomStart);
-            var glyph = prefix.CharacterFormat;
-            glyph.Name = "Segoe UI Symbol";
-            prefix.CharacterFormat = glyph;
-        }
         var paragraph = range.ParagraphFormat;
-        var indent = (line.Style == "quote" ? 24 : 0) + line.Depth * 24;
-        var prefixWidth = line.IsList ? Math.Max(22, (line.PrefixLen - 1) * 8 + 5) : 0;
+        var indent = ((line.Style == "quote" ? 1 : 0) + line.Depth) * ParagraphIndentInPoints;
+        var prefixWidth = line.PrefixLen > 0 && line.IsList ? Math.Max(22, (line.PrefixLen - 1) * 8 + 5) : 0;
         paragraph.ClearAllTabs();
-        paragraph.SetIndents(-prefixWidth, indent + prefixWidth, 0);
+        // Reserve space for the checkbox through the paragraph margin, with no editable characters in it.
+        var checklistIndent = line.Kind == "checklist" ? ChecklistGutterInPoints : 0;
+        paragraph.SetIndents(-prefixWidth, indent + prefixWidth + checklistIndent, 0);
         if (prefixWidth > 0) paragraph.AddTab(indent + prefixWidth, TabAlignment.Left, TabLeader.Spaces);
         paragraph.SpaceBefore = 0;
         paragraph.SpaceAfter = line.Style is "title" or "heading" or "subheading" ? 3 : 0;
@@ -1198,9 +1186,8 @@ public sealed partial class MainPage : Page
                  key is VirtualKey.Back or VirtualKey.Delete &&
                  field.Control.Document.Selection.StartPosition == field.Control.Document.Selection.EndPosition)
         {
-            // Gộp dòng phải đi qua op để prefix của dòng checklist không rò vào
-            // nội dung: Backspace ở đầu dòng gộp vào dòng trước, Delete ở cuối
-            // dòng kéo dòng sau lên.
+            // Gộp block qua core để giữ đúng cấu trúc danh sách và xử lý prefix trình bày.
+            // Backspace ở đầu dòng gộp vào dòng trước, Delete ở cuối kéo dòng sau lên.
             var caret = field.Control.Document.Selection.StartPosition;
             var index = backCanvas.Lines.IndexOf(backLine);
             var joining = key == VirtualKey.Back

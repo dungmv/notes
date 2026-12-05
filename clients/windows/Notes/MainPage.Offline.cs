@@ -507,7 +507,11 @@ public sealed partial class MainPage
         foreach (var control in EditActions.Children.OfType<Control>())
             control.IsEnabled = !ReadOnlyNote;
         UpdateEditorCommands();
-        foreach (var canvas in canvasList) canvas.Box.IsReadOnly = ReadOnlyNote;
+        foreach (var canvas in canvasList)
+        {
+            canvas.Box.IsReadOnly = ReadOnlyNote;
+            foreach (var row in canvas.ChecklistMarkers.Values) row.Marker.IsEnabled = !ReadOnlyNote;
+        }
         foreach (var view in views.Values)
             foreach (var field in view.Fields) field.Control.IsReadOnly = ReadOnlyNote;
         RetryButton.Visibility = pending is null ? Visibility.Collapsed : Visibility.Visible;
@@ -727,8 +731,25 @@ public sealed partial class MainPage
 
     private void ToggleChecklist(Field field)
     {
-        if (field.Checklist) Apply(new { type = "toggle", id = field.Id });
-        else Apply(new { type = "paragraph_style", id = field.Id, style = (string?)null, checklist = true });
+        if (!field.Checklist)
+        {
+            Apply(new { type = "paragraph_style", id = field.Id, style = (string?)null, checklist = true });
+            return;
+        }
+
+        var canvas = field.Canvas!;
+        var selection = canvas.Box.Document.Selection;
+        var start = selection.StartPosition;
+        var end = selection.EndPosition;
+        var startLine = FieldAt(canvas, start)?.Line;
+        var endLine = FieldAt(canvas, end)?.Line;
+        var startOffset = start - (startLine?.TomStart ?? 0);
+        var endOffset = end - (endLine?.TomStart ?? 0);
+        Apply(new { type = "toggle", id = field.Id });
+        if (startLine is null || endLine is null) return;
+        // Auto-sort can move either end of the selection to a different TOM offset.
+        selection.SetRange(startLine.TomStart + startOffset, endLine.TomStart + endOffset);
+        if (canvas.Box.FocusState != FocusState.Unfocused) SetActiveField(LineAtCaret(canvas));
     }
 
     private void FindKeyDown(object sender, KeyRoutedEventArgs args)

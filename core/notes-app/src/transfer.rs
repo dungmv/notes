@@ -569,7 +569,7 @@ fn parse_inline(text: &str) -> RichText {
         let Some(index) = next else { break };
         let (before, tail) = rest.split_at(index);
         rich.text.push_str(before);
-        position += before.chars().count() as u32;
+        position += before.encode_utf16().count() as u32;
         let token_len = if tail.starts_with("**") {
             2
         } else if tail.starts_with("~~") {
@@ -593,7 +593,7 @@ fn parse_inline(text: &str) -> RichText {
         let (inner, after) = rest.split_at(close);
         let start = position;
         rich.text.push_str(inner);
-        position += inner.chars().count() as u32;
+        position += inner.encode_utf16().count() as u32;
         if start < position {
             rich.marks.push(Mark { start, end: position, style });
         }
@@ -606,10 +606,7 @@ fn parse_inline(text: &str) -> RichText {
 fn pipe_row(line: &str) -> Vec<RichText> {
     line.trim_matches('|')
         .split('|')
-        .map(|cell| RichText {
-            text: cell.trim().to_owned(),
-            marks: Vec::new(),
-        })
+        .map(|cell| parse_inline(cell.trim()))
         .collect()
 }
 

@@ -36,7 +36,7 @@ fn export_import_round_trip_keeps_fields() {
     // Bảng 2x2 chèn sau ảnh.
     let table = serde_json::json!({
         "id": "tbl-1", "kind": "table",
-        "rows": [[{"text":"Một","marks":[]},{"text":"Hai","marks":[]}]]
+        "rows": [[{"text":"🚀 Một","marks":[{"start":3,"end":6,"style":"bold"}]},{"text":"Hai","marks":[]}]]
     });
     let tail_block = editor.snapshot().blocks.last().unwrap().id.clone();
     store.apply(&mut editor, batch(6, vec![Operation::InsertAt {
@@ -51,7 +51,7 @@ fn export_import_round_trip_keeps_fields() {
     assert!(text.contains("Ghi chú **quan trọng** #kiem-tra"), "{text}");
     assert!(text.contains("- [ ] Việc cần làm"), "{text}");
     assert!(text.contains("![") && text.contains("](attachments/"), "{text}");
-    assert!(text.contains("| Một | Hai |"), "{text}");
+    assert!(text.contains("| 🚀 **Một** | Hai |"), "{text}");
 
     let html = store.export_html(&id, &out).unwrap();
     let html_text = std::fs::read_to_string(&html).unwrap();
@@ -77,7 +77,14 @@ fn export_import_round_trip_keeps_fields() {
         BlockKind::NoteLink { .. } => "link",
     }).collect();
     assert!(kinds.contains(&"checklist"), "{kinds:?}");
-    assert!(kinds.contains(&"table"), "{kinds:?}");
+    let table = snapshot.blocks.iter().find_map(|block| match &block.kind {
+        BlockKind::Table { rows } => Some(rows),
+        _ => None,
+    }).unwrap();
+    assert_eq!(table[0][0].text, "🚀 Một");
+    assert_eq!(table[0][0].marks.len(), 1);
+    assert_eq!(table[0][0].marks[0].style, Style::Bold);
+    assert_eq!((table[0][0].marks[0].start, table[0][0].marks[0].end), (3, 6));
     assert!(kinds.contains(&"image"), "{kinds:?}");
     let paragraph = snapshot.blocks.iter().find_map(|b| match &b.kind {
         BlockKind::Paragraph { content } => Some(content.clone()),

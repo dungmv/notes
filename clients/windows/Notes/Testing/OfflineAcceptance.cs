@@ -2,6 +2,8 @@
 using System.Text.Json;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation.Peers;
+using Microsoft.UI.Xaml.Automation.Provider;
 using Microsoft.UI.Xaml.Controls;
 
 namespace Notes;
@@ -83,6 +85,14 @@ public sealed partial class MainPage
             await EnterAcceptanceText(TextField(blockOrder[0]), "[] ");
             var firstId = blockOrder[0];
             Require(FieldFor(firstId)?.Checklist == true, "Automatic checklist conversion");
+            var checklistCanvas = canvasOf[firstId];
+            var firstChecklistField = TextField(firstId);
+            var row = checklistCanvas.ChecklistMarkers[firstChecklistField.Line!];
+            var marker = row.Marker;
+            for (var attempt = 0; marker.ActualWidth == 0 && attempt < 100; attempt++)
+                await Task.Delay(25);
+            Require(row.Gutter.Visibility == Visibility.Visible && marker.ActualWidth == 16 && marker.ActualHeight == 16 &&
+                ReadTom(checklistCanvas.Box) == "", "Empty checklist has a 16-DIP toggle and no editable spacer");
             await EnterAcceptanceText(TextField(firstId), "Mục đầu");
             Apply(new { type = "split_checklist", id = firstId, offset = "Mục đầu".Length, new_id = "acceptance-tail" });
             Apply(new { type = "indent", id = "acceptance-tail", delta = 1 });
@@ -90,11 +100,15 @@ public sealed partial class MainPage
             Require(FieldFor("acceptance-tail")?.Line?.Depth == 1, "Checklist indent preserved");
             ChecklistSort.IsChecked = true;
             ChecklistSortClick(ChecklistSort, new RoutedEventArgs());
-            Apply(new { type = "toggle", id = firstId });
+            Require(ReadTom(checklistCanvas.Box) == "Mục đầu\rMục sau", "Checkbox margins do not add text positions");
+            RestoreSelection(firstChecklistField, 2, 2);
+            var toggle = (IToggleProvider)new ToggleButtonAutomationPeer(marker).GetPattern(PatternInterface.Toggle);
+            toggle.Toggle();
             Require(canvasOf[firstId].Lines.Select(line => line.Id).Take(2)
-                    .SequenceEqual(new[] { "acceptance-tail", firstId }),
-                "Checklist sorts checked items to the end of its group");
-            Apply(new { type = "toggle", id = firstId });
+                    .SequenceEqual(new[] { "acceptance-tail", firstId }) &&
+                    checklistCanvas.Box.Document.Selection.StartPosition == firstChecklistField.Line!.TomStart + 2,
+                "Checklist sorts the checked item while preserving its text caret");
+            toggle.Toggle();
             Require(canvasOf[firstId].Lines.Select(line => line.Id).Take(2)
                     .SequenceEqual(new[] { firstId, "acceptance-tail" }),
                 "Unchecked checklist item returns to its group");

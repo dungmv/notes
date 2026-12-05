@@ -11,16 +11,25 @@
                 <SolidColorBrush x:Key="NoteListSurfaceBrush" Color="#FAFAFA" />
                 <SolidColorBrush x:Key="EditorSurfaceBrush" Color="#FFFFFF" />
                 <SolidColorBrush x:Key="EditorToolbarBrush" Color="#FCFCFC" />
+                <SolidColorBrush x:Key="ChecklistAccentBrush" Color="#0067C0" />
+                <SolidColorBrush x:Key="ChecklistTickBrush" Color="#FFFFFF" />
+                <SolidColorBrush x:Key="ChecklistOutlineBrush" Color="#8C939D" />
             </ResourceDictionary>
             <ResourceDictionary x:Key="Dark">
                 <SolidColorBrush x:Key="NoteListSurfaceBrush" Color="#272727" />
                 <SolidColorBrush x:Key="EditorSurfaceBrush" Color="#1E1E1E" />
                 <SolidColorBrush x:Key="EditorToolbarBrush" Color="#232323" />
+                <SolidColorBrush x:Key="ChecklistAccentBrush" Color="#60CDFF" />
+                <SolidColorBrush x:Key="ChecklistTickBrush" Color="#111111" />
+                <SolidColorBrush x:Key="ChecklistOutlineBrush" Color="#8A8A8A" />
             </ResourceDictionary>
             <ResourceDictionary x:Key="HighContrast">
                 <SolidColorBrush x:Key="NoteListSurfaceBrush" Color="{ThemeResource SystemColorWindowColor}" />
                 <SolidColorBrush x:Key="EditorSurfaceBrush" Color="{ThemeResource SystemColorWindowColor}" />
                 <SolidColorBrush x:Key="EditorToolbarBrush" Color="{ThemeResource SystemColorWindowColor}" />
+                <SolidColorBrush x:Key="ChecklistAccentBrush" Color="{ThemeResource SystemColorHighlightColor}" />
+                <SolidColorBrush x:Key="ChecklistTickBrush" Color="{ThemeResource SystemColorHighlightTextColor}" />
+                <SolidColorBrush x:Key="ChecklistOutlineBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
             </ResourceDictionary>
         </ResourceDictionary.ThemeDictionaries>
         <CollectionViewSource x:Name="NoteGroups" IsSourceGrouped="True" />
@@ -36,6 +45,40 @@
             <Setter Property="Padding" Value="1" />
             <Setter Property="ColumnSpacing" Value="1" />
             <Setter Property="RowSpacing" Value="1" />
+        </Style>
+        <Style x:Key="CanvasCheckboxStyle" TargetType="ToggleButton">
+            <Setter Property="Width" Value="16" />
+            <Setter Property="Height" Value="16" />
+            <Setter Property="MinWidth" Value="0" />
+            <Setter Property="MinHeight" Value="0" />
+            <Setter Property="AllowFocusOnInteraction" Value="False" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderBrush" Value="{ThemeResource ChecklistOutlineBrush}" />
+            <Setter Property="BorderThickness" Value="1.5" />
+            <Setter Property="CornerRadius" Value="3.5" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ToggleButton">
+                        <Grid Background="Transparent">
+                            <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                                    BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{TemplateBinding CornerRadius}" />
+                            <ContentPresenter ContentTemplate="{TemplateBinding ContentTemplate}" Content="{TemplateBinding Content}" />
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="CanvasCheckboxCheckedStyle" TargetType="ToggleButton" BasedOn="{StaticResource CanvasCheckboxStyle}">
+            <Setter Property="Background" Value="{ThemeResource ChecklistAccentBrush}" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="ContentTemplate">
+                <Setter.Value>
+                    <DataTemplate>
+                        <Path Data="M3.5,8 L6.5,11 L12,4.5" Stroke="{ThemeResource ChecklistTickBrush}" StrokeThickness="1.8"
+                              StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" />
+                    </DataTemplate>
+                </Setter.Value>
+            </Setter>
         </Style>
         <Style x:Key="CanvasTableCellStyle" TargetType="RichEditBox">
             <Setter Property="Background" Value="{ThemeResource LayerFillColorDefaultBrush}" />
@@ -218,7 +261,15 @@
                         <ToggleButton x:Name="ChecklistButton" Width="32" Height="32" Padding="0" BorderThickness="0"
                                       Tag="checklist" Click="StyleClick" AutomationProperties.Name="Checklist"
                                       ToolTipService.ToolTip="Checklist">
-                            <FontIcon Glyph="&#xE73A;" FontSize="16" />
+                            <ToggleButton.Resources>
+                                <SolidColorBrush x:Key="ToggleButtonBackgroundChecked" Color="Transparent" />
+                                <SolidColorBrush x:Key="ToggleButtonBackgroundCheckedPointerOver" Color="Transparent" />
+                                <SolidColorBrush x:Key="ToggleButtonBackgroundCheckedPressed" Color="Transparent" />
+                            </ToggleButton.Resources>
+                            <Grid Width="15" Height="15">
+                                <Border Margin="1" BorderBrush="{ThemeResource ChecklistAccentBrush}" BorderThickness="1.5" CornerRadius="2.5" />
+                                <Path Data="M4,7.5 L6.5,10 L11,5" Stroke="{ThemeResource ChecklistAccentBrush}" StrokeThickness="1.5" />
+                            </Grid>
                         </ToggleButton>
                         <Button x:Name="TableMenuButton" Style="{StaticResource ToolbarButtonStyle}"
                                 AutomationProperties.Name="Bảng" ToolTipService.ToolTip="Bảng">

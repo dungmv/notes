@@ -33,7 +33,7 @@
             </ResourceDictionary>
         </ResourceDictionary.ThemeDictionaries>
         <CollectionViewSource x:Name="NoteGroups" IsSourceGrouped="True" />
-        <Style x:Key="ToolbarButtonStyle" TargetType="Button">
+        <Style x:Key="ToolbarButtonStyle" TargetType="ButtonBase">
             <Setter Property="Width" Value="32" />
             <Setter Property="Height" Value="32" />
             <Setter Property="Padding" Value="0" />
@@ -258,18 +258,18 @@
                                 </MenuFlyout>
                             </Button.Flyout>
                         </Button>
-                        <ToggleButton x:Name="ChecklistButton" Width="32" Height="32" Padding="0" BorderThickness="0"
+                        <ToggleButton x:Name="ChecklistButton" Style="{StaticResource ToolbarButtonStyle}"
                                       Tag="checklist" Click="StyleClick" AutomationProperties.Name="Checklist"
                                       ToolTipService.ToolTip="Checklist">
                             <ToggleButton.Resources>
-                                <SolidColorBrush x:Key="ToggleButtonBackgroundChecked" Color="Transparent" />
-                                <SolidColorBrush x:Key="ToggleButtonBackgroundCheckedPointerOver" Color="Transparent" />
-                                <SolidColorBrush x:Key="ToggleButtonBackgroundCheckedPressed" Color="Transparent" />
+                                <StaticResource x:Key="ToggleButtonBackgroundChecked" ResourceKey="ControlFillColorSecondaryBrush" />
+                                <StaticResource x:Key="ToggleButtonBackgroundCheckedPointerOver" ResourceKey="ControlFillColorSecondaryBrush" />
+                                <StaticResource x:Key="ToggleButtonBackgroundCheckedPressed" ResourceKey="ControlFillColorTertiaryBrush" />
+                                <StaticResource x:Key="ToggleButtonForegroundChecked" ResourceKey="TextFillColorPrimaryBrush" />
+                                <StaticResource x:Key="ToggleButtonForegroundCheckedPointerOver" ResourceKey="TextFillColorPrimaryBrush" />
+                                <StaticResource x:Key="ToggleButtonForegroundCheckedPressed" ResourceKey="TextFillColorSecondaryBrush" />
                             </ToggleButton.Resources>
-                            <Grid Width="15" Height="15">
-                                <Border Margin="1" BorderBrush="{ThemeResource ChecklistAccentBrush}" BorderThickness="1.5" CornerRadius="2.5" />
-                                <Path Data="M4,7.5 L6.5,10 L11,5" Stroke="{ThemeResource ChecklistAccentBrush}" StrokeThickness="1.5" />
-                            </Grid>
+                            <FontIcon Glyph="&#xE73A;" FontSize="16" />
                         </ToggleButton>
                         <Button x:Name="TableMenuButton" Style="{StaticResource ToolbarButtonStyle}"
                                 AutomationProperties.Name="Bảng" ToolTipService.ToolTip="Bảng">

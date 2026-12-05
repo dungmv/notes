@@ -11,6 +11,8 @@
                 <SolidColorBrush x:Key="NoteListSurfaceBrush" Color="#FAFAFA" />
                 <SolidColorBrush x:Key="EditorSurfaceBrush" Color="#FFFFFF" />
                 <SolidColorBrush x:Key="EditorToolbarBrush" Color="#FCFCFC" />
+                <SolidColorBrush x:Key="CanvasTableSurfaceBrush" Color="#F8F8F8" />
+                <SolidColorBrush x:Key="CanvasTableGridLineBrush" Color="#D6D6D6" />
                 <SolidColorBrush x:Key="ChecklistAccentBrush" Color="#0067C0" />
                 <SolidColorBrush x:Key="ChecklistTickBrush" Color="#FFFFFF" />
                 <SolidColorBrush x:Key="ChecklistOutlineBrush" Color="#8C939D" />
@@ -19,6 +21,8 @@
                 <SolidColorBrush x:Key="NoteListSurfaceBrush" Color="#272727" />
                 <SolidColorBrush x:Key="EditorSurfaceBrush" Color="#1E1E1E" />
                 <SolidColorBrush x:Key="EditorToolbarBrush" Color="#232323" />
+                <SolidColorBrush x:Key="CanvasTableSurfaceBrush" Color="#242424" />
+                <SolidColorBrush x:Key="CanvasTableGridLineBrush" Color="#454545" />
                 <SolidColorBrush x:Key="ChecklistAccentBrush" Color="#60CDFF" />
                 <SolidColorBrush x:Key="ChecklistTickBrush" Color="#111111" />
                 <SolidColorBrush x:Key="ChecklistOutlineBrush" Color="#8A8A8A" />
@@ -27,6 +31,8 @@
                 <SolidColorBrush x:Key="NoteListSurfaceBrush" Color="{ThemeResource SystemColorWindowColor}" />
                 <SolidColorBrush x:Key="EditorSurfaceBrush" Color="{ThemeResource SystemColorWindowColor}" />
                 <SolidColorBrush x:Key="EditorToolbarBrush" Color="{ThemeResource SystemColorWindowColor}" />
+                <SolidColorBrush x:Key="CanvasTableSurfaceBrush" Color="{ThemeResource SystemColorWindowColor}" />
+                <SolidColorBrush x:Key="CanvasTableGridLineBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
                 <SolidColorBrush x:Key="ChecklistAccentBrush" Color="{ThemeResource SystemColorHighlightColor}" />
                 <SolidColorBrush x:Key="ChecklistTickBrush" Color="{ThemeResource SystemColorHighlightTextColor}" />
                 <SolidColorBrush x:Key="ChecklistOutlineBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
@@ -40,12 +46,17 @@
             <Setter Property="Background" Value="Transparent" />
             <Setter Property="BorderThickness" Value="0" />
         </Style>
-        <Style x:Key="CanvasTableGridStyle" TargetType="Grid">
-            <Setter Property="Background" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
-            <Setter Property="Padding" Value="1" />
-            <Setter Property="ColumnSpacing" Value="1" />
-            <Setter Property="RowSpacing" Value="1" />
-        </Style>
+        <DataTemplate x:Key="CanvasTableGridTemplate">
+            <Grid Background="{ThemeResource CanvasTableGridLineBrush}" Padding="1"
+                  ColumnSpacing="1" RowSpacing="1">
+                <Grid.Resources>
+                    <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="Transparent" />
+                    <SolidColorBrush x:Key="TextControlBackgroundPointerOver" Color="Transparent" />
+                    <SolidColorBrush x:Key="TextControlBorderBrushFocused" Color="Transparent" />
+                    <SolidColorBrush x:Key="TextControlBorderBrushPointerOver" Color="Transparent" />
+                </Grid.Resources>
+            </Grid>
+        </DataTemplate>
         <Style x:Key="CanvasCheckboxStyle" TargetType="ToggleButton">
             <Setter Property="Width" Value="16" />
             <Setter Property="Height" Value="16" />
@@ -80,9 +91,14 @@
                 </Setter.Value>
             </Setter>
         </Style>
+        <Style x:Key="CanvasTableCellSurfaceStyle" TargetType="Border">
+            <Setter Property="Background" Value="{ThemeResource CanvasTableSurfaceBrush}" />
+            <Setter Property="MinHeight" Value="36" />
+        </Style>
         <Style x:Key="CanvasTableCellStyle" TargetType="RichEditBox">
-            <Setter Property="Background" Value="{ThemeResource LayerFillColorDefaultBrush}" />
+            <Setter Property="Background" Value="Transparent" />
             <Setter Property="BorderBrush" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
             <Setter Property="CornerRadius" Value="0" />
             <Setter Property="Padding" Value="8,5" />
             <Setter Property="VerticalAlignment" Value="Stretch" />
@@ -273,7 +289,7 @@
                         </ToggleButton>
                         <Button x:Name="TableMenuButton" Style="{StaticResource ToolbarButtonStyle}"
                                 AutomationProperties.Name="Bảng" ToolTipService.ToolTip="Bảng">
-                            <FontIcon Glyph="&#xF0E2;" FontSize="16" />
+                            <FontIcon x:Name="TableToolbarIcon" Glyph="&#xEE4F;" FontSize="16" />
                             <Button.Flyout>
                                 <MenuFlyout Opening="EditorMenuOpening" Closed="EditorMenuClosed">
                                     <MenuFlyoutItem Text="Chèn bảng" Click="InsertTableClick" />

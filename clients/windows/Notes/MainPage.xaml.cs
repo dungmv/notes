@@ -94,6 +94,10 @@ public sealed partial class MainPage : Page
     public MainPage()
     {
         InitializeComponent();
+        // Segoe MDL2 Assets on Windows 10 does not contain U+EE4F.
+        if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000))
+            TableToolbarIcon.Glyph = "\uE80A";
+
         Loaded += (_, _) => InitializeEditor();
         Unloaded += (_, _) => CloseSession();
         PreviewKeyDown += PageKeys;
@@ -405,7 +409,8 @@ public sealed partial class MainPage : Page
         if (!views.TryGetValue(id, out var view))
         {
             const double minCellWidth = 104;
-            var grid = new Grid { Style = (Style)Resources["CanvasTableGridStyle"], MinWidth = rows[0].Length * minCellWidth };
+            var grid = (Grid)((DataTemplate)Resources["CanvasTableGridTemplate"]).LoadContent();
+            grid.MinWidth = rows[0].Length * minCellWidth;
             var scroll = new ScrollViewer
             {
                 Content = grid,
@@ -417,6 +422,7 @@ public sealed partial class MainPage : Page
             };
             scroll.SizeChanged += (_, args) => grid.Width = Math.Max(grid.MinWidth, args.NewSize.Width);
             var fields = new List<Field>();
+            var cellSurfaceStyle = (Style)Resources["CanvasTableCellSurfaceStyle"];
             foreach (var _ in rows[0]) grid.ColumnDefinitions.Add(new ColumnDefinition());
             for (var row = 0; row < rows.Length; row++)
             {
@@ -424,9 +430,10 @@ public sealed partial class MainPage : Page
                 for (var column = 0; column < rows[row].Length; column++)
                 {
                     var field = NewCellField(id, new(row, column));
-                    Grid.SetRow(field.Control, row);
-                    Grid.SetColumn(field.Control, column);
-                    grid.Children.Add(field.Control);
+                    var surface = new Border { Style = cellSurfaceStyle, Child = field.Control };
+                    Grid.SetRow(surface, row);
+                    Grid.SetColumn(surface, column);
+                    grid.Children.Add(surface);
                     fields.Add(field);
                 }
             }
@@ -452,7 +459,7 @@ public sealed partial class MainPage : Page
     {
         var field = new Field(id, cell) { Control = new RichEditBox
         {
-            MinHeight = 36, AcceptsReturn = true, Style = (Style)Resources["CanvasTableCellStyle"],
+            AcceptsReturn = true, Style = (Style)Resources["CanvasTableCellStyle"],
         } };
         var box = field.Control;
         box.IsReadOnly = ReadOnlyNote;

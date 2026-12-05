@@ -48,6 +48,9 @@ public sealed partial class MainPage : Page
         internal string PrefixText { get; set; } = "";
         internal int PrefixLen => PrefixText.Length;
         internal bool IsList => Kind == "checklist" || Style is "bullet" or "dashed" or "numbered";
+        internal string ListLabel { get; set; } = "";
+        internal float ListGutterInPoints => Kind == "checklist" ? ChecklistGutterInPoints :
+            IsList ? Math.Max(22, ListLabel.Length * 8 + 5) : 0;
         internal int TomStart { get; set; }   // đầu nội dung trong TOM (sau prefix)
         internal int TomEnd { get; set; }
         // Trạng thái định dạng đã áp lần trước để bỏ qua khi không đổi.
@@ -56,6 +59,7 @@ public sealed partial class MainPage : Page
         internal int AppliedLegacyTitleLength { get; set; } = -1;
         internal int AppliedDepth { get; set; } = -1;
         internal string AppliedPrefix { get; set; } = "";
+        internal float AppliedListGutterInPoints { get; set; }
         internal string AppliedText { get; set; } = "";
         internal Mark[] AppliedMarks { get; set; } = [];
     }
@@ -65,9 +69,9 @@ public sealed partial class MainPage : Page
     {
         internal required RichEditBox Box { get; init; }
         internal required Grid Root { get; init; }
-        internal Microsoft.UI.Xaml.Controls.Canvas? ChecklistLayer { get; set; }
-        internal Dictionary<CanvasLine, ChecklistRow> ChecklistMarkers { get; } = [];
-        internal bool ChecklistLayoutQueued { get; set; }
+        internal Microsoft.UI.Xaml.Controls.Canvas? ListLayer { get; set; }
+        internal Dictionary<CanvasLine, ListRow> ListMarkers { get; } = [];
+        internal bool ListLayoutQueued { get; set; }
         internal List<CanvasLine> Lines { get; } = [];
         internal string Tom { get; set; } = "";
         internal bool Composing { get; set; }
@@ -262,7 +266,7 @@ public sealed partial class MainPage : Page
         if (desired.SequenceEqual(canvas.Lines)) return;
         canvas.Lines.Clear();
         canvas.Lines.AddRange(desired);
-        // Ép tính lại prefix (đánh số) và định dạng sau khi đổi thứ tự.
+        // Ép áp lại định dạng đoạn sau khi đổi thứ tự hiển thị.
         foreach (var line in canvas.Lines) line.AppliedPrefix = "\uFFFF";
     }
 
@@ -314,7 +318,7 @@ public sealed partial class MainPage : Page
         var root = new Grid();
         root.Children.Add(box);
         var canvas = new Canvas { Box = box, Root = root };
-        box.SizeChanged += (_, _) => QueueChecklistLayout(canvas);
+        box.SizeChanged += (_, _) => QueueListLayout(canvas);
         box.Loaded += (_, _) =>
         {
             // RichEditBox initializes its control font when the template loads.
@@ -510,17 +514,6 @@ public sealed partial class MainPage : Page
 
     // ---- Ánh xạ TOM ↔ nội dung block ----
 
-    private static string PrefixFor(CanvasLine line, int numbered) => line.Kind == "checklist"
-        ? ""
-        : line.Style switch
-        {
-            "bullet" => "•\t",
-            "dashed" => "–\t",
-            "numbered" => $"{numbered}.\t",
-            "quote" => "❝ ",
-            _ => "",
-        };
-
     private string BuildTom(Canvas canvas)
     {
         var sb = new StringBuilder();
@@ -528,11 +521,17 @@ public sealed partial class MainPage : Page
         for (var index = 0; index < canvas.Lines.Count; index++)
         {
             var line = canvas.Lines[index];
-            numbered = line.Style == "numbered" ? numbered + 1 : 0;
-            var prefix = PrefixFor(line, numbered);
-            line.PrefixText = prefix;
+            numbered = line.Kind != "checklist" && line.Style == "numbered" ? numbered + 1 : 0;
+            line.ListLabel = line.Style switch
+            {
+                "bullet" => "•",
+                "dashed" => "–",
+                "numbered" => $"{numbered}.",
+                _ => "",
+            };
+            line.PrefixText = line.Style == "quote" ? "❝ " : "";
             if (index > 0) sb.Append('\r');
-            sb.Append(prefix);
+            sb.Append(line.PrefixText);
             line.TomStart = sb.Length;
             sb.Append(line.Field.Content.Text.Replace('\n', '\v'));
             line.TomEnd = sb.Length;
@@ -800,8 +799,7 @@ public sealed partial class MainPage : Page
                     doc.GetRange(change.Start, change.End).SetText(TextSetOptions.None, change.Text);
                     changeStart = change.Start;
                     changeEnd = change.Start + change.Text.Length;
-                    // Caret rơi đúng chỗ chèn prefix mới (Enter trong checklist,
-                    // đánh số) hoặc bản vá redo được đi theo điểm chèn.
+                    // Caret đi theo prefix mới hoặc điểm chèn khi redo.
                     var followInsertion = (advanceCaret || PrefixFollowsCaret(canvas, change)) &&
                         anchor == end && anchor == change.Start && change.Start == change.End;
                     int Translate(int offset) => followInsertion ? offset + change.Text.Length :
@@ -824,7 +822,8 @@ public sealed partial class MainPage : Page
                     var dirty = refreshAppearance || overlaps || line.AppliedKind != line.Kind || line.AppliedStyle != line.Style ||
                         line.AppliedLegacyTitleLength != legacyTitleLength ||
                         line.AppliedDepth != line.Depth ||
-                        line.AppliedPrefix != line.PrefixText || line.AppliedText != line.Field.Content.Text ||
+                        line.AppliedPrefix != line.PrefixText || line.AppliedListGutterInPoints != line.ListGutterInPoints ||
+                        line.AppliedText != line.Field.Content.Text ||
                         !line.AppliedMarks.SequenceEqual(line.Field.Content.Marks);
                     if (!dirty) continue;
                     ApplyLineAppearance(box, line, legacyTitleLength);
@@ -833,6 +832,7 @@ public sealed partial class MainPage : Page
                     line.AppliedLegacyTitleLength = legacyTitleLength;
                     line.AppliedDepth = line.Depth;
                     line.AppliedPrefix = line.PrefixText;
+                    line.AppliedListGutterInPoints = line.ListGutterInPoints;
                     line.AppliedText = line.Field.Content.Text;
                     line.AppliedMarks = line.Field.Content.Marks;
                 }
@@ -846,7 +846,7 @@ public sealed partial class MainPage : Page
                 if (readOnly) box.IsReadOnly = true;
             }
             canvas.Tom = expected;
-            SyncChecklistMarkers(canvas);
+            SyncListMarkers(canvas);
         }
         finally { projecting = previous; }
     }
@@ -890,12 +890,8 @@ public sealed partial class MainPage : Page
         }
         var paragraph = range.ParagraphFormat;
         var indent = ((line.Style == "quote" ? 1 : 0) + line.Depth) * ParagraphIndentInPoints;
-        var prefixWidth = line.PrefixLen > 0 && line.IsList ? Math.Max(22, (line.PrefixLen - 1) * 8 + 5) : 0;
         paragraph.ClearAllTabs();
-        // Reserve space for the checkbox through the paragraph margin, with no editable characters in it.
-        var checklistIndent = line.Kind == "checklist" ? ChecklistGutterInPoints : 0;
-        paragraph.SetIndents(-prefixWidth, indent + prefixWidth + checklistIndent, 0);
-        if (prefixWidth > 0) paragraph.AddTab(indent + prefixWidth, TabAlignment.Left, TabLeader.Spaces);
+        paragraph.SetIndents(0, indent + line.ListGutterInPoints, 0);
         paragraph.SpaceBefore = 0;
         paragraph.SpaceAfter = line.Style is "title" or "heading" or "subheading" ? 3 : 0;
         range.ParagraphFormat = paragraph;
@@ -1181,6 +1177,19 @@ public sealed partial class MainPage : Page
         {
             args.Handled = true;
             Run(() => Apply(new { type = "paragraph_style", id = field.Id, style = (string?)null, checklist = false }));
+        }
+        else if (field.Line is { IsList: true } listLine && key == VirtualKey.Enter &&
+                 field.Control.Document.Selection.StartPosition == listLine.TomStart &&
+                 field.Control.Document.Selection.EndPosition == listLine.TomStart)
+        {
+            // An empty paragraph inserted at this boundary could also come from splitting the previous item.
+            args.Handled = true;
+            Run(() =>
+            {
+                var newId = Guid.NewGuid().ToString("N");
+                Apply(SplitFrom(listLine, 0, newId));
+                if (FieldFor(newId) is { } next) RestoreSelection(next, 0, 0);
+            });
         }
         else if (field.Line is { } backLine && field.Canvas is { } backCanvas &&
                  key is VirtualKey.Back or VirtualKey.Delete &&

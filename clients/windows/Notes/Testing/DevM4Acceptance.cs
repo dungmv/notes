@@ -229,14 +229,21 @@ public sealed partial class MainPage
             RestoreSelection(item, 0, 0);
             ApplyParagraphStyle("numbered");
         }
-        Require(first.Line!.PrefixText == "1.\t" && second.Line!.PrefixText == "2.\t" &&
+        var canvas = first.Canvas!;
+        string MarkerText(Field item) => ((TextBlock)canvas.ListMarkers[item.Line!].Marker).Text;
+        Require(MarkerText(first) == "1." && MarkerText(second) == "2." &&
             Selection(second) == (0, 0), "Numbered toolbar command sets markers and restores caret");
         RestoreSelection(first, 0, 0);
         ApplyParagraphStyle("bullet");
-        Require(first.Line!.PrefixText == "•\t" && second.Line!.PrefixText == "1.\t",
+        Require(MarkerText(first) == "•" && MarkerText(second) == "1.",
             "Bullet resets the following numbered group");
+        ApplyParagraphStyle("dashed");
+        Require(MarkerText(first) == "–" && MarkerText(second) == "1." &&
+            ReadTom(canvas.Box) == "Tiêu đề 😀\rMột\rHai\rViệc cần làm\rSau bảng",
+            "List markers and padding do not occupy editable positions");
         History(false);
-        Require(first.Line!.PrefixText == "1.\t" && second.Line!.PrefixText == "2.\t", "Undo restores numbering");
+        History(false);
+        Require(MarkerText(first) == "1." && MarkerText(second) == "2.", "Undo restores numbering");
         RestoreSelection(checklist, 0, 0);
         ApplyParagraphStyle("checklist");
         ToggleChecklist(checklist);

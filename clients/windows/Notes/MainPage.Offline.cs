@@ -1,6 +1,7 @@
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
@@ -510,7 +511,8 @@ public sealed partial class MainPage
         foreach (var canvas in canvasList)
         {
             canvas.Box.IsReadOnly = ReadOnlyNote;
-            foreach (var row in canvas.ChecklistMarkers.Values) row.Marker.IsEnabled = !ReadOnlyNote;
+            foreach (var row in canvas.ListMarkers.Values)
+                if (row.Marker is ToggleButton toggle) toggle.IsEnabled = !ReadOnlyNote;
         }
         foreach (var view in views.Values)
             foreach (var field in view.Fields) field.Control.IsReadOnly = ReadOnlyNote;

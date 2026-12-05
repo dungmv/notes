@@ -5,6 +5,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Automation.Provider;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
 
 namespace Notes;
 
@@ -87,8 +88,8 @@ public sealed partial class MainPage
             Require(FieldFor(firstId)?.Checklist == true, "Automatic checklist conversion");
             var checklistCanvas = canvasOf[firstId];
             var firstChecklistField = TextField(firstId);
-            var row = checklistCanvas.ChecklistMarkers[firstChecklistField.Line!];
-            var marker = row.Marker;
+            var row = checklistCanvas.ListMarkers[firstChecklistField.Line!];
+            var marker = (ToggleButton)row.Marker;
             for (var attempt = 0; marker.ActualWidth == 0 && attempt < 100; attempt++)
                 await Task.Delay(25);
             Require(row.Gutter.Visibility == Visibility.Visible && marker.ActualWidth == 16 && marker.ActualHeight == 16 &&

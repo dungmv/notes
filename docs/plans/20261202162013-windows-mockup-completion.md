@@ -32,6 +32,8 @@ Hoàn thiện và nghiệm thu toàn bộ giao diện WinUI trong ba ảnh Windo
 | --- | --- | --- |
 | [UI.W.1 · Xóa thư mục an toàn](../tasks/windows-mockup-folder-deletion.md) | Quy tắc đã duyệt, giao dịch lưu trữ và đồng bộ, lệnh menu theo ngữ cảnh | TD-029, Rust core/FFI và phiên sync thử |
 | [UI.2 · Màn hình chính và Cài đặt Windows](../tasks/desktop-mockup-windows-shell-and-settings.md) | Hoàn thiện hai theme, bố cục hẹp, menu thư mục và chỉ báo đồng bộ | Baseline `d6b135f`, UI.W.1 cho lệnh xóa, UX.3 và môi trường M3 cho sync |
+| [Kích thước cửa sổ khi khởi động](../tasks/windows-startup-window-size.md) | Cửa sổ chính mở ở 1120 × 720 DIP, giới hạn theo vùng làm việc | WinUI `AppWindow` và DPI của cửa sổ |
+| [Ghi nhớ kích thước cửa sổ Notes](../tasks/windows-remember-resized-window.md) | Lưu hai chiều khi đổi kích thước và dùng lại ở lần mở sau | Kích thước mặc định và thư mục dữ liệu cục bộ |
 | [UI.W.2 · Màn hình khóa WinUI](../tasks/windows-mockup-lock-screen.md) | Màn hình khóa theo ảnh, Hello chính và mật khẩu dự phòng | M4-W.2, thiết bị Windows Hello |
 | [UI.W.3 · Quick Note WinUI](../tasks/windows-mockup-quick-note.md) | Cửa sổ nổi có checklist, nút tạo, giữ bản nháp đến ACK | Điểm vào Quick Note, SQLCipher và hợp đồng checklist |
 | [UI.W.4 · Nghiệm thu mockup Windows](../tasks/windows-mockup-native-verification.md) | Ma trận ảnh, chuột/phím, trợ năng và hồi quy Windows | UI.2, UI.W.1–UI.W.3, bản ứng viên và các môi trường nghiệm thu |

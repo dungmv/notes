@@ -9,7 +9,6 @@ using Microsoft.UI.Xaml.Data;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Navigation;
-using Microsoft.UI.Xaml.Shapes;
 
 // To learn more about WinUI, the WinUI project structure,
 // and more about our project templates, see: http://aka.ms/winui-project-info.
@@ -33,6 +32,16 @@ public partial class App : Application
     public App()
     {
         InitializeComponent();
+    }
+
+    internal static string GetDataDirectory()
+    {
+        var args = Environment.GetCommandLineArgs();
+        var index = Array.IndexOf(args, "--data-dir");
+        if (index == args.Length - 1) throw new ArgumentException("--data-dir cần đường dẫn.");
+        var root = (index >= 0 ? args[index + 1] : Environment.GetEnvironmentVariable("NOTES_DATA_DIR"))
+            ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Notes");
+        return Path.GetFullPath(root);
     }
 
     /// <summary>

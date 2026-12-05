@@ -1,8 +1,10 @@
 #if DEBUG
 using System.Text.Json;
 using Microsoft.UI.Text;
+using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Windows.Graphics;
 using Windows.System;
 
 namespace Notes;
@@ -198,6 +200,8 @@ public sealed partial class MainPage
                 GlobalSearch.Text == "nevermatchingquery" && folders.All(folder => folder.Id != smart),
                 "Deleting an unselected Smart Folder preserves the query and open note");
             passed.Add("Folder deletion through WinUI FFI preserves notes, hierarchy, query, and selection");
+            await VerifyStartupWindowSize();
+            passed.Add("Resized window dimensions persist without being overwritten by maximize or minimize");
             WriteM4Result(root, passed, null);
         }
         catch (Exception error)
@@ -211,8 +215,31 @@ public sealed partial class MainPage
         }
     }
 
+    private async Task VerifyStartupWindowSize()
+    {
+        var window = App.MainWindow?.AppWindow ?? throw new InvalidOperationException("Main window is missing");
+        var presenter = (OverlappedPresenter)window.Presenter;
+        var initialPhysical = window.Size;
+        var initialSaved = StartupWindowSize.Load();
+        window.Resize(new SizeInt32(initialPhysical.Width - 140, initialPhysical.Height - 110));
+        for (var attempt = 0; StartupWindowSize.Load() == initialSaved && attempt < 100; attempt++)
+            await Task.Delay(25);
+        var saved = StartupWindowSize.Load();
+        Require(saved.Width < initialSaved.Width && saved.Height < initialSaved.Height,
+            "Resizing the editor window saves both dimensions");
+
+        presenter.Maximize();
+        await Task.Delay(600);
+        Require(StartupWindowSize.Load() == saved, "Maximizing preserves the saved restored size");
+        presenter.Minimize();
+        await Task.Delay(600);
+        Require(StartupWindowSize.Load() == saved, "Minimizing preserves the saved restored size");
+        presenter.Restore();
+    }
+
     private async Task VerifyEditorUx(List<string> passed)
     {
+        RefreshFolders("inbox");
         CreateNote();
         var note = currentNote ?? throw new InvalidOperationException("Editor UX note missing.");
         var title = TextField(blockOrder[0]);

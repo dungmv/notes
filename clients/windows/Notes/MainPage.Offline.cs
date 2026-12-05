@@ -86,13 +86,10 @@ public sealed partial class MainPage
 
     private async Task OpenOffline(CancellationToken cancellation)
     {
+        var root = App.GetDataDirectory();
+#if DEBUG
         var args = Environment.GetCommandLineArgs();
         var index = Array.IndexOf(args, "--data-dir");
-        if (index == args.Length - 1) throw new ArgumentException("--data-dir cần đường dẫn.");
-        var root = (index >= 0 ? args[index + 1] : Environment.GetEnvironmentVariable("NOTES_DATA_DIR"))
-            ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Notes");
-        root = Path.GetFullPath(root);
-#if DEBUG
         var verify = args.Contains("--verify-m1");
         var verifyM3 = args.Contains("--verify-m3");
         var verifyM4 = args.Contains("--verify-m4");

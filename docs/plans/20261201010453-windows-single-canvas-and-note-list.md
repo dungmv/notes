@@ -32,12 +32,12 @@ M4-W.10.1 và M4-W.10.2 độc lập. Các ca còn mở của M4-W.9.3 và M4-W.
 
 ## Trạng thái và tiến độ
 
-Cập nhật 01/12/2026 · **Đang thực hiện** · 1/5 task nghiệm thu đầy đủ. Editor thư viện Debug đã qua commit/hủy Telex thật trong ô cạnh emoji. Rust undo khôi phục đúng nội dung và hướng vùng chọn.
+Cập nhật 06/12/2026 · **Đang thực hiện** · 3/5 task nghiệm thu đầy đủ. MSIX x64 của cấu hình `-NativeCanvas` đã cài trong Windows Sandbox, mở lại dữ liệu đã lưu và qua thao tác xuyên bảng. Telex tích hợp đạt khi vùng chọn bao trọn bảng theo hai chiều trên WinUI Debug.
 
 | Task | Trạng thái | Kết quả kiểm chứng hoặc vướng mắc | Bước tiếp theo |
 | --- | --- | --- | --- |
-| M4-W.10.1 | Đang thực hiện | Đã bỏ Gallery. Build, harness và ba trạng thái qua WinApp CLI đạt. Lọc attachment sau khóa đạt ở Rust | Xác nhận lại focus của hai phím tắt |
+| M4-W.10.1 | Hoàn thành | Danh sách một cột, lọc và tìm kiếm đã đạt. Hai phím tắt focus đạt trên MSIX ở Windows Sandbox | — |
 | M4-W.10.2 | Hoàn thành | Focus, kéo bốn hướng, Shift+mũi tên, Telex thật, xóa và undo ảnh/liên kết đều qua trên prototype | Dùng kết quả để kiểm chứng editor thư viện |
-| M4-W.10.3 | Đang thực hiện | Editor thư viện Debug qua IME Telex thật trong ô, hủy giữ revision và Rust undo phục hồi hướng chọn | Hoàn tất toolbar, clipboard, khôi phục vùng chọn khi sync và nghiệm thu trước khi bật mặc định |
-| M4-W.10.4 | Bị chặn | Cần đo nhịp trên host tích hợp | Áp và đo trên canvas tích hợp |
-| M4-W.10.5 | Bị chặn | Desktop Debug đã qua Telex và undo vùng chọn cạnh emoji. Có kết quả Rust offline và harness M1/M4 dev | Chạy ma trận MSIX sau khi các task triển khai đạt |
+| M4-W.10.3 | Đang thực hiện | Đã nối toolbar, checklist, tìm kiếm, bảng, theme, clipboard và luồng Release. Bookmark vùng chọn đạt khi cập nhật E2EE loopback | Telex với đầu vùng chọn trong ô, IME khác và các luồng editor còn thiếu |
+| M4-W.10.4 | Hoàn thành | Đã đo TOM và hình học dòng ở 144 DPI với editor rộng 645 và 515 DIP | — |
+| M4-W.10.5 | Đang thực hiện | MSIX cài thật đạt ca xuyên bảng và mở lại dữ liệu. Đã đo 40 lần nhập trên ghi chú 130.000 byte | Narrator, IME còn lại và đối chứng hai máy với composition thật |

@@ -338,10 +338,17 @@ public sealed partial class MainPage
         var (savedBlock, savedCell, savedStart, savedEnd) = active is not null
             ? (active.Id, active.Cell, Selection(active).Item1, Selection(active).Item2)
             : ("", (Cell?)null, 0, 0);
+        var nativeBookmark = CurrentLibrarySelection();
 
         var snapshot = offline.Call<EditorSnapshot>(new { type = "open_note", id = updatedNote.Id });
         currentNote = updatedNote;
         ShowSnapshot(snapshot);
+        if (nativeBookmark is { } bookmark && !RestoreLibrarySelection(bookmark, focus: false))
+        {
+            // If one endpoint was removed remotely, retain the surviving end.
+            if (!RestoreLibrarySelection(new LibrarySelection(bookmark.Active, bookmark.Active), focus: false))
+                RestoreLibrarySelection(new LibrarySelection(bookmark.Anchor, bookmark.Anchor), focus: false);
+        }
         if (!string.IsNullOrEmpty(savedBlock) && FieldFor(savedBlock, savedCell) is { } restored)
         {
             active = restored;
@@ -798,7 +805,19 @@ public sealed partial class MainPage
             var noteItem = NoteList.Items.Cast<NoteRow>().Select(row => row.Note).First(n => n.Id == noteId);
             SetCurrent(noteItem);
             var firstBlockId = blockOrder[0];
-            Apply(new { type = "replace", id = firstBlockId, start = 0, end = 0, text = "Ghi chú WinUI M3" });
+            const string title = "Ghi chú WinUI M3";
+            Apply(new { type = "replace", id = firstBlockId, start = 0, end = 0, text = title });
+            LibrarySelection? nativeBookmark = null;
+            if (libraryCanvas != 0)
+            {
+                Apply(new { type = "insert_at", id = firstBlockId, start = title.Length, end = title.Length,
+                    tail_id = "m3-native-tail", block = new { id = "m3-native-table", kind = "table",
+                        rows = new[] { new[] { new RichText("Ô bảng", []) } } } });
+                Apply(new { type = "replace", id = "m3-native-tail", start = 0, end = 0, text = "Sau bảng" });
+                nativeBookmark = new LibrarySelection(new LibraryPoint("m3-native-tail", null, 3),
+                    new LibraryPoint("m3-native-table", new Cell(0, 0), 2));
+                Require(RestoreLibrarySelection(nativeBookmark), "Set a directed native selection through the table");
+            }
 
             // 2. Register & DPAPI round-trip
             var email = $"winui-{Guid.NewGuid():N}@example.com";
@@ -891,11 +910,26 @@ public sealed partial class MainPage
                 });
                 dev2.Call<SyncRunResultDto>(new { type = "sync_now" });
 
-                await TriggerSyncAsync();
-                var renderedText = ReadText(TextField(blockOrder[0]));
+                if (nativeBookmark is not null)
+                {
+                    var begin = ToNativePosition(nativeBookmark.Anchor)!.Value;
+                    var end = ToNativePosition(nativeBookmark.Active)!.Value;
+                    Require(DispatchLibraryEdit(CanvasCommand.ImeStart, begin, end, ""), "Arm native composition");
+                    await TriggerSyncAsync();
+                    Require(pendingSyncReload && ReadNativeTestField(firstBlockId) == title,
+                        "Native editor deferred a remote projection during composition");
+                    DispatchLibraryEdit(CanvasCommand.ImeCancel, begin, end, "");
+                    for (var attempt = 0; pendingSyncReload && attempt < 40; attempt++) await Task.Delay(25);
+                    Require(CurrentLibrarySelection() == nativeBookmark &&
+                        ReadNativeTestField("m3-native-table", new(0, 0)) == "Ô bảng",
+                        "Native reload kept the directed selection and the original table");
+                }
+                else await TriggerSyncAsync();
+                var renderedText = libraryCanvas == 0 ? ReadText(TextField(firstBlockId)) : ReadNativeTestField(firstBlockId);
                 if (renderedText != "[Remote] Ghi chú WinUI M3")
-                    throw new InvalidOperationException($"Live merge không cập nhật RichEditBox: '{renderedText}'");
-                passed.Add("Two-device HTTP E2EE pull and live RichEditBox merge verified");
+                    throw new InvalidOperationException($"Live merge không cập nhật vùng soạn thảo: '{renderedText}'");
+                passed.Add(nativeBookmark is null ? "Two-device HTTP E2EE pull and live RichEditBox merge verified" :
+                    "Two-device HTTP E2EE native projection deferred during simulated composition and restored selection");
 
                 var parent = offline.Call<string>(new { type = "create_folder", name = "M3 parent" });
                 var removed = offline.Call<string>(new { type = "create_folder", name = "M3 removed", parent });

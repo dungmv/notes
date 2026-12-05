@@ -8,6 +8,7 @@
 #include <wrl/client.h>
 #include <algorithm>
 #include <array>
+#include <climits>
 #include <cstdio>
 #include <fstream>
 #include <iterator>
@@ -242,7 +243,8 @@ static void ComparePointerSelection(HWND editor, ITextDocument* document, long a
 // Row and cell delimiters are excluded when projecting the directed selection.
 using TextSpans = std::vector<CHARRANGE>;
 
-static bool ProjectSelection(ITextDocument* document, const TextSpans& spans, long anchor, long active)
+static bool ProjectSelection(ITextDocument* document, const TextSpans& spans, long anchor, long active,
+    bool* continuous = nullptr)
 {
     ComPtr<ITextSelection> selection;
     ComPtr<ITextRange2> selection2;
@@ -260,6 +262,25 @@ static bool ProjectSelection(ITextDocument* document, const TextSpans& spans, lo
             pieces.push_back({start, end});
     }
     const auto count = pieces.size();
+    if (continuous)
+    {
+        *continuous = false;
+        if (count > 1)
+        {
+            // Let Rich Edit's IME see a single selection whenever TOM accepts
+            // both exact endpoints, including a whole table between paragraphs.
+            long actualFirst = 0, actualLast = 0, flags = 0;
+            if (SUCCEEDED(selection->SetRange(anchor, active)) &&
+                SUCCEEDED(selection->GetStart(&actualFirst)) && SUCCEEDED(selection->GetEnd(&actualLast)) &&
+                SUCCEEDED(selection->GetFlags(&flags)) && actualFirst == first && actualLast == last &&
+                ((flags & tomSelStartActive) != 0) == (active < anchor))
+            {
+                *continuous = true;
+                return true;
+            }
+            ClearSelection(selection.Get(), selection2.Get());
+        }
+    }
     if (count == 0)
     {
         Check(selection->SetRange(active, active));
@@ -314,6 +335,10 @@ struct PointerProjection
     bool exact = false;
     std::string error;
     FILE* log = stdout;
+    void (*changed)(void*) = nullptr;
+    void* context = nullptr;
+    bool preferContinuous = false;
+    bool continuous = false;
 };
 
 static long MoveEndpoint(ITextDocument* document, const TextSpans& spans, long cp, long direction)
@@ -340,7 +365,27 @@ static long MoveEndpoint(ITextDocument* document, const TextSpans& spans, long c
 static void ExtendSelection(PointerProjection& state, long direction)
 {
     state.active = MoveEndpoint(state.document, state.spans, state.active, direction);
-    state.exact = ProjectSelection(state.document, state.spans, state.anchor, state.active);
+    state.exact = ProjectSelection(state.document, state.spans, state.anchor, state.active,
+        state.preferContinuous ? &state.continuous : nullptr);
+}
+
+static long NearestTextPosition(const TextSpans& spans, long position)
+{
+    auto nearest = position;
+    auto distance = LONG_MAX;
+    for (const auto& span : spans)
+    {
+        const auto candidate = (std::clamp)(position, span.cpMin, span.cpMax);
+        const auto delta = std::abs(candidate - position);
+        if (delta < distance)
+        {
+            nearest = candidate;
+            distance = delta;
+        }
+        if (distance == 0 || span.cpMin > position)
+            break;
+    }
+    return nearest;
 }
 
 static LRESULT CALLBACK ProjectDrag(HWND editor, UINT message, WPARAM keys, LPARAM position,
@@ -364,10 +409,12 @@ static LRESULT CALLBACK ProjectDrag(HWND editor, UINT message, WPARAM keys, LPAR
         if (extend)
         {
             ExtendSelection(state, keys == VK_LEFT ? -1 : 1);
+            if (state.changed) state.changed(state.context);
             return 0;
         }
         POINTL point{GET_X_LPARAM(position), GET_Y_LPARAM(position)};
-        const auto cp = static_cast<long>(SendMessageW(editor, EM_CHARFROMPOS, 0, reinterpret_cast<LPARAM>(&point)));
+        const auto cp = NearestTextPosition(state.spans,
+            static_cast<long>(SendMessageW(editor, EM_CHARFROMPOS, 0, reinterpret_cast<LPARAM>(&point))));
         if (message == WM_LBUTTONDOWN)
         {
             SetFocus(editor);
@@ -378,7 +425,8 @@ static LRESULT CALLBACK ProjectDrag(HWND editor, UINT message, WPARAM keys, LPAR
         if (message == WM_LBUTTONDOWN || cp != state.active)
         {
             state.active = cp;
-            state.exact = ProjectSelection(state.document, state.spans, state.anchor, state.active);
+            state.exact = ProjectSelection(state.document, state.spans, state.anchor, state.active,
+                state.preferContinuous ? &state.continuous : nullptr);
         }
         if (message == WM_LBUTTONUP)
         {
@@ -388,6 +436,7 @@ static LRESULT CALLBACK ProjectDrag(HWND editor, UINT message, WPARAM keys, LPAR
             fprintf(state.log, "Pointer selection %ld -> %ld | exact=%d | focus=%d\n",
                 state.anchor, state.active, state.exact, GetFocus() == editor);
             fflush(state.log);
+            if (state.changed) state.changed(state.context);
         }
     }
     catch (const std::exception& error)
@@ -772,7 +821,11 @@ extern "C" __declspec(dllexport) void DetachProjection(void* projection)
     delete static_cast<EmbeddedProjection*>(projection);
 }
 
-enum class CanvasCommand { Insert, Undo, Redo, DeleteForward, DeleteBackward, ImeStart, ImeCommit, ImeCancel, ImeTrace };
+enum class CanvasCommand
+{
+    Insert, Undo, Redo, DeleteForward, DeleteBackward, ImeStart, ImeCommit, ImeCancel, ImeTrace, Copy, Paste,
+    SelectionChanged, Enter, SoftEnter, Tab, BackTab, Shortcut, Cut, OpenLink, ToggleChecklist
+};
 using CanvasEdit = BOOL (CALLBACK*)(CanvasCommand command, long anchor, long active, const wchar_t* text);
 
 struct LibraryCanvas
@@ -783,8 +836,11 @@ struct LibraryCanvas
     PointerProjection pointer;
     CanvasEdit edit;
     wchar_t highSurrogate = 0;
+    LPARAM clickStart = 0;
+    bool plainClick = false;
     std::wstring baseline;
     CHARRANGE composingSelection{};
+    CHARRANGE draftRange{};
     bool composing = false;
     bool staged = false;
     bool telexComposition = false;
@@ -798,7 +854,19 @@ struct LibraryCanvas
 
     LibraryCanvas(HWND editor, CanvasEdit edit, bool diagnostics)
         : editor(editor), document(OpenDocument(editor)),
-          pointer{document.Get(), spans, -1, -1, false, false, {}}, edit(edit), diagnostics(diagnostics) {}
+          pointer{document.Get(), spans, -1, -1, false, false, {}}, edit(edit), diagnostics(diagnostics)
+    {
+        pointer.changed = [](void* context) {
+            static_cast<LibraryCanvas*>(context)->Dispatch(CanvasCommand::SelectionChanged);
+        };
+        pointer.context = this;
+        pointer.preferContinuous = true;
+    }
+
+    bool Dispatch(CanvasCommand command, const wchar_t* text = L"") const
+    {
+        return edit(command, pointer.anchor, pointer.active, text) != FALSE;
+    }
 
     ~LibraryCanvas()
     {
@@ -815,7 +883,7 @@ struct LibraryCanvas
     {
         pointer.anchor = anchor;
         pointer.active = active;
-        pointer.exact = ProjectSelection(document.Get(), spans, anchor, active);
+        pointer.exact = ProjectSelection(document.Get(), spans, anchor, active, &pointer.continuous);
     }
 
     void ReadSelection()
@@ -827,6 +895,7 @@ struct LibraryCanvas
             return;
         pointer.anchor = (flags & tomSelStartActive) != 0 ? end : start;
         pointer.active = (flags & tomSelStartActive) != 0 ? start : end;
+        pointer.continuous = true;
     }
 
     bool BeginIme(bool stage)
@@ -839,6 +908,26 @@ struct LibraryCanvas
             return false;
         composing = true;
         composingSelection = {anchor, active};
+        const auto first = (std::min)(anchor, active);
+        const auto last = (std::max)(anchor, active);
+        draftRange = {first, first};
+        if (first != last && pointer.continuous)
+            draftRange = {first, last};
+        else if (first != last)
+        {
+            // TSF edits only the active native subrange. Keep the directed
+            // logical selection separately for the Rust edit on completion.
+            for (const auto& span : spans)
+            {
+                const auto start = (std::max)(first, span.cpMin);
+                const auto end = (std::min)(last, span.cpMax);
+                if (start >= end)
+                    continue;
+                draftRange = {start, end};
+                if (anchor > active)
+                    break;
+            }
+        }
         staged = stage;
         telexComposition = stage;
         if (!telexComposition)
@@ -846,7 +935,8 @@ struct LibraryCanvas
         complete = cancel = addSpace = false;
         if (staged)
         {
-            const auto at = (std::min)(anchor, active);
+            const auto at = draftRange.cpMin;
+            draftRange = {at, at};
             Select(at, at);
             SetTextAt(document.Get(), {at, at}, L"  ");
             Select(at + 1, at + 1);
@@ -884,6 +974,18 @@ struct LibraryCanvas
         }
     }
 
+    void PrepareTelex(WPARAM key)
+    {
+        if (composing || (pointer.continuous && pointer.anchor != pointer.active) ||
+            key < 'A' || key > 'Z' || GetKeyState(VK_CONTROL) < 0 ||
+            GetKeyState(VK_MENU) < 0)
+            return;
+        bool telex = false;
+        TelexProfileStatus(false, telex);
+        if (telex)
+            BeginIme(true);
+    }
+
     static LRESULT CALLBACK ReadInputMessage(int code, WPARAM removal, LPARAM data)
     {
         // Observe this canvas's completion keys before TSF can consume them.
@@ -917,20 +1019,25 @@ struct LibraryCanvas
     {
         if (!composing || (telexComposition && !complete))
             return;
-        const auto first = (std::min)(composingSelection.cpMin, composingSelection.cpMax);
-        const auto last = (std::max)(composingSelection.cpMin, composingSelection.cpMax);
-        auto before = staged ? baseline.substr(0, first) + L" " : baseline.substr(0, first);
-        auto after = staged ? L" " + baseline.substr(first) : baseline.substr(last);
+        const auto selection = composingSelection;
+        if (cancel)
+        {
+            composing = false;
+            edit(CanvasCommand::ImeCancel, selection.cpMin, selection.cpMax, L"");
+            return;
+        }
+        const auto [first, last] = draftRange;
+        const auto before = staged ? baseline.substr(0, first) + L" " : baseline.substr(0, first);
+        const auto after = staged ? L" " + baseline.substr(first) : baseline.substr(last);
         const auto incoming = ReadDocument(document.Get());
-        const bool valid = incoming.size() >= before.size() + after.size() &&
+        const bool valid = (staged || incoming != baseline) && incoming.size() >= before.size() + after.size() &&
             incoming.starts_with(before) && incoming.ends_with(after);
         auto text = valid ? incoming.substr(before.size(), incoming.size() - before.size() - after.size()) : L"";
         // A staged Telex word can turn out to be ordinary letters. Preserve those
         // on a normal completion, and discard all view changes on Escape.
         if (addSpace && valid && !text.ends_with(L" "))
             text += L" ";
-        const auto command = cancel || !valid || text.empty() ? CanvasCommand::ImeCancel : CanvasCommand::ImeCommit;
-        const auto selection = composingSelection;
+        const auto command = !valid || text.empty() ? CanvasCommand::ImeCancel : CanvasCommand::ImeCommit;
         composing = false;
         edit(command, selection.cpMin, selection.cpMax, text.c_str());
     }
@@ -970,8 +1077,22 @@ struct LibraryCanvas
         UINT_PTR, DWORD_PTR reference)
     {
         auto& canvas = *reinterpret_cast<LibraryCanvas*>(reference);
-        if (message == WM_CUT || message == WM_PASTE || message == WM_CLEAR || message == WM_UNDO)
+        if (message == WM_CLEAR || message == WM_UNDO)
             return 0;
+        if (message == WM_COPY || message == WM_PASTE || message == WM_CUT)
+        {
+            if (!canvas.composing && (message == WM_PASTE || canvas.pointer.anchor != canvas.pointer.active))
+                canvas.Dispatch(message == WM_COPY ? CanvasCommand::Copy :
+                    message == WM_CUT ? CanvasCommand::Cut : CanvasCommand::Paste);
+            return 0;
+        }
+        if (message == WM_LBUTTONDOWN && (key & MK_CONTROL) != 0 && !canvas.composing)
+        {
+            POINTL point{GET_X_LPARAM(position), GET_Y_LPARAM(position)};
+            const auto cp = static_cast<long>(SendMessageW(editor, EM_CHARFROMPOS, 0, reinterpret_cast<LPARAM>(&point)));
+            if (canvas.edit(CanvasCommand::OpenLink, cp, cp, L""))
+                return 0;
+        }
         try
         {
             if (message == FinishIme)
@@ -985,6 +1106,25 @@ struct LibraryCanvas
                 PostMessageW(editor, FinishIme, 0, 0);
             if (message == WM_KEYDOWN)
             {
+                const bool control = GetKeyState(VK_CONTROL) < 0 && GetKeyState(VK_MENU) >= 0;
+                if (control && key == 'A' && !canvas.composing && !canvas.spans.empty())
+                {
+                    canvas.Select(canvas.spans.front().cpMin, canvas.spans.back().cpMax);
+                    canvas.Dispatch(CanvasCommand::SelectionChanged);
+                    return 0;
+                }
+                if (control && key == VK_INSERT && !canvas.composing)
+                {
+                    SendMessageW(editor, WM_COPY, 0, 0);
+                    return 0;
+                }
+                if (control && !canvas.composing && (key == 'B' || key == 'I' || key == 'U' ||
+                    key == 'F' || key == 'K' || key == 'N' || key == 'L'))
+                {
+                    const auto ch = static_cast<wchar_t>(key);
+                    const wchar_t shortcut[]{GetKeyState(VK_SHIFT) < 0 ? L'+' : L'-', ch, L'\0'};
+                    if (canvas.Dispatch(CanvasCommand::Shortcut, shortcut)) return 0;
+                }
                 if (canvas.diagnostics && key == VK_F6)
                 {
                     bool active = false;
@@ -997,14 +1137,7 @@ struct LibraryCanvas
                     canvas.RequestFinish(key == VK_ESCAPE, key == VK_SPACE);
                     return 0;
                 }
-                if (!canvas.composing && key >= 'A' && key <= 'Z' &&
-                    GetKeyState(VK_CONTROL) >= 0 && GetKeyState(VK_MENU) >= 0)
-                {
-                    bool telex = false;
-                    TelexProfileStatus(false, telex);
-                    if (telex)
-                        canvas.BeginIme(true);
-                }
+                canvas.PrepareTelex(key);
             }
             if (canvas.composing)
             {
@@ -1018,9 +1151,30 @@ struct LibraryCanvas
             }
         }
         catch (...) { if (canvas.composing) canvas.RequestFinish(true); return 0; }
+        if (message == WM_LBUTTONDOWN)
+        {
+            canvas.clickStart = position;
+            canvas.plainClick = (key & (MK_CONTROL | MK_SHIFT)) == 0;
+        }
+        if (message == WM_LBUTTONUP && canvas.plainClick)
+        {
+            canvas.plainClick = false;
+            const auto result = DefSubclassProc(editor, message, key, position);
+            if (std::abs(GET_X_LPARAM(position) - GET_X_LPARAM(canvas.clickStart)) <= 3 &&
+                std::abs(GET_Y_LPARAM(position) - GET_Y_LPARAM(canvas.clickStart)) <= 3)
+            {
+                POINTL point{GET_X_LPARAM(position), GET_Y_LPARAM(position)};
+                const auto cp = static_cast<long>(SendMessageW(editor, EM_CHARFROMPOS, 0, reinterpret_cast<LPARAM>(&point)));
+                canvas.edit(CanvasCommand::ToggleChecklist, cp, cp, L"");
+            }
+            return result;
+        }
         if (message == WM_KEYDOWN)
         {
             const bool control = GetKeyState(VK_CONTROL) < 0;
+            const bool shift = GetKeyState(VK_SHIFT) < 0;
+            if (key == VK_TAB && !control && canvas.Dispatch(shift ? CanvasCommand::BackTab : CanvasCommand::Tab))
+                return 0;
             if (control && (key == 'Z' || key == 'Y'))
             {
                 canvas.edit(key == 'Z' ? CanvasCommand::Undo : CanvasCommand::Redo,
@@ -1042,15 +1196,17 @@ struct LibraryCanvas
                     else
                         cp = MoveEndpoint(canvas.document.Get(), canvas.spans, cp, key == VK_LEFT ? -1 : 1);
                     canvas.Select(cp, cp);
+                    canvas.Dispatch(CanvasCommand::SelectionChanged);
                 }
                 catch (const std::exception&) {}
                 return 0;
             }
-            if ((control && (key == 'A' || key == VK_LEFT || key == VK_RIGHT)) || key == VK_HOME || key == VK_END ||
+            if ((control && (key == VK_LEFT || key == VK_RIGHT)) || key == VK_HOME || key == VK_END ||
                 key == VK_UP || key == VK_DOWN || key == VK_PRIOR || key == VK_NEXT)
             {
                 const auto result = DefSubclassProc(editor, message, key, position);
                 canvas.ReadSelection();
+                canvas.Dispatch(CanvasCommand::SelectionChanged);
                 return result;
             }
         }
@@ -1058,7 +1214,17 @@ struct LibraryCanvas
         {
             const auto previous = canvas.highSurrogate;
             canvas.highSurrogate = 0;
-            if (key == 8)
+            if (key == 3) // Ctrl+C arrives as ETX when Rich Edit has keyboard focus.
+                SendMessageW(editor, WM_COPY, 0, 0);
+            else if (key == 22)
+                SendMessageW(editor, WM_PASTE, 0, 0);
+            else if (key == 24)
+                SendMessageW(editor, WM_CUT, 0, 0);
+            else if (key == '\r')
+                canvas.Dispatch(GetKeyState(VK_SHIFT) < 0 ? CanvasCommand::SoftEnter : CanvasCommand::Enter);
+            else if (key == '\t')
+                return 0;
+            else if (key == 8)
                 canvas.edit(CanvasCommand::DeleteBackward, canvas.pointer.anchor, canvas.pointer.active, L"");
             else if (key >= 0xD800 && key <= 0xDBFF)
                 canvas.highSurrogate = static_cast<wchar_t>(key);
@@ -1107,6 +1273,8 @@ extern "C" __declspec(dllexport) BOOL LoadLibraryCanvas(void* handle, const char
     auto& canvas = *static_cast<LibraryCanvas*>(handle);
     try
     {
+        POINT scroll{};
+        SendMessageW(canvas.editor, EM_GETSCROLLPOS, 0, reinterpret_cast<LPARAM>(&scroll));
         SendMessageW(canvas.editor, EM_SETREADONLY, FALSE, 0);
         LoadFixture(canvas.editor, std::string(bytes, count));
         const auto text = ReadDocument(canvas.document.Get());
@@ -1133,6 +1301,7 @@ extern "C" __declspec(dllexport) BOOL LoadLibraryCanvas(void* handle, const char
         std::copy(canvas.spans.begin(), canvas.spans.end(), ranges);
         const auto first = canvas.spans.empty() ? 0 : canvas.spans[0].cpMin;
         canvas.Select(first, first);
+        SendMessageW(canvas.editor, EM_SETSCROLLPOS, 0, reinterpret_cast<LPARAM>(&scroll));
         canvas.baseline = ReadDocument(canvas.document.Get());
         return TRUE;
     }
@@ -1145,6 +1314,40 @@ extern "C" __declspec(dllexport) void SelectLibraryCanvas(void* handle, long anc
     catch (...) {}
 }
 
+extern "C" __declspec(dllexport) BOOL ReplaceLibraryText(void* handle, int segment, long start, long end,
+    const wchar_t* text, CHARRANGE* ranges)
+{
+    auto& canvas = *static_cast<LibraryCanvas*>(handle);
+    try
+    {
+        const auto index = static_cast<size_t>(segment);
+        const auto span = canvas.spans.at(index);
+        if (canvas.composing || start < 0 || end < start || end > span.cpMax - span.cpMin)
+            return FALSE;
+        const CHARRANGE changed{span.cpMin + start, span.cpMin + end};
+        const std::wstring_view replacement(text);
+        auto expected = canvas.baseline;
+        expected.replace(changed.cpMin, changed.cpMax - changed.cpMin, replacement);
+        POINT scroll{};
+        SendMessageW(canvas.editor, EM_GETSCROLLPOS, 0, reinterpret_cast<LPARAM>(&scroll));
+        SetTextAt(canvas.document.Get(), changed, text);
+        if (ReadDocument(canvas.document.Get()) != expected)
+            return FALSE;
+        const auto delta = static_cast<long>(replacement.size()) - (end - start);
+        canvas.spans[index].cpMax += delta;
+        for (size_t next = index + 1; next < canvas.spans.size(); ++next)
+        {
+            canvas.spans[next].cpMin += delta;
+            canvas.spans[next].cpMax += delta;
+        }
+        canvas.baseline = std::move(expected);
+        std::copy(canvas.spans.begin(), canvas.spans.end(), ranges);
+        SendMessageW(canvas.editor, EM_SETSCROLLPOS, 0, reinterpret_cast<LPARAM>(&scroll));
+        return TRUE;
+    }
+    catch (...) { return FALSE; }
+}
+
 extern "C" __declspec(dllexport) void CloseLibraryCanvas(void* handle)
 {
     delete static_cast<LibraryCanvas*>(handle);
@@ -1155,6 +1358,34 @@ extern "C" __declspec(dllexport) BOOL GetLibraryCanvasSelection(void* handle, CH
     const auto& pointer = static_cast<LibraryCanvas*>(handle)->pointer;
     *selection = {pointer.anchor, pointer.active};
     return pointer.exact;
+}
+
+extern "C" __declspec(dllexport) BOOL GetLibraryCanvasPoint(void* handle, long position, POINTL* point)
+{
+    try
+    {
+        *point = PointAt(static_cast<LibraryCanvas*>(handle)->document.Get(), position);
+        return TRUE;
+    }
+    catch (...) { return FALSE; }
+}
+
+extern "C" __declspec(dllexport) BOOL GetLibraryParagraphMetrics(void* handle, long position,
+    float* after, long* rule)
+{
+    auto& canvas = *static_cast<LibraryCanvas*>(handle);
+    ComPtr<ITextRange> range;
+    ComPtr<ITextPara> paragraph;
+    return SUCCEEDED(canvas.document->Range(position, position, &range)) &&
+        SUCCEEDED(range->GetPara(&paragraph)) && SUCCEEDED(paragraph->GetSpaceAfter(after)) &&
+        SUCCEEDED(paragraph->GetLineSpacingRule(rule));
+}
+
+extern "C" __declspec(dllexport) BOOL GetLibraryRangeText(void* handle, long start, long end, BSTR* text)
+{
+    auto& canvas = *static_cast<LibraryCanvas*>(handle);
+    ComPtr<ITextRange> range;
+    return SUCCEEDED(canvas.document->Range(start, end, &range)) && SUCCEEDED(range->GetText(text));
 }
 #endif
 

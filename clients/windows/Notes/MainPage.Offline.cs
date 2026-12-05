@@ -43,9 +43,7 @@ public sealed partial class MainPage
 
     private bool ReadOnlyNote => !prototypeMode && (currentNote?.Deleted != false || pending is not null);
     private bool IsComposing =>
-#if DEBUG
         libraryComposing ||
-#endif
         canvasList.Any(canvas => canvas.Composing) ||
         views.Values.SelectMany(view => view.Fields).Any(item => item.Composing);
 
@@ -130,7 +128,7 @@ public sealed partial class MainPage
         if (verify) DispatcherQueue.TryEnqueue(() => _ = VerifyOffline(root));
         if (verifyM3) DispatcherQueue.TryEnqueue(() => _ = VerifyM3(root));
         if (verifyM4) DispatcherQueue.TryEnqueue(() => _ = VerifyM4(root));
-        if (verifyNativeCanvas) DispatcherQueue.TryEnqueue(() => VerifyLibraryCanvas(root));
+        if (verifyNativeCanvas) DispatcherQueue.TryEnqueue(() => _ = VerifyLibraryCanvas(root));
         if (m2 is not null) DispatcherQueue.TryEnqueue(() => _ = VerifyM2(root, m2));
 #endif
     }
@@ -139,9 +137,7 @@ public sealed partial class MainPage
 
     internal void CloseSession()
     {
-#if DEBUG
         ReleaseLibraryCanvas();
-#endif
         lifetime?.Cancel();
         if (refreshTimer is not null)
         {
@@ -278,6 +274,9 @@ public sealed partial class MainPage
     {
         if (note is not null && note.Id == currentNote?.Id && note.Deleted == currentNote.Deleted &&
             note.Locked == currentNote.Locked) return;
+        ClearNoteSelection();
+        if (currentNote is { } previousNote && CurrentLibrarySelection() is { } previousSelection)
+            savedLibrarySelections[previousNote.Id] = previousSelection;
         if (currentNote is not null && active is not null)
         {
             var (start, end) = Selection(active);
@@ -302,9 +301,12 @@ public sealed partial class MainPage
             ? new EditorSnapshot(0, [])
             : offline!.Call<EditorSnapshot>(new { type = "open_note", id = note.Id });
         ShowSnapshot(snapshot);
-#if DEBUG
-        if (libraryCanvas != 0) NativeRichEditProbe.SetFocus(libraryEditor);
-#endif
+        if (libraryCanvas != 0)
+        {
+            if (note is null || !savedLibrarySelections.TryGetValue(note.Id, out var bookmark) ||
+                !RestoreLibrarySelection(bookmark))
+                NativeRichEditProbe.SetFocus(libraryEditor);
+        }
         if (note is not null && savedSelections.TryGetValue(note.Id, out var selection) &&
             FieldFor(selection.Block, selection.Cell) is { } restored)
         {
@@ -520,6 +522,7 @@ public sealed partial class MainPage
     private void ArrangeBlocks()
     {
         if (prototypeMode) return;
+        if (libraryCanvas != 0 && TryProjectLibraryCanvas()) return;
         // Tự sắp checklist là thứ tự trình bày trong từng nhóm trên canvas
         // (TD-013); thứ tự gốc vẫn nằm trong tài liệu.
         foreach (var canvas in canvasList) ReorderChecklistLines(canvas);
@@ -528,9 +531,7 @@ public sealed partial class MainPage
 
     private void SetEditLock()
     {
-#if DEBUG
         SetLibraryEditLock();
-#endif
         foreach (var control in EditActions.Children.OfType<Control>())
             control.IsEnabled = !ReadOnlyNote;
         UpdateEditorCommands();
@@ -614,6 +615,7 @@ public sealed partial class MainPage
 
     private void Format(string style)
     {
+        if (FormatLibrarySelection(style)) return;
         if (active is not { } field || field.Composing || ReadOnlyNote) return;
         if (field.Line is { } && field.Canvas is { } canvas)
         {
@@ -649,33 +651,48 @@ public sealed partial class MainPage
         field.Control.Focus(FocusState.Programmatic);
     }
 
+    private sealed record EditorCommandPoint(string Id, Cell? Cell);
+
+    private EditorCommandPoint? GetEditorCommandPoint()
+    {
+        if (libraryCanvas != 0)
+            return CurrentLibrarySelection()?.Active is { } point ? new(point.Id, point.Cell) : null;
+        return active is { } field && blockData.ContainsKey(field.Id) ? new(field.Id, field.Cell) : null;
+    }
+
     private void UpdateEditorCommands()
     {
-        var editable = !ReadOnlyNote && active is not null && !IsComposing;
-        var paragraph = editable && active?.Line is not null;
+        var point = GetEditorCommandPoint();
+        var block = point is not null && blockData.TryGetValue(point.Id, out var selected) ? selected : null;
+        var editable = !ReadOnlyNote && block is not null && !IsComposing;
+        var paragraph = editable && point!.Cell is null && block!.Content is not null;
         ParagraphMenuButton.IsEnabled = paragraph;
         ListMenuButton.IsEnabled = paragraph;
         ChecklistButton.IsEnabled = paragraph;
-        ChecklistButton.IsChecked = paragraph && active?.Checklist == true;
+        ChecklistButton.IsChecked = paragraph && block!.Kind == "checklist";
         TableMenuButton.IsEnabled = editable && !prototypeMode;
     }
 
     private void EditorMenuOpening(object sender, object args)
     {
+        libraryMenuOpen = true;
+        PlaceLibraryCanvas();
         var menu = (MenuFlyout)sender;
-        var selectedStyle = active?.ParagraphStyle ?? "body";
-        var cell = active?.Cell;
-        var rows = active is { } field && blockData.TryGetValue(field.Id, out var block) ? block.Rows : null;
+        var point = GetEditorCommandPoint();
+        var block = point is not null && blockData.TryGetValue(point.Id, out var selected) ? selected : null;
+        var selectedStyle = block?.Style ?? "body";
+        var cell = point?.Cell;
+        var rows = block?.Rows;
         foreach (var item in menu.Items.OfType<MenuFlyoutItem>())
         {
             if (item is ToggleMenuFlyoutItem toggle)
             {
-                toggle.IsChecked = active?.Checklist != true && Equals(item.Tag, selectedStyle);
+                toggle.IsChecked = block?.Kind != "checklist" && Equals(item.Tag, selectedStyle);
                 continue;
             }
             var inCell = cell is not null && rows is not null;
             item.Visibility = (item.Tag is null ? !inCell : inCell) ? Visibility.Visible : Visibility.Collapsed;
-            item.IsEnabled = !ReadOnlyNote && !IsComposing && (item.Tag is null ? active?.Line is not null : inCell && (item.Tag switch
+            item.IsEnabled = !ReadOnlyNote && !IsComposing && (item.Tag is null ? block?.Content is not null : inCell && (item.Tag switch
             {
                 "table_remove_row" => rows!.Length > 1,
                 "table_remove_column" => rows![cell!.Row].Length > 1,
@@ -690,12 +707,14 @@ public sealed partial class MainPage
 
     private void EditorMenuClosed(object sender, object args)
     {
+        libraryMenuOpen = false;
+        PlaceLibraryCanvas();
         var noteId = currentNote?.Id;
         DispatcherQueue.TryEnqueue(() =>
         {
-            if (currentNote?.Id == noteId && active is { } field && !ReadOnlyNote && XamlRoot is { } root &&
+            if (currentNote?.Id == noteId && !ReadOnlyNote && XamlRoot is { } root &&
                 FocusManager.GetFocusedElement(root) is Button button && ReferenceEquals(button.Flyout, sender))
-                field.Control.Focus(FocusState.Programmatic);
+                FocusEditor();
         });
     }
 
@@ -704,6 +723,7 @@ public sealed partial class MainPage
 
     private void ApplyParagraphStyle(string style)
     {
+        if (StyleLibraryParagraphs(style)) return;
         if (active is not { Canvas: { } canvas } field || IsComposing || ReadOnlyNote) return;
         var selection = canvas.Box.Document.Selection;
         var start = selection.StartPosition;
@@ -737,13 +757,7 @@ public sealed partial class MainPage
         var shift = IsDown(VirtualKey.Shift);
         if (args.Key == VirtualKey.F)
         {
-            if (shift || currentNote is null) GlobalSearch.Focus(FocusState.Programmatic);
-            else
-            {
-                FindBar.Visibility = Visibility.Visible;
-                FindQuery.Focus(FocusState.Programmatic);
-                FindQuery.SelectAll();
-            }
+            OpenEditorFind(shift);
         }
         else if (args.Key == VirtualKey.N) Run(CreateNote);
         else if (active?.Control.FocusState is null or FocusState.Unfocused) return false;
@@ -795,13 +809,35 @@ public sealed partial class MainPage
     {
         FindBar.Visibility = Visibility.Collapsed;
         lastMatch = null;
+        FocusEditor();
+    }
+
+    private void FocusEditor()
+    {
+        if (libraryEditor != 0)
+        {
+            NativeRichEditProbe.SetFocus(libraryEditor);
+            return;
+        }
         active?.Control.Focus(FocusState.Programmatic);
+    }
+
+    private void OpenEditorFind(bool global)
+    {
+        if (global || currentNote is null) GlobalSearch.Focus(FocusState.Programmatic);
+        else
+        {
+            FindBar.Visibility = Visibility.Visible;
+            FindQuery.Focus(FocusState.Programmatic);
+            FindQuery.SelectAll();
+        }
     }
 
     private void FindNext()
     {
         var query = FindQuery.Text.Trim();
         if (offline is null || query.Length == 0) return;
+        if (FindLibraryNext(query)) return;
         var targets = canvasList.SelectMany(canvas => canvas.Lines.Select(line => line.Field))
             .Concat(views.Values.SelectMany(view => view.Fields).Where(field => field.Cell is not null));
         var matches = targets.SelectMany(field => offline.Call<TextMatch[]>(new
@@ -821,6 +857,11 @@ public sealed partial class MainPage
 
     private async void LinkClick(object sender, RoutedEventArgs args)
     {
+        if (libraryCanvas != 0)
+        {
+            HandleLibraryShortcut("-K");
+            return;
+        }
         if (active is { } field) await ShowLinkPicker(field);
     }
 
@@ -840,6 +881,13 @@ public sealed partial class MainPage
     {
         if (offline is null || currentNote is null || field.Cell is not null || ReadOnlyNote || field.Composing) return;
         var (start, end) = Selection(field);
+        await ShowLinkPicker(field.Id, trigger ?? start, end);
+    }
+
+    private async Task ShowLinkPicker(string blockId, int start, int end)
+    {
+        if (offline is not { } session || currentNote is not { } note) return;
+        var expected = revision;
         await RunDialog(async () =>
         {
             var text = new TextBox { PlaceholderText = "Tìm ghi chú đích" };
@@ -851,9 +899,9 @@ public sealed partial class MainPage
             {
                 var query = text.Text.Trim();
                 var notes = query.Length == 0
-                    ? offline.Call<NoteItem[]>(new { type = "notes", folder = "all" })
-                    : offline.Call<NoteItem[]>(new { type = "find", query });
-                targets.ItemsSource = notes.Where(note => note.Id != currentNote.Id).ToArray();
+                    ? session.Call<NoteItem[]>(new { type = "notes", folder = "all" })
+                    : session.Call<NoteItem[]>(new { type = "find", query });
+                targets.ItemsSource = notes.Where(item => item.Id != note.Id).ToArray();
                 targets.SelectedIndex = targets.Items.Count > 0 ? 0 : -1;
                 dialog.IsPrimaryButtonEnabled = targets.SelectedIndex >= 0;
             }
@@ -869,17 +917,23 @@ public sealed partial class MainPage
                 args.Handled = true;
             };
             if (await dialog.ShowAsync() != ContentDialogResult.Primary || targets.SelectedItem is not NoteItem target) return;
-            InsertNoteLink(field, trigger ?? start, end, target, label.Text);
+            if (offline != session || currentNote?.Id != note.Id || expected != revision || ReadOnlyNote) return;
+            InsertNoteLink(blockId, start, end, target, label.Text);
         });
     }
 
-    private void InsertNoteLink(Field field, int start, int end, NoteItem target, string? label)
+    private void InsertNoteLink(Field field, int start, int end, NoteItem target, string? label) =>
+        InsertNoteLink(field.Id, start, end, target, label);
+
+    private void InsertNoteLink(string blockId, int start, int end, NoteItem target, string? label)
     {
         var id = Guid.NewGuid().ToString("N");
         var tail = Guid.NewGuid().ToString("N");
-        Apply(new { type = "insert_at", id = field.Id, start, end,
+        var operation = new { type = "insert_at", id = blockId, start, end,
             tail_id = tail, block = new { id, kind = "note_link", note_id = target.Id,
-                label = string.IsNullOrWhiteSpace(label) ? null : label.Trim() } });
+                label = string.IsNullOrWhiteSpace(label) ? null : label.Trim() } };
+        if (ApplyLibraryCommand(operation, tail)) return;
+        Apply(operation);
         if (FieldFor(tail) is { } tailField) RestoreSelection(tailField, 0, 0);
     }
 
@@ -902,14 +956,26 @@ public sealed partial class MainPage
 
     private void InsertTableClick(object sender, RoutedEventArgs args)
     {
-        if (offline is null || currentNote is null || active is null || ReadOnlyNote || IsComposing) return;
-        if (active.Cell is not null)
+        if (offline is null || currentNote is null || GetEditorCommandPoint() is not { } point ||
+            ReadOnlyNote || IsComposing) return;
+        if (point.Cell is not null)
         {
             Report("Đang ở trong ô bảng rồi.");
             return;
         }
-        var field = active;
-        var (start, end) = Selection(field);
+        int start, end;
+        if (libraryCanvas != 0)
+        {
+            if (CurrentLibrarySelection() is not { } selection || selection.Anchor.Id != point.Id ||
+                selection.Anchor.Cell is not null || blockData[point.Id].Content is null) return;
+            start = Math.Min(selection.Anchor.Offset, selection.Active.Offset);
+            end = Math.Max(selection.Anchor.Offset, selection.Active.Offset);
+        }
+        else
+        {
+            if (active is null) return;
+            (start, end) = Selection(active);
+        }
         var table = new
         {
             id = Guid.NewGuid().ToString("N"),
@@ -922,7 +988,9 @@ public sealed partial class MainPage
         };
         Run(() =>
         {
-            Apply(new { type = "insert_at", id = field.Id, start, end, block = table, tail_id = Guid.NewGuid().ToString("N") });
+            var operation = new { type = "insert_at", id = point.Id, start, end, block = table, tail_id = Guid.NewGuid().ToString("N") };
+            if (ApplyLibraryCommand(operation, table.id, new(0, 0))) return;
+            Apply(operation);
             if (FieldFor(table.id, new Cell(0, 0)) is { } target) RestoreSelection(target, 0, 0);
         });
     }
@@ -932,7 +1000,7 @@ public sealed partial class MainPage
 
     private void ApplyTableOperation(string code)
     {
-        var field = active;
+        var field = GetEditorCommandPoint();
         if (offline is null || field?.Cell is not { } cell || ReadOnlyNote || IsComposing) return;
         var rows = blockData[field.Id].Rows!;
         object? operation = code switch
@@ -954,6 +1022,21 @@ public sealed partial class MainPage
         if (operation is null)
         {
             Report("Không di chuyển thêm được nữa.");
+            return;
+        }
+        if (libraryCanvas != 0)
+        {
+            var next = code switch
+            {
+                "table_insert_row" or "table_move_row_down" => cell with { Row = cell.Row + 1 },
+                "table_insert_column" or "table_move_column_right" => cell with { Column = cell.Column + 1 },
+                "table_move_row_up" => cell with { Row = cell.Row - 1 },
+                "table_move_column_left" => cell with { Column = cell.Column - 1 },
+                "table_remove_row" when cell.Row == rows.Length - 1 => cell with { Row = cell.Row - 1 },
+                "table_remove_column" when cell.Column == rows[cell.Row].Length - 1 => cell with { Column = cell.Column - 1 },
+                _ => cell,
+            };
+            ApplyLibraryCommand(operation, field.Id, next);
             return;
         }
         Apply(operation);
@@ -1368,7 +1451,7 @@ public sealed partial class MainPage
     private void PasteCanvas(Canvas canvas, TextControlPasteEventArgs args)
     {
         var field = LineAtCaret(canvas);
-        if (field is null || ReadOnlyNote || loadingImage || canvas.Composing) return;
+        if (args.Handled || field is null || ReadOnlyNote || loadingImage || canvas.Composing) return;
         try
         {
             var clipboard = Clipboard.GetContent();
@@ -1387,24 +1470,9 @@ public sealed partial class MainPage
         loadingImage = true;
         try
         {
-            var reference = await clipboard.GetBitmapAsync();
-            using var source = await reference.OpenReadAsync();
-            var decoder = await BitmapDecoder.CreateAsync(source);
-            if ((ulong)decoder.PixelWidth * decoder.PixelHeight > 40_000_000)
-                throw new InvalidOperationException("Ảnh quá lớn.");
-            using var bitmap = await decoder.GetSoftwareBitmapAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied);
-            using var output = new InMemoryRandomAccessStream();
-            var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, output);
-            encoder.SetSoftwareBitmap(bitmap);
-            await encoder.FlushAsync();
-            if (output.Size > 32 * 1024 * 1024) throw new InvalidOperationException("Ảnh vượt quá 32 MB.");
-            using var reader = new DataReader(output.GetInputStreamAt(0));
-            var bytes = new byte[(int)output.Size];
-            await reader.LoadAsync((uint)bytes.Length);
-            reader.ReadBytes(bytes);
+            var png = await EncodeClipboardPng(clipboard);
             if (expected != revision || note != currentNote?.Id)
                 throw new InvalidOperationException("Vị trí đã thay đổi. Hãy dán lại ảnh.");
-            var png = Convert.ToBase64String(bytes);
             Commit(() => offline!.Call<EditorUpdate>(new
             {
                 type = "paste_image", revision = expected, id = field.Id, start, end, png,
@@ -1414,6 +1482,26 @@ public sealed partial class MainPage
                 tail.Control.Focus(FocusState.Programmatic);
         }
         finally { loadingImage = false; }
+    }
+
+    private static async Task<string> EncodeClipboardPng(DataPackageView clipboard)
+    {
+        var reference = await clipboard.GetBitmapAsync();
+        using var source = await reference.OpenReadAsync();
+        var decoder = await BitmapDecoder.CreateAsync(source);
+        if ((ulong)decoder.PixelWidth * decoder.PixelHeight > 40_000_000)
+            throw new InvalidOperationException("Ảnh quá lớn.");
+        using var bitmap = await decoder.GetSoftwareBitmapAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied);
+        using var output = new InMemoryRandomAccessStream();
+        var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, output);
+        encoder.SetSoftwareBitmap(bitmap);
+        await encoder.FlushAsync();
+        if (output.Size > 32 * 1024 * 1024) throw new InvalidOperationException("Ảnh vượt quá 32 MB.");
+        using var reader = new DataReader(output.GetInputStreamAt(0));
+        var bytes = new byte[(int)output.Size];
+        await reader.LoadAsync((uint)bytes.Length);
+        reader.ReadBytes(bytes);
+        return Convert.ToBase64String(bytes);
     }
 
     private (int Start, int End) Selection(Field field)
@@ -1444,17 +1532,13 @@ public sealed partial class MainPage
     {
         if (dialogOpen) return;
         dialogOpen = true;
-#if DEBUG
         PlaceLibraryCanvas();
-#endif
         try { await action(); }
         catch (Exception error) { Report(error.Message); }
         finally
         {
             dialogOpen = false;
-#if DEBUG
             PlaceLibraryCanvas();
-#endif
         }
     }
 }

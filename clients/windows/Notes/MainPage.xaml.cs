@@ -18,7 +18,27 @@ public sealed partial class MainPage : Page
     private const float ParagraphIndentInPoints = 24;
 
     // Bảng và block nhúng giữ control riêng; paragraph/checklist nằm chung canvas.
-    private sealed record View(FrameworkElement Root, Field[] Fields, string Kind);
+    private sealed class View
+    {
+        internal View(FrameworkElement root, Field[] fields, string kind)
+        {
+            Root = root;
+            Fields = fields;
+            Kind = kind;
+            SelectionOutline.Margin = root.Margin;
+            Surface.Children.Add(root);
+            Surface.Children.Add(SelectionOutline);
+        }
+
+        internal FrameworkElement Root { get; }
+        internal Field[] Fields { get; }
+        internal string Kind { get; }
+        internal Grid Surface { get; } = new();
+        internal Border SelectionOutline { get; } = new()
+        {
+            BorderThickness = new Thickness(2), IsHitTestVisible = false, Visibility = Visibility.Collapsed,
+        };
+    }
 
     private sealed class Field(string id, Cell? cell)
     {
@@ -100,9 +120,19 @@ public sealed partial class MainPage : Page
 
         Loaded += (_, _) => InitializeEditor();
         Unloaded += (_, _) => CloseSession();
+        EditorSurface.ActualThemeChanged += (_, _) =>
+        {
+            if (libraryCanvas == 0 || IsComposing) return;
+            librarySelection = CurrentLibrarySelection();
+            Run(() => TryProjectLibraryCanvas());
+        };
         PreviewKeyDown += PageKeys;
         PointerMoved += (_, _) => ResetAutoLock();
-        PointerPressed += (_, _) => ResetAutoLock();
+        AddHandler(PointerPressedEvent, new PointerEventHandler((_, args) =>
+        {
+            ResetAutoLock();
+            if (!args.GetCurrentPoint(this).Properties.IsRightButtonPressed) ClearNoteSelection();
+        }), true);
         Status.Text = "Đang mở ghi chú…";
     }
 
@@ -118,9 +148,8 @@ public sealed partial class MainPage : Page
 
     private void ShowSnapshot(EditorSnapshot snapshot)
     {
-#if DEBUG
+        ClearNoteSelection();
         ReleaseLibraryCanvas();
-#endif
         revision = snapshot.Revision;
         projecting = true;
         try
@@ -148,9 +177,7 @@ public sealed partial class MainPage : Page
 
     private void SyncLayout(bool redo = false)
     {
-#if DEBUG
         if (TryProjectLibraryCanvas()) return;
-#endif
         var desired = new List<FrameworkElement>();
         var groups = new List<(Canvas Canvas, List<string> Ids)>();
         (Field Field, int Start, int End, bool HadFocus)? tableSelection = null;
@@ -173,7 +200,7 @@ public sealed partial class MainPage : Page
                 current = null;
                 if (block.Kind == "table") tableSelection = EnsureTable(id, block, redo) ?? tableSelection;
                 else EnsureEmbed(id, block);
-                desired.Add(views[id].Root);
+                desired.Add(views[id].Surface);
             }
         }
         canvasList.RemoveAll(canvas => groups.All(group => group.Canvas != canvas));
@@ -195,9 +222,7 @@ public sealed partial class MainPage : Page
 
     private void EditorSurfaceSizeChanged(object sender, SizeChangedEventArgs args)
     {
-#if DEBUG
         PlaceLibraryCanvas();
-#endif
     }
 
     private Canvas GetOrCreateCanvas(string headId)
@@ -322,6 +347,7 @@ public sealed partial class MainPage : Page
         var root = new Grid();
         root.Children.Add(box);
         var canvas = new Canvas { Box = box, Root = root };
+        RegisterNoteSelection(box);
         box.SizeChanged += (_, _) => QueueListLayout(canvas);
         box.Loaded += (_, _) =>
         {
@@ -462,6 +488,7 @@ public sealed partial class MainPage : Page
             AcceptsReturn = true, Style = (Style)Resources["CanvasTableCellStyle"],
         } };
         var box = field.Control;
+        RegisterNoteSelection(box);
         box.IsReadOnly = ReadOnlyNote;
         if (!prototypeMode) box.Paste += (_, args) => Paste(field, args);
         var automationName = prototypeMode ? $"{id} {cell.Row} {cell.Column}"
@@ -605,6 +632,7 @@ public sealed partial class MainPage : Page
     private void SubmitCanvas(Canvas canvas)
     {
         var current = ReadTom(canvas.Box);
+        if (SubmitNoteReplacement(canvas.Box, current)) return;
         if (current == canvas.Tom) return;
         if (editor is null && offline is null) return;
         if (ReadOnlyNote)
@@ -921,6 +949,7 @@ public sealed partial class MainPage : Page
     {
         var started = field.Started;
         field.Started = 0;
+        if (noteSelectionOwner == field.Control && SubmitNoteReplacement(field.Control, ReadTom(field.Control))) return;
         var current = ReadText(field);
         var old = field.Content.Text;
         if (current == old || (editor is null && offline is null) || ReadOnlyNote) return;
@@ -983,6 +1012,9 @@ public sealed partial class MainPage : Page
     private void Project(EditorUpdate update, bool redo = false)
     {
         if (update.BaseRevision != revision) throw new InvalidOperationException("Patch revision mismatch.");
+        ClearNoteSelection();
+        var previousBlock = libraryCanvas != 0 && update.Patches is [{ Type: "upsert", Block: { } next }]
+            ? blockData.GetValueOrDefault(next.Id) : null;
         var started = Stopwatch.GetTimestamp();
         projecting = true;
         try
@@ -1007,7 +1039,8 @@ public sealed partial class MainPage : Page
                         blockOrder.Insert(Math.Min(patch.Index, blockOrder.Count), block.Id);
                 }
             }
-            SyncLayout(redo);
+            if (previousBlock is null || !TryPatchLibraryText(previousBlock, blockData[previousBlock.Id]))
+                SyncLayout(redo);
             revision = update.Revision;
         }
         finally { projecting = false; }
@@ -1137,9 +1170,7 @@ public sealed partial class MainPage : Page
     private void History(bool redo)
     {
         if (IsComposing || ReadOnlyNote) return;
-#if DEBUG
         if (TryLibraryHistory(redo)) return;
-#endif
         var expected = revision;
         if (editor is not null) Project(editor.History(expected, redo), redo);
         else if (offline is not null && currentNote is not null)
@@ -1150,6 +1181,7 @@ public sealed partial class MainPage : Page
     {
         var key = args.Key;
         ResetAutoLock();
+        if (HandleNoteSelectionKeys(args)) return;
 #if DEBUG
         var allowPatchKeys = prototypeMode || Environment.GetCommandLineArgs().Contains("--verify-ime-patches");
 #else

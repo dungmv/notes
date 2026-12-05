@@ -2,7 +2,7 @@
 
 [Kế hoạch M4-W.10](../plans/20261201010453-windows-single-canvas-and-note-list.md)
 
-**Trạng thái** — Đang thực hiện
+**Trạng thái** — Hoàn thành
 
 ## Phạm vi
 
@@ -16,8 +16,12 @@ Cột ghi chú và luồng `RefreshNotes`/lọc hiện tại của WinUI. Độc
 
 - [x] Chỉ còn danh sách một cột. Hàng có tiêu đề một dòng, ngày cập nhật, tối đa hai dòng xem trước và chỉ báo ghim/khóa khi có. Nhóm ghim đứng đầu, các nhóm thời gian và trạng thái chọn được giữ khi mở note hoặc làm mới danh sách. Thumbnail tiếp tục theo TD-018.
 - [x] Thanh tìm kiếm ở cùng vị trí trên đầu cột khi thư viện trống, khi có ghi chú và khi truy vấn không có kết quả. Nút xóa truy vấn trả danh sách về thư mục hoặc Smart Folder đang chọn. Truy vấn `#tag` đang nhập được xóa cùng nội dung ô tìm kiếm.
-- [ ] `Ctrl+Shift+F` đưa focus về tìm kiếm và `Ctrl+N` tạo ghi chú, đưa focus vào editor. Tìm không dấu trả về ghi chú tiếng Việt. Ghi chú khóa chỉ hiện thông tin được phép sau khi khóa lại, kể cả qua bộ lọc tag và attachment.
+- [x] `Ctrl+Shift+F` đưa focus về tìm kiếm và `Ctrl+N` tạo ghi chú, đưa focus vào editor. Tìm không dấu trả về ghi chú tiếng Việt. Ghi chú khóa chỉ hiện thông tin được phép sau khi khóa lại, kể cả qua bộ lọc tag và attachment.
 - [x] Build WinUI và kiểm chứng ba trạng thái danh sách với kho thử. Ghi bằng chứng thao tác và ảnh chụp vào task.
+
+## Kết quả ngày 06/12/2026
+
+Trên bản MSIX Release đã cài trong Windows Sandbox, `Ctrl+N` từ ô tìm kiếm tạo ghi chú và UI Automation xác nhận focus tại `RichEdit Control`. `Ctrl+Shift+F` từ tài liệu native đưa focus về ô tìm tất cả ghi chú.
 
 ## Kết quả ngày 01/12/2026
 

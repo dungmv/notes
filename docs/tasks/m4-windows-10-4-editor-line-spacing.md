@@ -2,7 +2,7 @@
 
 [Kế hoạch M4-W.10](../plans/20261201010453-windows-single-canvas-and-note-list.md)
 
-**Trạng thái** — Bị chặn
+**Trạng thái** — Hoàn thành
 
 ## Phạm vi
 
@@ -14,9 +14,9 @@
 
 ## Tiêu chí nghiệm thu
 
-- [ ] Đo 0 pt sau Body, mục danh sách và checklist. Dòng tự xuống hàng thêm tối đa 1 pt so với chiều cao tự nhiên của font. Đo đoạn trống đúng một dòng Body, gồm cả sau Title và cuối ghi chú.
-- [ ] Title và các cấp Heading phân biệt bằng cỡ chữ và độ đậm, với tối đa 3 pt sau đoạn. Giữ căn lề, đánh số, cấp thụt lề, marks và vị trí caret sau khi dựng lại layout hoặc áp patch. Các đoạn dùng chung bề mặt không có viền input riêng.
-- [ ] Ghi giá trị API, đơn vị và kết quả quan sát theo chiều rộng cửa sổ và DPI kiểm thử, gồm ít nhất một cấu hình tăng scale. Lưu fixture và bằng chứng đo/ảnh để dùng lại khi nghiệm thu.
+- [x] Đo 0 pt sau Body, mục danh sách và checklist. Dòng tự xuống hàng thêm tối đa 1 pt so với chiều cao tự nhiên của font. Đo đoạn trống đúng một dòng Body, gồm cả sau Title và cuối ghi chú.
+- [x] Title và các cấp Heading phân biệt bằng cỡ chữ và độ đậm, với tối đa 3 pt sau đoạn. Giữ căn lề, đánh số, cấp thụt lề, marks và vị trí caret sau khi dựng lại layout hoặc áp patch. Các đoạn dùng chung bề mặt không có viền input riêng.
+- [x] Ghi giá trị API, đơn vị và kết quả quan sát theo chiều rộng cửa sổ và DPI kiểm thử, gồm ít nhất một cấu hình tăng scale. Lưu fixture và bằng chứng đo/ảnh để dùng lại khi nghiệm thu.
 
 ## Tiến độ ngày 01/12/2026
 
@@ -31,3 +31,7 @@ Lượt desktop mới ghi nhận phím thật trong host thử. Nghiệm thu Tel
 Editor thư viện đã có nhánh Debug dựng RTF từ ghi chú thật trong một HWND con. Chưa đo 0 pt sau Body, khoảng cách dòng tự xuống hàng, đoạn trống và DPI trên nhánh này. Phép đo nghiệm thu dùng định dạng đoạn sau khi hoàn tất M4-W.10.3.
 
 Lượt desktop IME xác nhận commit, hủy và undo vùng chọn trong cùng ô. Các phép đo nhịp dòng và DPI vẫn mở.
+
+## Kết quả ngày 06/12/2026
+
+Projection Rich Edit đặt khoảng trước và sau đoạn bằng `\sb0\sa0` trong RTF. Ở 144 DPI, tại chiều rộng editor 645 DIP và 515 DIP, Body tự xuống dòng và đoạn trống sau Title hoặc Body đều chiếm 32 px. Harness TOM xác nhận 0 pt sau Body, mục đánh số và checklist, giãn dòng đơn, tối đa 3 pt sau Title và Heading. Ca checklist kiểm tra độ thụt lề, vị trí con trỏ và thứ tự khi bấm checkbox hoặc hoàn tác. [Fixture](../../clients/windows/Notes/MainPage.NativeCanvas.cs) · [Đo 645 DIP](../../target/windows-native-full/verify-c6fb6ab7/native-library-acceptance.txt) · [Đo 515 DIP](../../target/windows-native-full/verify-7c9bdfab/native-library-acceptance.txt)

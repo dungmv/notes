@@ -32,7 +32,7 @@ Host standalone đã qua Shift+Phải, commit và hủy Telex thật qua Rust, c
 
 HWND con layered đã hiển thị trong WinUI Debug. Kéo chọn bốn hướng và chuyển focus sang TextBox rồi về native đều có log. Xóa và undo ảnh/liên kết qua C ABI Rust đạt trên kho fixture. [Log host nhúng](../../target/w10-embedded-layered/embedded-probe.txt)
 
-Đã nối một nhánh trong editor thư viện, bật bằng `--native-library-canvas` ở bản Debug có DLL probe đi kèm. Khi mở note, `MainPage` dựng một Rich Edit từ `EditorSnapshot`, ánh xạ UTF-16 của đoạn, ô và embed về ID thật, rồi dựng lại từ trạng thái sau patch. Gõ ký tự thường, Backspace, Delete và undo/redo đi qua phiên Rust hiện tại. HWND tạm ẩn khi mở hộp thoại và giải phóng khi chuyển note hay hiện màn hình khóa. Luồng mặc định vẫn dùng editor hiện có. [Adapter editor thư viện](../../clients/windows/Notes/Testing/LibraryNativeCanvas.cs)
+Đã nối một nhánh trong editor thư viện, bật bằng `--native-library-canvas` ở bản Debug có DLL probe đi kèm. Khi mở note, `MainPage` dựng một Rich Edit từ `EditorSnapshot`, ánh xạ UTF-16 của đoạn, ô và embed về ID thật, rồi dựng lại từ trạng thái sau patch. Gõ ký tự thường, Backspace, Delete và undo/redo đi qua phiên Rust hiện tại. HWND tạm ẩn khi mở hộp thoại và giải phóng khi chuyển note hay hiện màn hình khóa. Luồng mặc định vẫn dùng editor hiện có. [Adapter editor thư viện](../../clients/windows/Notes/MainPage.NativeCanvas.cs)
 
 Harness `--native-library-canvas --verify-native-library-canvas --data-dir <kho-mới>` đã qua projection ghi chú có bảng, ảnh và liên kết, sửa A1 cạnh emoji, xóa hai embed trong một revision, undo và mở lại note. Lượt desktop qua UI Automation thấy một tài liệu Rich Edit, và phím thật chèn `!` cạnh emoji rồi Ctrl+Z bỏ đúng ký tự đó. [Log nghiệm thu editor thư viện](../../target/w10-library-validated/acceptance/native-library-acceptance.txt)
 
@@ -43,3 +43,16 @@ Harness `--native-library-canvas --verify-native-library-canvas --data-dir <kho-
 - Để lặp lại, dùng `--native-library-canvas --native-library-telex-diagnostics --data-dir <kho-thử>`. `F6` kích hoạt profile Telex cho tiến trình thử. Bản Debug cần native DLL cùng build. Harness đã kiểm tra lại vùng chọn ngược trên đường lưu thường và undo. [Harness editor thư viện](../../target/w10-library-ime-final/desktop-store/native-library-acceptance.txt)
 
 Còn nối toolbar, hành vi Tab/Return ngoài composition và clipboard. Ca IME xuyên nhiều block, IME khác, khôi phục vùng chọn khi có patch đồng bộ, resize/DPI, retry và MSIX vẫn mở trước khi bật mặc định. [TD-026](../technical-debt.md)
+
+## Tiến độ ngày 06/12/2026
+
+- [x] Editor thư viện Rich Edit native giữ hai đầu khi kéo chọn từ đoạn vào ô, từ ô ra đoạn và qua toàn bảng. UI Automation báo một vùng soạn thảo có bảng. [Ảnh kéo chọn trên desktop](../../target/windows-native-table-20261206/native-cross-selection.png)
+- [x] `Ctrl+C` xuất văn bản Unicode và HTML từ cùng vùng chọn logic. HTML giữ bảng và định dạng chữ. Văn bản dùng tab cho cột. Harness đọc lại cả hai định dạng và ca desktop xác nhận nội dung sao chép bằng Ctrl+C.
+- [x] Gõ đè vùng bao trọn bảng xóa bảng và nối phần văn bản còn lại trong một giao dịch Rust. Vùng chọn chỉ đi vào một phần bảng giữ các ô ngoài vùng chọn. Undo phục hồi bảng, nội dung và hướng vùng chọn. Đã thử kéo chuột, gõ đè và Ctrl+Z trên desktop.
+- [x] Dán văn bản Unicode đè vùng chọn dùng cùng giao dịch Rust. Đã thử Ctrl+V với tiếng Việt và Ctrl+Z trên desktop. Harness native đạt 9 ca và hồi quy editor mặc định đạt 7 ca. [Kết quả native](../../target/windows-native-table-20261206/verify-8c39bf93/native-library-acceptance.txt)
+
+Chạy `./scripts/run-windows.ps1 -NativeCanvas -DataDirectory target/windows-native-dev-data` từ gốc repo để mở bằng bản Debug x64. Script dùng bộ công cụ C++ x64 và Windows SDK của Visual Studio.
+
+Đã nối định dạng chữ và kiểu đoạn, chèn bảng và thao tác hàng/cột, tìm kiếm, định dạng theo theme và lưu bookmark vùng chọn theo block/ô khi đổi ghi chú hoặc nạp lại snapshot. Đã chuyển mã editor native sang cấu hình Release. Build với `-NativeCanvas` bật engine khi mở ứng dụng. `--legacy-library-canvas` đưa ứng dụng về editor WinUI cũ để đối chứng.
+
+Với vùng chọn bao trọn bảng, TOM dùng một vùng liền khi trả lại đúng hai đầu. Vietnamese Telex đã gõ `tiếng` qua bảng theo cả hai chiều trong một revision. Ctrl+Z khôi phục bảng và hướng vùng chọn. Ca đối chứng từ đoạn trước bảng đến sau chữ đầu tiên trong A1 dùng nhiều đoạn TOM. Telex hủy bản nháp và giữ revision, bảng và hai đầu vùng chọn. [Log chọn trọn bảng](../../target/windows-native-full/verify-c6fb6ab7/native-library-telex.txt) · [Log chọn một phần ô](../../target/windows-native-full/verify-7c9bdfab/native-library-telex.txt) · [TD-026](../technical-debt.md)

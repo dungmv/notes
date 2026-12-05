@@ -1,4 +1,3 @@
-#if DEBUG
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 
@@ -24,8 +23,11 @@ internal static class NativeRichEditProbe
         const uint tabStop = 0x00010000;
         const uint noHideSelection = 0x0100;
         const uint noOleDragDrop = 0x0008;
+        const uint verticalScroll = 0x00200000;
+        const uint autoVerticalScroll = 0x0040;
         var window = CreateWindowEx(layered, "RICHEDIT50W", "Native canvas",
-            Child | Multiline | visible | tabStop | noHideSelection | noOleDragDrop, 0, 0, 1, 1, parent, 0, 0, 0);
+            Child | Multiline | visible | tabStop | noHideSelection | noOleDragDrop | verticalScroll | autoVerticalScroll,
+            0, 0, 1, 1, parent, 0, 0, 0);
         if (window == 0)
             throw new InvalidOperationException($"CreateWindowEx failed with {Marshal.GetLastPInvokeError()}.");
         const uint alpha = 0x00000002;
@@ -169,4 +171,3 @@ internal static class NativeRichEditProbe
     [DllImport("user32.dll", EntryPoint = "SendMessageW")]
     private static extern nint SendRange(nint window, uint message, nint parameter, ref CharRange range);
 }
-#endif

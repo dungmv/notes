@@ -18,6 +18,10 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
+  <PropertyGroup Condition="'$(NotesNativeCanvasDll)' != ''">
+    <DefineConstants>$(DefineConstants);NOTES_NATIVE_CANVAS</DefineConstants>
+  </PropertyGroup>
+
   <ItemGroup>
     <Content Include="Assets\SplashScreen.scale-200.png" />
     <Content Include="Assets\LockScreenLogo.scale-200.png" />
@@ -34,6 +38,8 @@
     <Manifest Include="$(ApplicationManifest)" />
     <Content Include="$(M0CoreDll)" Link="notes_ffi.dll" CopyToOutputDirectory="PreserveNewest"
              CopyToPublishDirectory="PreserveNewest" Condition="'$(M0CoreDll)' != ''" />
+    <Content Include="$(NotesNativeCanvasDll)" Link="NotesRichEditProbe.dll" CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest" Condition="'$(NotesNativeCanvasDll)' != ''" />
     <Content Include="../../../fixtures/m0/operations-v1.json;../../../fixtures/m0/expected-v1.json"
              Link="M0/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"
              CopyToPublishDirectory="PreserveNewest" />

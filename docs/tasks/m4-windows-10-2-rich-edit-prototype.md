@@ -21,7 +21,7 @@ Môi trường WinUI/Windows App SDK, `notes_ffi.dll` đúng kiến trúc và t�
 
 ## Kết quả ngày 01/12/2026
 
-Chạy x64 Debug trên Windows `10.0.26300.0`, Windows App SDK `2.7.0`. Chạy `Notes.exe --rich-edit-prototype` và chọn **Thử sửa và hoàn tác**. Cùng fixture được nạp vào `RichEditBox` của WinUI (RTF báo `Riched20 12.7.0000`) và `RICHEDIT50W` (`msftedit.dll 10.0.26100.8117`) qua `EM_STREAMIN`. [Mã thử WinUI](../../clients/windows/Notes/Testing/RichEditPrototype.cs) · [Mã thử Win32](../../clients/windows/Notes/Testing/NativeRichEditProbe.cs) · [Log](../../target/w10-evidence/rich-edit-prototype.txt)
+Chạy x64 Debug trên Windows `10.0.26300.0`, Windows App SDK `2.7.0`. Chạy `Notes.exe --rich-edit-prototype` và chọn **Thử sửa và hoàn tác**. Cùng fixture được nạp vào `RichEditBox` của WinUI (RTF báo `Riched20 12.7.0000`) và `RICHEDIT50W` (`msftedit.dll 10.0.26100.8117`) qua `EM_STREAMIN`. [Mã thử WinUI](../../clients/windows/Notes/Testing/RichEditPrototype.cs) · [Mã thử Win32](../../clients/windows/Notes/NativeRichEditProbe.cs) · [Log](../../target/w10-evidence/rich-edit-prototype.txt)
 
 | Ca thử | Yêu cầu | RichEditBox TOM | Win32 EM_EXSETSEL/EM_EXGETSEL |
 | --- | --- | --- | --- |

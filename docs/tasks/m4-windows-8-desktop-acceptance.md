@@ -19,4 +19,8 @@
 - [ ] Biên bản `docs/m4-windows-acceptance.md` được lập, kèm link môi trường và log; roadmap M4 ghi nhận kết quả phần Windows.
 - [ ] `docs/technical-debt.md` cập nhật trạng thái mọi mục liên quan; các điều kiện còn thiếu để đóng M4 đầy đủ (phần macOS) được liệt kê rõ.
 
+## Tiến độ 06/12/2026
+
+Đã có bằng chứng cài MSIX x64 trong Windows Sandbox cùng kết quả chèn bảng, kéo chọn xuyên bảng, clipboard, gõ đè và hoàn tác. Bản Debug native có số đo tài liệu dài, Telex trên vùng bao trọn bảng và khôi phục vùng chọn khi nạp lại snapshot. Nghiệm thu liên tính năng trên bản cài còn tiếp tục. [Kết quả M4-W.10.5](./m4-windows-10-5-windows-acceptance.md)
+
 [Kế hoạch M4](../plans/20261128183931-m4-desktop-1.0-windows.md) · [Roadmap M4](../roadmap.md#m4--desktop-10) · [Hành vi tham chiếu](../specs/03-features-and-editor.md#0-hành-vi-tham-chiếu-và-nghiệm-thu)

@@ -153,6 +153,9 @@ public sealed partial class MainPage
             passed.Add("Soft deletion and restoration on the same stable ID");
             Trace(root, "step6-trash");
 
+            await VerifyNoteSelection();
+            passed.Add("Whole-note selection across a table, including empty cells, copy, replace and undo");
+
             WriteAcceptanceResult(root, passed, null);
         }
         catch (Exception error)
@@ -164,6 +167,47 @@ public sealed partial class MainPage
             CloseSession();
             Application.Current.Exit();
         }
+    }
+
+    private async Task VerifyNoteSelection()
+    {
+        CreateNote();
+        var first = TextField(blockOrder[0]);
+        await EnterAcceptanceText(first, "Trước 😀");
+        RestoreSelection(first, first.Content.Text.Length, first.Content.Text.Length);
+        InsertTableClick(TableMenuButton, new RoutedEventArgs());
+        var table = views[blockOrder[1]];
+        var tail = TextField(blockOrder[^1]);
+        await EnterAcceptanceText(tail, "Sau bảng");
+        var cell = table.Fields[0];
+        await EnterAcceptanceText(cell, "Ô đầu");
+
+        foreach (var field in new[] { first, table.Fields[^1], tail })
+        {
+            RestoreSelection(field, 0, 0);
+            SelectNote(field.Control);
+            Require(NoteTextControls().All(box =>
+                    box.Document.Selection.StartPosition == 0 &&
+                    box.Document.Selection.EndPosition == ReadTom(box).Length) &&
+                table.SelectionOutline.Visibility == Visibility.Visible,
+                "Whole-note selection includes both text groups, all populated cells and the empty table area");
+            ClearNoteSelection();
+            Require(NoteTextControls().All(box => box.Document.Selection.Length == 0) &&
+                table.SelectionOutline.Visibility == Visibility.Collapsed,
+                "Clearing a whole-note selection removes every highlight");
+        }
+        Require(NoteSelectionText() == "Trước 😀\r\nÔ đầu\t\r\n\t\r\nSau bảng",
+            "Whole-note clipboard text retains note order and the rows and columns");
+
+        SelectNote(tail.Control);
+        var before = revision;
+        ReplaceNoteSelection("Dòng một\rDòng hai");
+        Require(revision == before + 1 && blockOrder.Count == 2 && views.Count == 0 &&
+            TextField(blockOrder[0]).Content.Text == "Dòng một" &&
+            TextField(blockOrder[1]).Content.Text == "Dòng hai", "Replace across the table in one edit");
+        History(false);
+        Require(blockOrder.Count == 3 && views[blockOrder[1]].Fields[0].Content.Text == "Ô đầu" &&
+            TextField(blockOrder[^1]).Content.Text == "Sau bảng", "Undo restores the table and trailing paragraph");
     }
 
     private async Task EnterAcceptanceText(Field field, string text, bool expectFailure = false)

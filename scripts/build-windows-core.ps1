@@ -47,8 +47,13 @@ try {
     if (!$previousTelemetryOptOut) { $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1' }
     # The DLL must load on a clean Windows install before any VC runtime is installed.
     $staticCrt = "target.$triple.rustflags = ['-C', 'target-feature=+crt-static']"
-    cargo build --locked --release -p notes-ffi --features c-editor --target $triple --target-dir target --config $staticCrt
-    if ($LASTEXITCODE) { throw 'Rust build failed' }
+    $previousPdbDirectory = $env:NOTES_OPENSSL_PDB_DIR
+    try {
+        $env:NOTES_OPENSSL_PDB_DIR = Join-Path $root "target/$triple/release/deps"
+        cargo build --locked --release -p notes-ffi --lib --features c-editor --target $triple --target-dir target --config $staticCrt
+        if ($LASTEXITCODE) { throw 'Rust build failed' }
+    }
+    finally { $env:NOTES_OPENSSL_PDB_DIR = $previousPdbDirectory }
     $env:M0CoreDll = Join-Path $root "target/$triple/release/notes_ffi.dll"
     Push-Location (Join-Path $root 'clients/windows/Notes')
     try {

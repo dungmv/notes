@@ -19,6 +19,10 @@ notes-sync = { path = "../notes-sync" }
 uniffi = { version = "0.33.0", default-features = false, features = ["macro-scaffolding"] }
 uuid = { version = "1.24", features = ["v7", "serde"] }
 
+[target.'cfg(windows)'.dependencies]
+# Expose the exact vendored OpenSSL install path to build.rs on Windows.
+openssl-sys = "0.9"
+
 [dev-dependencies]
 tempfile = "3.27"
 

@@ -1310,6 +1310,7 @@ dependencies = [
  "base64 0.22.1",
  "notes-app",
  "notes-sync",
+ "openssl-sys",
  "serde",
  "serde_json",
  "tempfile",

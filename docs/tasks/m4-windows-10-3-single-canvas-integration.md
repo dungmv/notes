@@ -18,7 +18,7 @@ Thay projection phân khúc và editor riêng từng ô bằng host đã kiểm 
 - [ ] Xóa và gõ đè vùng chọn xuyên đoạn, checklist, ô và block nhúng đều qua một batch lưu cho mỗi thao tác. Một lần undo phục hồi đúng cấu trúc, marks, hai đầu vùng chọn và nội dung. Redo áp lại đúng kết quả. Format chỉ áp vào phần văn bản được chọn, gồm cả phần trong ô.
 - [ ] Title → Body khi Enter, Backspace gộp đoạn văn kề, Return/Shift+Return/Tab/Shift+Tab và toggle checklist hoạt động đúng. Tự sắp checklist giữ đúng mục đang thao tác. Dán ảnh và chèn liên kết tại caret, lưu và mở lại đúng vị trí.
 - [ ] Thử fixture cũ, sửa đúng ô cạnh emoji, tìm trong note, chuyển note qua lại giữ vùng chọn. Patch từ phiên khác chờ hết composition rồi khôi phục con trỏ/vùng chọn theo ID và offset hợp lệ. Ca lỗi commit, retry và bỏ bản chờ giữ nhất quán nội dung, revision và lịch sử.
-- [ ] Build và chạy replay M0 cùng ca kiểm chứng đường mở/lưu thật qua UI. Ghi kết quả và nợ kỹ thuật phát hiện vào task và sổ nợ.
+- [x] Build và chạy replay M0 cùng ca kiểm chứng đường mở/lưu thật qua UI. Ghi kết quả và nợ kỹ thuật phát hiện vào task và sổ nợ.
 
 ## Tiến độ ngày 01/12/2026
 
@@ -62,3 +62,5 @@ Với vùng chọn bao trọn bảng, TOM dùng một vùng liền khi trả l�
 Với vùng chọn một phần ô, Rich Edit dùng một vùng nhập TSF tại đầu đang hoạt động. Các phần còn lại được tô sáng trong editor. Editor dùng hai đầu vùng chọn ban đầu để ghi một giao dịch Rust. Bộ thử đạt 17/17, gồm chọn theo hai chiều và đối chiếu chữ ngoài vùng chọn, ba ô còn lại, đoạn sau bảng và hướng vùng chọn sau hoàn tác. Trên bản Debug x64, kéo giữa đoạn văn và giữa A1 theo hai chiều, `Ctrl+C` lấy đúng `bảng` và `A`. Gõ Telex lưu `tiếng` trong một revision rồi `Ctrl+Z` khôi phục các vùng `6→14` và `14→6` tương ứng. [Log Telex](../../target/windows-native-only/verification-372a76b2/verify-native-library-canvas/native-library-telex.txt) · [Kết quả bộ thử](../../target/windows-native-only/verification-372a76b2/verify-native-library-canvas/native-library-acceptance.txt)
 
 Bản x64 trong `target/windows-app` qua toàn bộ 12 lượt M2, gồm dán tài liệu 130 KB, lưu 40 lần chỉnh qua Rich Edit native, kiểm tra ảnh, sửa ô bảng, xử lý xung đột hoàn tác và mở lại dữ liệu. [Kết quả M2](../../target/windows-native-only/m2-clipboard/verify/m2-result.json)
+
+Đối chiếu tiêu chí canvas của kế hoạch trên bản x64 chính. Dùng `→` đi từ cuối đoạn vào giữa A1, rồi `Shift+←` chọn ngược về đoạn văn. `Delete` và một lần `Ctrl+Z` khôi phục đúng vùng `14→9`, nội dung và định dạng đậm của `A` trong HTML clipboard. Ca native xóa ảnh và liên kết trong một revision, hoàn tác và mở lại; M2 đối chiếu snapshot lưu bền và ảnh được render. Replay M0 đạt revision 8. [Log phím và hoàn tác](../../target/windows-native-only/acceptance-keyboard.txt) · [Kết quả 17 ca native](../../target/windows-native-only/verification-b4247c38/verify-native-library-canvas/native-library-acceptance.txt) · [Replay M0](../../target/windows-app/m0-replay-result.json)

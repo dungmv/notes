@@ -21,6 +21,6 @@
 
 ## Tiến độ 06/12/2026
 
-Đã có bằng chứng cài MSIX x64 trong Windows Sandbox cùng kết quả chèn bảng, kéo chọn xuyên bảng, clipboard, gõ đè và hoàn tác. Bản Debug native có số đo tài liệu dài, Telex trên vùng bao trọn bảng và khôi phục vùng chọn khi nạp lại snapshot. Nghiệm thu liên tính năng trên bản cài còn tiếp tục. [Kết quả M4-W.10.5](./m4-windows-10-5-windows-acceptance.md)
+Đã có bằng chứng cài MSIX x64 trong Windows Sandbox cùng kết quả chèn bảng, kéo chọn xuyên bảng, `Shift+Phải` vào ô, clipboard, gõ đè, hoàn tác và mở lại dữ liệu. Bản Debug native có số đo tài liệu dài, Telex khi chọn bao trọn bảng và khi kéo đến giữa ô, cùng kiểm tra vùng chọn khi đổi ghi chú hoặc nhận bản vá E2EE qua loopback. Các ca khóa/auto-lock trên bản cài, UniKey, Narrator, sync hai thiết bị với IME thật và phép đo hiệu năng trên MSIX còn mở. [Kết quả M4-W.10.5](./m4-windows-10-5-windows-acceptance.md)
 
 [Kế hoạch M4](../plans/20261128183931-m4-desktop-1.0-windows.md) · [Roadmap M4](../roadmap.md#m4--desktop-10) · [Hành vi tham chiếu](../specs/03-features-and-editor.md#0-hành-vi-tham-chiếu-và-nghiệm-thu)

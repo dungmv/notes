@@ -7,6 +7,7 @@ import SwiftUI
 struct NotesApp: App {
     @StateObject private var model: LibraryModel
     @NSApplicationDelegateAdaptor(NotesDelegate.self) private var delegate
+    @FocusedValue(\.libraryCommands) private var libraryCommands
     @State private var textKit2Status = "TextKit 2 · Bảng thử nghiệm"
     private let textKit2Prototype = ProcessInfo.processInfo.arguments.contains("--textkit2-table-prototype")
     private let editorPrototype = ProcessInfo.processInfo.arguments.contains("--editor-prototype")
@@ -71,6 +72,9 @@ struct NotesApp: App {
         .commands {
             CommandGroup(after: .newItem) {
                 if !textKit2Prototype && !editorPrototype {
+                    Button("Ghi chú mới") { libraryCommands?.newNote?() }
+                        .keyboardShortcut("n", modifiers: .command)
+                        .disabled(libraryCommands?.newNote == nil)
                     Button("Quick Note", action: delegate.quickNote)
                         .keyboardShortcut("n", modifiers: [.command, .shift])
                 }
@@ -78,6 +82,16 @@ struct NotesApp: App {
             CommandGroup(replacing: .undoRedo) {
                 Button("Hoàn tác") { history(redo: false) }.keyboardShortcut("z", modifiers: .command)
                 Button("Làm lại") { history(redo: true) }.keyboardShortcut("z", modifiers: [.command, .shift])
+            }
+            CommandGroup(after: .textEditing) {
+                if !textKit2Prototype && !editorPrototype {
+                    Button("Tìm trong ghi chú") { libraryCommands?.findInNote?() }
+                        .keyboardShortcut("f", modifiers: .command)
+                        .disabled(libraryCommands?.findInNote == nil)
+                    Button("Tìm tất cả ghi chú") { libraryCommands?.searchAll() }
+                        .keyboardShortcut("f", modifiers: [.command, .option])
+                        .disabled(libraryCommands == nil)
+                }
             }
         }
     }

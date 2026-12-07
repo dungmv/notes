@@ -25,4 +25,4 @@ Hoàn thiện bố cục SwiftUI/AppKit ở hai theme. Tổ chức lại sidebar
 - Đã đối chiếu theme tối với bản thử đặt `darkAqua` riêng trong tiến trình. Menu Bảng hiện Chèn bảng ở đoạn văn, bốn lệnh thêm/xóa khi ở trong ô, và Esc giữ vị trí nhập trong ô.
 - `--verify-desktop` đạt với Title, checklist, thêm/xóa hàng và cột, chọn ô còn lại sau xóa, undo/redo và mở lại từ SQLCipher.
 - Nghiệm thu còn lại gồm lưu bộ ảnh, thao tác bàn phím ở menu thư mục, lọc tag và các ca đổi kích thước với vùng chọn có nội dung. Theo dõi ở [UI.4](./desktop-mockup-native-acceptance.md) và [TD-036](../technical-debt.md#active-technical-debt).
-- Mockup cập nhật vị trí tìm kiếm, nút Ghi chú mới và màu chọn theo [task thiết kế macOS](./macos-mockup-titlebar-selection.md). Kiểm tra lại các tiêu chí bố cục tương ứng khi áp dụng vào ứng dụng native.
+- Đã áp dụng [mockup thanh tiêu đề và màu chọn](./macos-mockup-titlebar-selection.md) vào ứng dụng. [Task triển khai](./macos-titlebar-selection-native.md) ghi kết quả kiểm tra ở 1.100 pt và 750 pt trong cả hai theme.

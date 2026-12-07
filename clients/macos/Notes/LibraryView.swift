@@ -13,6 +13,98 @@ enum NotesPalette {
         appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
             ? accent : NSColor(srgbRed: 130 / 255, green: 88 / 255, blue: 0, alpha: 1)
     }
+
+    static let noteSelection = Color(lightHex: 0xFFE58F, darkHex: 0xF5D66D)
+    static let noteSelectionInk = Color(hex: 0x1C1C1E)
+    static let noteSelectionSecondary = Color(hex: 0x453712)
+    static let folderSelection = Color(lightHex: 0xFFF0BD, darkHex: 0x806B34)
+    static let folderSelectionInk = Color(lightHex: 0x1C1C1E, darkHex: 0xFFFFFF)
+    static let folderSelectionIcon = Color(lightHex: 0x6B4F00, darkHex: 0xFFF1C2)
+}
+
+private extension Color {
+    init(hex: UInt32) {
+        self.init(nsColor: Self.srgb(hex))
+    }
+
+    init(lightHex: UInt32, darkHex: UInt32) {
+        self.init(nsColor: NSColor(name: nil) { appearance in
+            Self.srgb(appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? darkHex : lightHex)
+        })
+    }
+
+    static func srgb(_ hex: UInt32) -> NSColor {
+        NSColor(srgbRed: CGFloat((hex >> 16) & 255) / 255,
+                green: CGFloat((hex >> 8) & 255) / 255,
+                blue: CGFloat(hex & 255) / 255, alpha: 1)
+    }
+}
+
+struct LibraryCommands {
+    let newNote: (() -> Void)?
+    let searchAll: () -> Void
+    let findInNote: (() -> Void)?
+}
+
+extension FocusedValues {
+    @Entry var libraryCommands: LibraryCommands?
+}
+
+private struct TitlebarSearchField: NSViewRepresentable {
+    @Binding var query: String
+    let placeholder: String
+    let focusRequest: Int
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(query: $query, focusRequest: focusRequest)
+    }
+
+    func makeNSView(context: Context) -> NSSearchField {
+        let field = NSSearchField()
+        field.delegate = context.coordinator
+        field.target = context.coordinator
+        field.action = #selector(Coordinator.searchFieldChanged(_:))
+        field.setAccessibilityLabel("Tìm tất cả ghi chú")
+        return field
+    }
+
+    func updateNSView(_ field: NSSearchField, context: Context) {
+        let coordinator = context.coordinator
+        coordinator.query = $query
+        if field.stringValue != query, field.currentEditor()?.string != query {
+            field.stringValue = query
+        }
+        field.placeholderString = placeholder
+        if coordinator.focusRequest != focusRequest {
+            coordinator.focusRequest = focusRequest
+            DispatchQueue.main.async { [weak field] in
+                guard let field else { return }
+                field.window?.makeFirstResponder(field)
+            }
+        }
+    }
+
+    @MainActor
+    final class Coordinator: NSObject, NSSearchFieldDelegate {
+        var query: Binding<String>
+        var focusRequest: Int
+
+        init(query: Binding<String>, focusRequest: Int) {
+            self.query = query
+            self.focusRequest = focusRequest
+        }
+
+        func controlTextDidChange(_ notification: Notification) {
+            if let field = notification.object as? NSSearchField {
+                searchFieldChanged(field)
+            }
+        }
+
+        @objc func searchFieldChanged(_ field: NSSearchField) {
+            let text = field.stringValue
+            if query.wrappedValue != text { query.wrappedValue = text }
+        }
+    }
 }
 
 private enum LibraryDialog: String, Identifiable {
@@ -44,7 +136,9 @@ struct LibraryView: View {
     @State private var findQuery = ""
     @State private var lastPoll = Date.distantPast
     @State private var columnVisibility: NavigationSplitViewVisibility = .automatic
-    @FocusState private var searchFocused: Bool
+    @State private var isCompact = false
+    @State private var canvasWidth: CGFloat = 0
+    @State private var searchFocusRequest = 0
     @Environment(\.colorScheme) private var colorScheme
     private let timer = Timer.publish(every: 5, on: .main, in: .common).autoconnect()
 
@@ -65,13 +159,21 @@ struct LibraryView: View {
                     sidebar.navigationSplitViewColumnWidth(min: 175, ideal: 220)
                 } content: {
                     noteList.navigationSplitViewColumnWidth(min: 225, ideal: 285)
-                } detail: { detail }
+                } detail: {
+                    detail.onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { canvasWidth = $0 }
+                }
                 .navigationSplitViewStyle(.balanced)
                 .toolbar { toolbar }
+                .focusedSceneValue(\.libraryCommands, LibraryCommands(
+                    newNote: model.busy || model.pending ? nil : { model.newNote() },
+                    searchAll: { searchFocusRequest += 1 },
+                    findInNote: model.blocks.isEmpty ? nil : { dialog = .find }
+                ))
                 .background {
                     GeometryReader { geometry in
                         Color.clear
                             .onChange(of: geometry.size.width < Self.compactWidth, initial: true) { _, compact in
+                                isCompact = compact
                                 columnVisibility = compact ? .doubleColumn : .all
                             }
                     }
@@ -169,10 +271,17 @@ struct LibraryView: View {
 
     private func sidebarRow(_ title: String, icon: String, id: String, depth: Int = 0,
                             folder: Folder? = nil) -> some View {
-        Label(title, systemImage: icon)
+        let selected = model.folderID == id
+        return Label {
+            Text(title).foregroundStyle(selected ? NotesPalette.folderSelectionInk : .primary)
+        } icon: {
+            Image(systemName: icon)
+                .foregroundStyle(selected ? NotesPalette.folderSelectionIcon : Color(nsColor: NotesPalette.accent))
+        }
             .lineLimit(1)
             .padding(.leading, CGFloat(depth) * 12)
             .frame(maxWidth: .infinity, alignment: .leading)
+            .listRowBackground(RoundedRectangle(cornerRadius: 7).fill(selected ? NotesPalette.folderSelection : .clear))
             .contentShape(Rectangle())
             .contextMenu { folderMenu(folder) }
             .tag(id)
@@ -212,24 +321,6 @@ struct LibraryView: View {
 
     private var noteList: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 6) {
-                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                    .accessibilityHidden(true)
-                TextField("Tìm tất cả ghi chú", text: $model.query)
-                    .textFieldStyle(.plain)
-                    .focused($searchFocused)
-                if !model.query.isEmpty {
-                    Button("Xóa tìm kiếm", systemImage: "xmark.circle.fill") { model.query = "" }
-                        .labelStyle(.iconOnly).buttonStyle(.plain)
-                }
-            }
-            .font(.callout)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 5)
-            .background(.quaternary, in: RoundedRectangle(cornerRadius: 6))
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            Divider()
             if !model.selectedTags.isEmpty {
                 ScrollView(.horizontal) {
                     HStack {
@@ -256,7 +347,7 @@ struct LibraryView: View {
                 }
                 .listStyle(.inset)
                 .scrollContentBackground(.hidden)
-                .tint(Color(nsColor: NotesPalette.accent))
+                .tint(NotesPalette.noteSelection)
             }
         }
         .background(colorScheme == .dark ? Color(white: 0.127) : Color(white: 0.98))
@@ -284,15 +375,17 @@ struct LibraryView: View {
         ForEach(notes) { note in
             noteRow(note)
                 .listRowInsets(EdgeInsets(top: 2, leading: 0, bottom: 2, trailing: 0))
+                .listRowBackground(
+                    RoundedRectangle(cornerRadius: 8)
+                        .fill(model.note?.id == note.id ? NotesPalette.noteSelection : .clear)
+                )
                 .tag(note.id)
         }
     }
 
     private func noteRow(_ note: NoteSummary) -> some View {
         let selected = model.note?.id == note.id
-        let secondary: Color = selected
-            ? (colorScheme == .dark ? Color(white: 0.9) : Color(white: 0.19))
-            : .secondary
+        let secondary: Color = selected ? NotesPalette.noteSelectionSecondary : .secondary
         return VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 5) {
                 Text(note.displayTitle).font(.callout.weight(.semibold)).lineLimit(1)
@@ -315,17 +408,10 @@ struct LibraryView: View {
                 Text(folder.name).font(.caption).foregroundStyle(secondary).lineLimit(1)
             }
         }
-        .foregroundStyle(selected ? (colorScheme == .dark ? Color.white : Color.black) : .primary)
+        .foregroundStyle(selected ? NotesPalette.noteSelectionInk : .primary)
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 11)
         .padding(.vertical, 8)
-        .background {
-            if selected {
-                RoundedRectangle(cornerRadius: 8)
-                    .fill(colorScheme == .dark ? Color(red: 0.36, green: 0.31, blue: 0.12)
-                          : Color(nsColor: NotesPalette.accent))
-            }
-        }
         .contentShape(Rectangle())
     }
 
@@ -412,11 +498,10 @@ struct LibraryView: View {
         }
     }
 
-    @ToolbarContentBuilder
-    private var toolbar: some ToolbarContent {
-        ToolbarItemGroup(placement: .automatic) {
+    private var canvasToolbar: some View {
+        HStack(spacing: 9) {
             Button("Ghi chú mới", systemImage: "square.and.pencil") { model.newNote() }
-                .keyboardShortcut("n", modifiers: .command)
+                .help("Ghi chú mới")
                 .disabled(model.pending)
             Menu {
                 Button("Đậm") { model.activeCanvas?.format("bold") }
@@ -424,6 +509,7 @@ struct LibraryView: View {
                 Button("Gạch chân") { model.activeCanvas?.format("underline") }
                 Button("Gạch ngang") { model.activeCanvas?.format("strikethrough") }
             } label: { Label("Định dạng", systemImage: "textformat") }
+            .help("Định dạng")
             .disabled(!canEditCanvas)
             Menu {
                 paragraphStyleItem("Đoạn văn", nil)
@@ -432,6 +518,7 @@ struct LibraryView: View {
                     paragraphStyleItem(title, style)
                 }
             } label: { Label("Kiểu đoạn", systemImage: "textformat.size") }
+            .help("Kiểu đoạn")
             .disabled(!canEditCanvas || model.activeField?.row != nil)
             Menu {
                 paragraphStyleItem("Dấu đầu dòng", "bullet")
@@ -440,10 +527,12 @@ struct LibraryView: View {
                 Toggle("Đưa mục đã đánh dấu xuống dưới", isOn: Binding(get: { model.checklistSort },
                                                                          set: model.setChecklistSort))
             } label: { Label("Danh sách", systemImage: "list.bullet") }
+            .help("Danh sách")
             .disabled(!canEditCanvas || model.activeField?.row != nil)
             Button("Checklist", systemImage: currentBlock?.kind == "checklist" ? "checkmark.circle.fill" : "checklist") {
                 model.activeCanvas?.paragraphStyle(currentBlock?.kind == "checklist" ? nil : "checklist")
             }
+            .help("Checklist")
             .disabled(!canEditCanvas || model.activeField?.row != nil)
             Menu {
                 if let field = model.activeField, field.row != nil {
@@ -458,20 +547,59 @@ struct LibraryView: View {
                     Button("Chèn bảng") { model.activeCanvas?.insertTable() }
                 }
             } label: { Label("Bảng", systemImage: "tablecells") }
+            .help("Bảng")
             .disabled(!canEditCanvas)
+        }
+    }
+
+    private var titlebarSearch: some View {
+        TitlebarSearchField(
+            query: $model.query,
+            placeholder: isCompact ? "Tìm kiếm" : "Tìm tất cả ghi chú",
+            focusRequest: searchFocusRequest
+        )
+        .frame(width: min(isCompact ? 120 : 192, titlebarWidth - 276), height: 26)
+        .background(.quaternary, in: Capsule())
+    }
+
+    // Leave room for the window toolbar margins while aligning the controls with the canvas.
+    private var titlebarWidth: CGFloat { max(376, canvasWidth - 16) }
+
+    @ToolbarContentBuilder
+    private var toolbar: some ToolbarContent {
+        ToolbarItem(placement: .automatic) {
+            Spacer()
         }
         #if compiler(>=6.2)
         if #available(macOS 26, *) {
-            ToolbarSpacer(.flexible, placement: .automatic)
+            titlebarItem.sharedBackgroundVisibility(.hidden)
+        } else {
+            titlebarItem
         }
+        #else
+        titlebarItem
         #endif
-        ToolbarItemGroup(placement: .primaryAction) {
-            Menu {
-                Button("Tìm tất cả") { searchFocused = true }.keyboardShortcut("f", modifiers: [.command, .option])
-                Button("Tìm trong ghi chú") {
-                    dialog = .find
-                }.keyboardShortcut("f", modifiers: .command).disabled(model.blocks.isEmpty)
-            } label: { Label("Tìm kiếm", systemImage: "magnifyingglass") }
+    }
+
+    private var titlebarItem: some ToolbarContent {
+        ToolbarItem(placement: .automatic) {
+            HStack(spacing: 8) {
+                canvasToolbar
+                Spacer(minLength: 8)
+                libraryActions
+                titlebarSearch
+            }
+            .font(.system(size: 14))
+            .labelStyle(.iconOnly)
+            .buttonStyle(.borderless)
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .frame(width: titlebarWidth)
+        }
+    }
+
+    private var libraryActions: some View {
+        HStack(spacing: 9) {
             Menu {
                 if model.note?.locked == true {
                     if model.isUnlocked {
@@ -486,12 +614,18 @@ struct LibraryView: View {
                     Button("Khóa ghi chú") { dialog = .protect }
                 }
             } label: { Label("Bảo vệ ghi chú", systemImage: "lock") }
+            .help("Bảo vệ ghi chú")
             .disabled(model.note == nil || model.note?.deleted == true || model.pending)
             Menu {
                 Button("Cài đặt đồng bộ") { dialog = .sync }
                 Button("Đồng bộ ngay") { model.sync() }.disabled(model.syncInfo?.unlocked != true)
             } label: { Label("Đồng bộ", systemImage: "arrow.clockwise.icloud") }
+            .help("Đồng bộ")
             Menu {
+                Button("Tìm tất cả ghi chú") { searchFocusRequest += 1 }
+                Button("Tìm trong ghi chú") { dialog = .find }
+                    .disabled(model.blocks.isEmpty)
+                Divider()
                 if let note = model.note {
                     if note.deleted {
                         Button("Khôi phục") { model.editNote("set_deleted", fields: ["deleted": false]) }
@@ -518,6 +652,7 @@ struct LibraryView: View {
                     Button("Apple Notes HTML") { model.transfer("apple_html", importing: true) }
                 }
             } label: { Label("Thao tác ghi chú", systemImage: "ellipsis.circle") }
+            .help("Thao tác ghi chú")
         }
     }
 

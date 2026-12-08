@@ -1,0 +1,9 @@
+name: Authentication
+order:
+  - get-kdf-salt
+  - register
+  - log-in
+  - refresh-session
+  - change-credentials
+  - get-recovery-bundle
+  - recover-account

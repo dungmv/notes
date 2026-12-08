@@ -1,0 +1,3 @@
+name: Readiness Check
+method: GET
+url: '{{base_url}}/actuator/health/readiness'

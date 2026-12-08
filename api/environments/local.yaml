@@ -1,0 +1,82 @@
+variables:
+  - name: base_url
+    value: 'http://localhost:8080'
+    secret: false
+    enabled: true
+  - name: email
+    value: ''
+    secret: false
+    enabled: true
+  - name: device_id
+    value: ''
+    secret: false
+    enabled: true
+  - name: device_name
+    value: 'Zest'
+    secret: false
+    enabled: true
+  - name: platform
+    value: 'windows'
+    secret: false
+    enabled: true
+  - name: target_device_id
+    value: ''
+    secret: false
+    enabled: true
+  - name: kdf_salt_b64
+    value: ''
+    secret: false
+    enabled: true
+  - name: new_kdf_salt_b64
+    value: ''
+    secret: false
+    enabled: true
+  - name: client_op_id
+    value: ''
+    secret: false
+    enabled: true
+  - name: entity_id
+    value: ''
+    secret: false
+    enabled: true
+  - name: content_hash
+    value: ''
+    secret: false
+    enabled: true
+  - name: ciphertext_sha256
+    value: ''
+    secret: false
+    enabled: true
+  - name: access_token
+    secret: true
+    enabled: true
+  - name: refresh_token
+    secret: true
+    enabled: true
+  - name: auth_key_b64
+    secret: true
+    enabled: true
+  - name: new_auth_key_b64
+    secret: true
+    enabled: true
+  - name: recovery_auth_key_b64
+    secret: true
+    enabled: true
+  - name: recovery_wrapped_amk_b64
+    secret: true
+    enabled: true
+  - name: wrapped_amk_b64
+    secret: true
+    enabled: true
+  - name: new_wrapped_amk_b64
+    secret: true
+    enabled: true
+  - name: key_ring_encrypted_b64
+    secret: true
+    enabled: true
+  - name: encrypted_payload_b64
+    secret: true
+    enabled: true
+  - name: upload_token
+    secret: true
+    enabled: true

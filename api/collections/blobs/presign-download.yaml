@@ -1,0 +1,6 @@
+name: Presign Download
+method: GET
+url: '{{base_url}}/v1/blobs/presign-download'
+params:
+  - name: hash
+    value: '{{content_hash}}'

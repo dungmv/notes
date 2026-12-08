@@ -1,0 +1,12 @@
+name: Complete Upload
+method: POST
+url: '{{base_url}}/v1/blobs/complete-upload'
+headers:
+  - name: Content-Type
+    value: application/json
+body:
+  type: json
+  content: |
+    {
+      "upload_token": "{{upload_token}}"
+    }

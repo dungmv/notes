@@ -1,0 +1,3 @@
+name: Liveness Check
+method: GET
+url: '{{base_url}}/actuator/health/liveness'

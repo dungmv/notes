@@ -1,0 +1,15 @@
+name: Rotate Key
+method: PUT
+url: '{{base_url}}/v1/keys/rotate'
+headers:
+  - name: Content-Type
+    value: application/json
+body:
+  type: json
+  content: |
+    {
+      "expected_key_version": 1,
+      "new_wrapped_amk_b64": "{{new_wrapped_amk_b64}}",
+      "recovery_wrapped_amk_b64": null,
+      "key_ring_encrypted_b64": "{{key_ring_encrypted_b64}}"
+    }

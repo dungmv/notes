@@ -1,0 +1,6 @@
+name: System
+order:
+  - health-check
+  - liveness-check
+  - readiness-check
+  - discover-actuator-endpoints

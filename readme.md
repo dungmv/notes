@@ -90,3 +90,11 @@ curl -fsS http://localhost:8080/actuator/health
 ```
 
 Phản hồi phải có trường `"status":"UP"`. Backend khởi động độc lập cho mốc khởi tạo, trước khi thêm lưu trữ và đồng bộ theo đặc tả.
+
+### Gửi request bằng Zest
+
+1. Tải và cài đặt [Zest Desktop](https://zest-desktop.vercel.app).
+2. Mở Zest và chọn thư mục [`api/`](api/) của repo làm workspace.
+3. Chọn môi trường `Local` và gửi request **Health Check**. Nếu backend chạy ở địa chỉ khác, cập nhật `base_url` trước khi gửi.
+
+Xem [hướng dẫn dùng workspace](docs/tasks/zest-backend-api-workspace.md#cách-dùng) để điền token và dữ liệu cho các request cần xác thực.

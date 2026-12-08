@@ -1,0 +1,14 @@
+name: Get KDF Salt
+method: POST
+url: '{{base_url}}/v1/auth/salt'
+headers:
+  - name: Content-Type
+    value: application/json
+auth:
+  type: none
+body:
+  type: json
+  content: |
+    {
+      "email": "{{email}}"
+    }

@@ -1,0 +1,28 @@
+name: Register
+method: POST
+url: '{{base_url}}/v1/auth/register'
+headers:
+  - name: Content-Type
+    value: application/json
+auth:
+  type: none
+body:
+  type: json
+  content: |
+    {
+      "email": "{{email}}",
+      "auth_key_b64": "{{auth_key_b64}}",
+      "kdf_salt_b64": "{{kdf_salt_b64}}",
+      "kdf_params": {
+        "alg": "argon2id",
+        "m_kib": 65536,
+        "t": 3,
+        "p": 1
+      },
+      "wrapped_amk_b64": "{{wrapped_amk_b64}}",
+      "recovery_wrapped_amk_b64": null,
+      "recovery_auth_key_b64": null,
+      "device_id": "{{device_id}}",
+      "device_name": "{{device_name}}",
+      "platform": "{{platform}}"
+    }

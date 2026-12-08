@@ -1,0 +1,15 @@
+name: Get Recovery Bundle
+method: POST
+url: '{{base_url}}/v1/auth/recover/bundle'
+headers:
+  - name: Content-Type
+    value: application/json
+auth:
+  type: none
+body:
+  type: json
+  content: |
+    {
+      "email": "{{email}}",
+      "recovery_auth_key_b64": "{{recovery_auth_key_b64}}"
+    }

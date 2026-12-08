@@ -1,0 +1,27 @@
+name: Recover Account
+method: POST
+url: '{{base_url}}/v1/auth/recover'
+headers:
+  - name: Content-Type
+    value: application/json
+auth:
+  type: none
+body:
+  type: json
+  content: |
+    {
+      "email": "{{email}}",
+      "recovery_auth_key_b64": "{{recovery_auth_key_b64}}",
+      "new_auth_key_b64": "{{new_auth_key_b64}}",
+      "new_kdf_salt_b64": "{{new_kdf_salt_b64}}",
+      "new_kdf_params": {
+        "alg": "argon2id",
+        "m_kib": 65536,
+        "t": 3,
+        "p": 1
+      },
+      "new_wrapped_amk_b64": "{{new_wrapped_amk_b64}}",
+      "device_id": "{{device_id}}",
+      "device_name": "{{device_name}}",
+      "platform": "{{platform}}"
+    }

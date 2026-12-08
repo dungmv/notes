@@ -1,0 +1,5 @@
+name: Health Check
+method: GET
+url: '{{base_url}}/actuator/health'
+auth:
+  type: none

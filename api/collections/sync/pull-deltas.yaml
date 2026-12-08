@@ -1,0 +1,8 @@
+name: Pull Deltas
+method: GET
+url: '{{base_url}}/v1/sync/pull'
+params:
+  - name: since_seq
+    value: '0'
+  - name: limit
+    value: '200'

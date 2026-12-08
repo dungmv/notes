@@ -1,0 +1,15 @@
+name: Refresh Session
+method: POST
+url: '{{base_url}}/v1/auth/refresh'
+headers:
+  - name: Content-Type
+    value: application/json
+auth:
+  type: none
+body:
+  type: json
+  content: |
+    {
+      "refresh_token": "{{refresh_token}}",
+      "device_id": "{{device_id}}"
+    }

@@ -1,0 +1,3 @@
+name: Discover Actuator Endpoints
+method: GET
+url: '{{base_url}}/actuator'

@@ -1,0 +1,14 @@
+name: Presign Upload
+method: POST
+url: '{{base_url}}/v1/blobs/presign-upload'
+headers:
+  - name: Content-Type
+    value: application/json
+body:
+  type: json
+  content: |
+    {
+      "content_hash": "{{content_hash}}",
+      "byte_size": 1,
+      "ciphertext_sha256": "{{ciphertext_sha256}}"
+    }

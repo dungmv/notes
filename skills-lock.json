@@ -1,0 +1,13 @@
+{
+  "skills": {
+    "zest": {
+      "commit": "4bfa94a3723a434464cc007b4b30d12eb13bc689",
+      "computedHash": "b3581e44ec5336f32e1bb9e3bc5e41e357551f64c8c37e07bd9114c59c6ba2fb",
+      "installMode": "copy",
+      "skillPath": "skills/zest/SKILL.md",
+      "source": "dungmv/zest",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}

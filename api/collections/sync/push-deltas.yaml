@@ -1,0 +1,21 @@
+name: Push Deltas
+method: POST
+url: '{{base_url}}/v1/sync/push'
+headers:
+  - name: Content-Type
+    value: application/json
+body:
+  type: json
+  content: |
+    {
+      "deltas": [
+        {
+          "client_op_id": "{{client_op_id}}",
+          "entity_type": "note",
+          "entity_id": "{{entity_id}}",
+          "crypto_version": 1,
+          "key_version": 1,
+          "encrypted_payload_b64": "{{encrypted_payload_b64}}"
+        }
+      ]
+    }

@@ -443,7 +443,7 @@ public sealed partial class MainPage
                 return;
             }
             if (command is CanvasCommand.DeleteBackward or CanvasCommand.DeleteForward &&
-                DeleteEmptyListItems(from, to, command, originalSelection)) return;
+                DeleteEmptyParagraphs(from, to, command, originalSelection)) return;
             var operations = new List<object>();
             var enter = command == CanvasCommand.Enter;
             if (command == CanvasCommand.SoftEnter || enter && ToLibrarySelection(from, from)?.Active.Cell is not null)
@@ -576,12 +576,12 @@ public sealed partial class MainPage
         return true;
     }
 
-    private bool DeleteEmptyListItems(int from, int to, CanvasCommand command, LibrarySelection? before)
+    private bool DeleteEmptyParagraphs(int from, int to, CanvasCommand command, LibrarySelection? before)
     {
         // Work in display order. Merging into a bullet would discard the next checkbox's state.
         bool Empty(int index) => index >= 0 && index < librarySegments.Length &&
             librarySegments[index] is { Cell: null, Text: "", Id: var id } &&
-            (blockData[id].Kind == "checklist" || blockData[id].Style is "bullet" or "numbered" or "dashed");
+            blockData[id].Style != "title";
 
         var start = Array.FindIndex(librarySpans, span => span.End >= from);
         if (start < 0) return false;
@@ -601,9 +601,11 @@ public sealed partial class MainPage
         }
         else
         {
-            if (from == librarySpans[start].End && !Empty(start)) start++;
+            var startsOnEmpty = Empty(start);
+            if (from == librarySpans[start].End && !startsOnEmpty) start++;
             end = Array.FindLastIndex(librarySpans, span => span.Start <= to);
-            if (end >= 0 && to == librarySpans[end].Start && !Empty(end)) end--;
+            // A selection from one blank line to the next covers only the first break.
+            if (end >= 0 && to == librarySpans[end].Start && (startsOnEmpty || !Empty(end))) end--;
             if (start > end) return false;
             for (var i = start; i <= end; i++)
                 if (!Empty(i)) return false;
@@ -1146,6 +1148,28 @@ public sealed partial class MainPage
             RequireCanvas(blockOrder.SequenceEqual(new[] { bullet, "done" }) && blockData[bullet].Content?.Text == "Một" &&
                 blockData["done"].Checked && blockData["done"].Content?.Text == "Xong", "Empty bullets returned after reopen");
             result.Add("Backspace, undo and persistent deletion of three empty bullets before a checked item");
+            CreateNote();
+            var blankNote = currentNote!;
+            var heading = blockOrder[0];
+            RestoreLibraryCaret(heading);
+            DispatchLibraryEdit(CanvasCommand.Insert, librarySpans[0].Start, librarySpans[0].Start, "Đầu\r\r\r\rCuối");
+            var original = blockOrder.ToArray();
+            RequireCanvas(original.Length == 5, "Expected three blank paragraphs");
+            RestoreLibraryCaret(original[4]);
+            SendLibraryMessage(libraryEditor, 0x0102, 8, 0);
+            RequireCanvas(blockOrder.Count == 4 && !blockData.ContainsKey(original[3]), "Backspace before body text");
+            History(false);
+            SelectLibraryCanvas(libraryCanvas, librarySpans[1].Start, librarySpans[2].Start);
+            SendLibraryMessage(libraryEditor, 0x0100, 0x2E, 0);
+            RequireCanvas(blockOrder.SequenceEqual(original.Where(id => id != original[1])), "Keep the unselected blank line");
+            for (var i = 0; i < 2; i++)
+                SendLibraryMessage(libraryEditor, 0x0100, 0x2E, 0);
+            SetCurrent(null);
+            SetCurrent(blankNote);
+            RequireCanvas(blockOrder.SequenceEqual(new[] { heading, original[4] }) &&
+                blockData[heading].Content?.Text == "Đầu" && blockData[original[4]].Content?.Text == "Cuối",
+                "Blank paragraphs returned after reopen");
+            result.Add("Blank paragraphs stay deleted after Backspace, undo, selection, Delete and reopen");
             if (Environment.GetCommandLineArgs().Contains("--verify-native-performance"))
                 result.Add(await MeasureNativeEditProjection());
         }

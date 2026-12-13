@@ -662,16 +662,9 @@ public sealed partial class MainPage
             }
             var inCell = cell is not null && rows is not null;
             item.Visibility = (item.Tag is null ? !inCell : inCell) ? Visibility.Visible : Visibility.Collapsed;
-            item.IsEnabled = !ReadOnlyNote && !IsComposing && (item.Tag is null ? block?.Content is not null : inCell && (item.Tag switch
-            {
-                "table_remove_row" => rows!.Length > 1,
-                "table_remove_column" => rows![cell!.Row].Length > 1,
-                "table_move_row_up" => cell!.Row > 0,
-                "table_move_row_down" => cell!.Row + 1 < rows!.Length,
-                "table_move_column_left" => cell!.Column > 0,
-                "table_move_column_right" => cell!.Column + 1 < rows![cell.Row].Length,
-                _ => true,
-            }));
+            item.IsEnabled = !ReadOnlyNote && !IsComposing && (item.Tag is string code
+                ? inCell && CanApplyTableOperation(code, rows!, cell!)
+                : block?.Content is not null);
         }
     }
 
@@ -853,32 +846,42 @@ public sealed partial class MainPage
     private void TableOpClick(object sender, RoutedEventArgs args) =>
         Run(() => ApplyTableOperation((string)((FrameworkElement)sender).Tag));
 
-    private void ApplyTableOperation(string code)
+    private static bool CanApplyTableOperation(string code, RichText[][] rows, Cell cell) =>
+        cell.Row >= 0 && cell.Row < rows.Length && cell.Column >= 0 && cell.Column < rows[cell.Row].Length &&
+        (code switch
+        {
+            "table_insert_row" or "table_insert_column" => true,
+            "table_remove_row" => rows.Length > 1,
+            "table_remove_column" => rows[cell.Row].Length > 1,
+            "table_move_row_up" => cell.Row > 0,
+            "table_move_row_down" => cell.Row + 1 < rows.Length,
+            "table_move_column_left" => cell.Column > 0,
+            "table_move_column_right" => cell.Column + 1 < rows[cell.Row].Length,
+            _ => false,
+        });
+
+    private void ApplyTableOperation(string code, EditorCommandPoint? field = null)
     {
-        var field = GetEditorCommandPoint();
-        if (offline is null || field?.Cell is not { } cell || ReadOnlyNote || IsComposing) return;
-        var rows = blockData[field.Id].Rows!;
-        object? operation = code switch
+        field ??= GetEditorCommandPoint();
+        if (offline is null || field?.Cell is not { } cell || ReadOnlyNote || IsComposing ||
+            !blockData.TryGetValue(field.Id, out var block) || block.Rows is not { } rows ||
+            !CanApplyTableOperation(code, rows, cell)) return;
+        object operation = code switch
         {
             "table_insert_row" => new { type = code, id = field.Id, after_row = (int?)cell.Row },
             "table_remove_row" => new { type = code, id = field.Id, row = cell.Row },
             "table_insert_column" => new { type = code, id = field.Id, after_column = (int?)cell.Column },
             "table_remove_column" => new { type = code, id = field.Id, column = cell.Column },
-            "table_move_row_up" when cell.Row > 0 =>
+            "table_move_row_up" =>
                 new { type = "table_move_row", id = field.Id, from = cell.Row, to = cell.Row - 1 },
-            "table_move_row_down" when cell.Row + 1 < rows.Length =>
+            "table_move_row_down" =>
                 new { type = "table_move_row", id = field.Id, from = cell.Row, to = cell.Row + 1 },
-            "table_move_column_left" when cell.Column > 0 =>
+            "table_move_column_left" =>
                 new { type = "table_move_column", id = field.Id, from = cell.Column, to = cell.Column - 1 },
-            "table_move_column_right" when cell.Column + 1 < rows[cell.Row].Length =>
+            "table_move_column_right" =>
                 new { type = "table_move_column", id = field.Id, from = cell.Column, to = cell.Column + 1 },
-            _ => null,
+            _ => throw new ArgumentOutOfRangeException(nameof(code)),
         };
-        if (operation is null)
-        {
-            Report("Không di chuyển thêm được nữa.");
-            return;
-        }
         var next = code switch
             {
                 "table_insert_row" or "table_move_row_down" => cell with { Row = cell.Row + 1 },

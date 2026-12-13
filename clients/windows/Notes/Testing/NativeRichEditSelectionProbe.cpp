@@ -857,7 +857,8 @@ extern "C" __declspec(dllexport) void DetachProjection(void* projection)
 enum class CanvasCommand
 {
     Insert, Undo, Redo, DeleteForward, DeleteBackward, ImeStart, ImeCommit, ImeCancel, ImeTrace, Copy, Paste,
-    SelectionChanged, Enter, SoftEnter, Tab, BackTab, Shortcut, Cut, OpenLink, ToggleChecklist
+    SelectionChanged, Enter, SoftEnter, Tab, BackTab, Shortcut, Cut, OpenLink, ToggleChecklist,
+    TablePointerMoved, TablePointerLeft, TablePointerReset
 };
 using CanvasEdit = BOOL (CALLBACK*)(CanvasCommand command, long anchor, long active, const wchar_t* text);
 
@@ -871,6 +872,7 @@ struct LibraryCanvas
     wchar_t highSurrogate = 0;
     LPARAM clickStart = 0;
     bool plainClick = false;
+    bool trackingTablePointer = false;
     std::wstring baseline;
     CHARRANGE composingSelection{};
     CHARRANGE draftRange{};
@@ -1112,6 +1114,25 @@ struct LibraryCanvas
         UINT_PTR, DWORD_PTR reference)
     {
         auto& canvas = *reinterpret_cast<LibraryCanvas*>(reference);
+        if (message == WM_MOUSEMOVE && (key & (MK_LBUTTON | MK_RBUTTON | MK_MBUTTON)) == 0 &&
+            !canvas.composing && canvas.pointer.allowShading)
+        {
+            if (!canvas.trackingTablePointer)
+            {
+                TRACKMOUSEEVENT tracking{sizeof(tracking), TME_LEAVE, editor, 0};
+                canvas.trackingTablePointer = TrackMouseEvent(&tracking) != FALSE;
+            }
+            canvas.edit(CanvasCommand::TablePointerMoved, GET_X_LPARAM(position), GET_Y_LPARAM(position), L"");
+        }
+        if (message == WM_MOUSELEAVE)
+        {
+            canvas.trackingTablePointer = false;
+            canvas.Dispatch(CanvasCommand::TablePointerLeft);
+        }
+        if (message == WM_LBUTTONDOWN || message == WM_RBUTTONDOWN || message == WM_MOUSEWHEEL ||
+            message == WM_MOUSEHWHEEL || message == WM_VSCROLL || message == WM_HSCROLL ||
+            message == WM_KEYDOWN || message == WM_IME_STARTCOMPOSITION)
+            canvas.Dispatch(CanvasCommand::TablePointerReset);
         if (message == EM_SETREADONLY)
         {
             canvas.pointer.allowShading = key == FALSE;
@@ -1414,6 +1435,42 @@ extern "C" __declspec(dllexport) BOOL GetLibraryCanvasPoint(void* handle, long p
         return TRUE;
     }
     catch (...) { return FALSE; }
+}
+
+extern "C" __declspec(dllexport) long GetLibraryPositionAtPoint(void* handle, long x, long y)
+{
+    POINTL point{x, y};
+    return static_cast<long>(SendMessageW(static_cast<LibraryCanvas*>(handle)->editor,
+        EM_CHARFROMPOS, 0, reinterpret_cast<LPARAM>(&point)));
+}
+
+struct TableRowMetrics
+{
+    long textLeft, top, bottom;
+};
+
+extern "C" __declspec(dllexport) BOOL GetLibraryTableRowMetrics(void* handle, int first, int count, TableRowMetrics* metrics)
+{
+    auto& canvas = *static_cast<LibraryCanvas*>(handle);
+    if (first < 0 || count <= 0 || static_cast<size_t>(first) + count > canvas.spans.size())
+        return FALSE;
+
+    ComPtr<ITextRange> range;
+    const auto start = canvas.spans[first].cpMin;
+    if (FAILED(canvas.document->Range(start, start, &range)) ||
+        range->GetPoint(tomStart | tomClientCoord | tomAllowOffClient | TA_TOP, &metrics->textLeft, &metrics->top) != S_OK)
+        return FALSE;
+
+    metrics->bottom = metrics->top;
+    for (int column = 0; column < count; ++column)
+    {
+        const auto end = canvas.spans[first + column].cpMax;
+        long x{}, bottom{};
+        if (SUCCEEDED(range->SetRange(end, end)) &&
+            range->GetPoint(tomStart | tomClientCoord | tomAllowOffClient | TA_BOTTOM, &x, &bottom) == S_OK)
+            metrics->bottom = (std::max)(metrics->bottom, bottom);
+    }
+    return metrics->bottom > metrics->top;
 }
 
 extern "C" __declspec(dllexport) BOOL GetLibraryParagraphMetrics(void* handle, long position,

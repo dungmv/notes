@@ -48,6 +48,8 @@ Ngày 03/12/2026, **TD-025** đã có baseline Release cho đoạn, ô bảng, t
 
 Ngày 06/12/2026, **TD-026** đã qua kéo chọn, gõ đè và undo trên MSIX trong Windows Sandbox. Clipboard native có Unicode và HTML giữ bảng, dùng nhãn cho ảnh và thẻ liên kết. Dán văn bản và ảnh ở đoạn văn dùng đường lưu Rust. Đã nối toolbar, theme và bookmark khi nạp lại ghi chú. Telex tích hợp đạt trên Debug khi chọn bao trọn bảng và khi kéo từ đoạn văn vào giữa ô. Bộ thử kiểm tra hai chiều chọn, nội dung các ô ngoài vùng chọn và vị trí hai đầu sau Ctrl+Z. Còn UniKey, truy cập checkbox qua Narrator, định dạng khi dán và ma trận nghiệm thu MSIX. [M4-W.10.3](./tasks/m4-windows-10-3-single-canvas-integration.md)
 
+Ngày 13/12/2026, **TD-026** áp dụng cả với menu bảng tại ô dưới chuột. Canvas chạy trong HWND riêng nên nút và flyout dùng popup WinUI ngoài giới hạn XAML root. Cầu nối đọc tọa độ từ Rich Edit để đặt nút theo ô. Đã kiểm chứng chuột, `Esc` và hai theme ở 144 DPI. Kiểm tra bố cục qua các mức DPI khác trong ma trận nghiệm thu native. [Menu bảng Windows](./tasks/windows-canvas-table-hover-menu.md)
+
 Ngày 06/12/2026, **TD-009** có đường cập nhật gia tăng cho văn bản native không định dạng với cấu trúc đoạn giữ nguyên. Trên 40 lượt nhập trong đoạn 130.000 byte UTF-8, p95 từ phím đến projection giảm từ 140,344 ms xuống 31,942 ms. Các ca sửa cấu trúc, ô bảng, định dạng và IME vẫn có thể dựng lại RTF. [Phép đo](./tasks/m4-windows-10-5-windows-acceptance.md)
 
 ---

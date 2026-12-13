@@ -25,6 +25,7 @@ public sealed partial class MainPage
     {
         Insert, Undo, Redo, DeleteForward, DeleteBackward, ImeStart, ImeCommit, ImeCancel, ImeTrace,
         Copy, Paste, SelectionChanged, Enter, SoftEnter, Tab, BackTab, Shortcut, Cut, OpenLink, ToggleChecklist,
+        TablePointerMoved, TablePointerLeft, TablePointerReset,
     }
     private sealed record LibraryPoint(string Id, Cell? Cell, int Offset);
     private sealed record LibrarySelection(LibraryPoint Anchor, LibraryPoint Active);
@@ -55,6 +56,7 @@ public sealed partial class MainPage
 
     private bool TryProjectLibraryCanvas()
     {
+        HideTableHover();
         if (currentNote is null || currentNote.Locked && !IsLockedSession ||
             blockOrder.Count == 0 || offline is null || App.MainWindow is not { } window)
             return false;
@@ -127,10 +129,13 @@ public sealed partial class MainPage
 
     private (byte[] Rtf, LibrarySegment[] Segments) BuildLibraryRtf(string marker)
     {
-        var foreground = EditorSurface.ActualTheme == ElementTheme.Dark ? 255 : 0;
+        var dark = EditorSurface.ActualTheme == ElementTheme.Dark;
+        var foreground = dark ? 255 : 0;
+        var grid = dark ? 86 : 204;
         var rtf = new StringBuilder(@"{\rtf1\ansi\uc1\deff0{\fonttbl{\f0 Segoe UI;}{\f1 Consolas;}}")
             .Append(@"{\colortbl;\red").Append(foreground).Append(@"\green").Append(foreground)
-            .Append(@"\blue").Append(foreground).Append(@";}\cf1\f0\fs24");
+            .Append(@"\blue").Append(foreground).Append(@";\red").Append(grid).Append(@"\green").Append(grid)
+            .Append(@"\blue").Append(grid).Append(@";}\cf1\f0\fs24");
         var segments = new List<LibrarySegment>();
         var number = 0;
         void Boundary() => rtf.Append(@"{\v ").Append(marker).Append('}');
@@ -151,9 +156,11 @@ public sealed partial class MainPage
             {
                 for (var row = 0; row < rows.Length; row++)
                 {
-                    rtf.Append(@"\trowd\trgaph96");
+                    rtf.Append(@"\trowd\trgaph").Append(TableCellPaddingTwips);
                     for (var column = 0; column < rows[row].Length; column++)
-                        rtf.Append(@"\cellx").Append((column + 1) * 2000);
+                        rtf.Append(@"\clbrdrt\brdrs\brdrw15\brdrcf2\clbrdrl\brdrs\brdrw15\brdrcf2")
+                            .Append(@"\clbrdrb\brdrs\brdrw15\brdrcf2\clbrdrr\brdrs\brdrw15\brdrcf2\cellx")
+                            .Append((column + 1) * TableCellWidthTwips);
                     for (var column = 0; column < rows[row].Length; column++)
                     {
                         rtf.Append(@"\pard\sb0\sa0\intbl ");
@@ -319,6 +326,13 @@ public sealed partial class MainPage
 
     private bool ApplyLibraryCanvasEdit(CanvasCommand command, int anchor, int activePosition, nint nativeText)
     {
+        if (command is CanvasCommand.TablePointerMoved or CanvasCommand.TablePointerLeft or CanvasCommand.TablePointerReset)
+        {
+            if (command == CanvasCommand.TablePointerMoved) UpdateTableHover(anchor, activePosition);
+            else if (command == CanvasCommand.TablePointerLeft) ScheduleTableHoverExit();
+            else HideTableHover();
+            return true;
+        }
         var text = Marshal.PtrToStringUni(nativeText) ?? "";
         return DispatchLibraryEdit(command, anchor, activePosition, text);
     }
@@ -613,6 +627,7 @@ public sealed partial class MainPage
 
     private void PlaceLibraryCanvas()
     {
+        if (dialogOpen || libraryMenuOpen) HideTableHover();
         if (libraryEditor == 0 || EditorSurface.XamlRoot is not { Content: { } root } xamlRoot)
             return;
         var origin = EditorSurface.TransformToVisual(root).TransformPoint(new Point(0, 0));
@@ -628,6 +643,7 @@ public sealed partial class MainPage
 
     private void SetLibraryEditLock()
     {
+        if (ReadOnlyNote) HideTableHover();
         const uint setReadOnly = 0x0400 + 31;
         if (libraryEditor != 0)
             SendLibraryMessage(libraryEditor, setReadOnly, ReadOnlyNote ? 1u : 0u, 0);
@@ -642,6 +658,10 @@ public sealed partial class MainPage
 
     private void ReleaseLibraryCanvas()
     {
+        tableMenuTarget = null;
+        if (tableHoverMenuOpen) TableHoverMenu.Hide();
+        tableHoverMenuOpen = false;
+        HideTableHover();
         if (libraryCanvas != 0) CloseLibraryCanvas(libraryCanvas);
         if (libraryEditor != 0) NativeRichEditHost.DestroyWindow(libraryEditor);
         if (libraryModule != 0) NativeLibrary.Free(libraryModule);
@@ -839,6 +859,63 @@ public sealed partial class MainPage
             History(false);
             result.Add("Toolbar formatting, Unicode find, row and column operations, and Rust undo");
 
+            RestoreLibraryCaret("body-after");
+            var hoverSelection = CurrentLibrarySelection();
+            var bottomRight = ToNativePosition(new LibraryPoint("body-table", new Cell(1, 1), 0))!.Value;
+            var hoverPoint = At(bottomRight);
+            SendLibraryMessage(libraryEditor, 0x0200, 0, hoverPoint.MousePosition);
+            RequireCanvas(TableHoverPopup.IsOpen && tableHoverTarget?.Point == new EditorCommandPoint("body-table", new Cell(1, 1)) &&
+                CurrentLibrarySelection() == hoverSelection, "Hover should target B2 while keeping the paragraph selection.");
+            RequireCanvas(HitTestLibraryTable(hoverPoint.X + 1000, hoverPoint.Y, EditorSurface.XamlRoot.RasterizationScale) is null,
+                "The blank area beside the table must not open the menu.");
+            TableHoverMenu.ShowAt(TableHoverButton);
+            var removeRow = TableHoverMenu.Items.OfType<Microsoft.UI.Xaml.Controls.MenuFlyoutItem>()
+                .Single(item => Equals(item.Tag, "table_remove_row"));
+            RequireCanvas(tableHoverMenuOpen && removeRow.IsEnabled, "The table flyout should enable removal from a two-row table.");
+            TableHoverMenu.Hide();
+            await WaitForTableMenuClose();
+            RequireCanvas(CurrentLibrarySelection() == hoverSelection && GetEditorFocus() == libraryEditor,
+                "Dismissing the table menu should restore focus without moving the selection.");
+            SendLibraryMessage(libraryEditor, 0x0200, 0, hoverPoint.MousePosition);
+            TableHoverMenu.ShowAt(TableHoverButton);
+            var removeRowPeer = new Microsoft.UI.Xaml.Automation.Peers.MenuFlyoutItemAutomationPeer(removeRow);
+            ((Microsoft.UI.Xaml.Automation.Provider.IInvokeProvider)removeRowPeer).Invoke();
+            await WaitForTableMenuClose();
+            RequireCanvas(blockData["body-table"].Rows is [{ Length: 2 }] &&
+                blockData["body-table"].Rows![0][0].Text == firstCell &&
+                CurrentLibrarySelection()?.Active.Cell == new Cell(0, 1), "Removing B2's row should focus A2 and keep A1.");
+            var topRight = At(ToNativePosition(new LibraryPoint("body-table", new Cell(0, 1), 0))!.Value);
+            SendLibraryMessage(libraryEditor, 0x0200, 0, topRight.MousePosition);
+            TableHoverMenu.ShowAt(TableHoverButton);
+            var removeColumn = TableHoverMenu.Items.OfType<Microsoft.UI.Xaml.Controls.MenuFlyoutItem>()
+                .Single(item => Equals(item.Tag, "table_remove_column"));
+            RequireCanvas(!removeRow.IsEnabled && removeColumn.IsEnabled, "The final row must be protected.");
+            var removeColumnPeer = new Microsoft.UI.Xaml.Automation.Peers.MenuFlyoutItemAutomationPeer(removeColumn);
+            ((Microsoft.UI.Xaml.Automation.Provider.IInvokeProvider)removeColumnPeer).Invoke();
+            await WaitForTableMenuClose();
+            RequireCanvas(blockData["body-table"].Rows is [[{ Text: firstCell }]] &&
+                CurrentLibrarySelection()?.Active.Cell == new Cell(0, 0), "Removing the last column with neighbors should focus A1.");
+            var onlyCell = At(ToNativePosition(new LibraryPoint("body-table", new Cell(0, 0), 0))!.Value);
+            SendLibraryMessage(libraryEditor, 0x0200, 0, onlyCell.MousePosition);
+            TableHoverMenu.ShowAt(TableHoverButton);
+            RequireCanvas(!removeRow.IsEnabled && !removeColumn.IsEnabled, "A one-cell table must protect its row and column.");
+            TableHoverMenu.Hide();
+            await WaitForTableMenuClose();
+            History(false);
+            History(false);
+            RequireCanvas(blockData["body-table"].Rows![1][1].Text == "B2" && CurrentLibrarySelection() == hoverSelection,
+                "Undo should restore both the row and the selection before hover.");
+            History(true);
+            RequireCanvas(blockData["body-table"].Rows!.Length == 1, "Redo should remove the row again.");
+            History(false);
+            result.Add("Native table hover opens a flyout, preserves selection on dismiss, and removes the pointed row and column with undo and redo");
+
+            async Task WaitForTableMenuClose()
+            {
+                for (var attempt = 0; tableHoverMenuOpen && attempt < 20; attempt++) await Task.Delay(25);
+                RequireCanvas(!tableHoverMenuOpen, "The table flyout did not close.");
+            }
+
             SelectLibraryCanvas(libraryCanvas, afterTable, beforeTable);
             var bookmark = CurrentLibrarySelection();
             SetCurrent(null);
@@ -874,6 +951,12 @@ public sealed partial class MainPage
                 "Inserting a table did not focus its first cell.");
             SendLibraryMessage(libraryEditor, 0x0100, 9, 0);
             RequireCanvas(CurrentLibrarySelection()?.Active.Cell == new Cell(0, 1), "Tab did not navigate from A1 to A2.");
+            var emptyCell = At(ToNativePosition(new LibraryPoint(table, new Cell(0, 1), 0))!.Value);
+            SendLibraryMessage(libraryEditor, 0x0200, 0, (emptyCell with { X = emptyCell.X + 20 }).MousePosition);
+            RequireCanvas(tableHoverTarget?.Point == new EditorCommandPoint(table, new Cell(0, 1)),
+                "The blank interior of an empty cell should still expose its menu.");
+            SendLibraryMessage(libraryEditor, 0x0200, 0, (emptyCell with { X = 1 }).MousePosition);
+            RequireCanvas(!TableHoverPopup.IsOpen, "Moving outside the table should hide the affordance.");
             result.Add("Title to Body, empty checklist exit, indentation and Tab navigation inside a new table");
 
             CreateNote();

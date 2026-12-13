@@ -305,6 +305,27 @@
                         Click="RetryClick" Visibility="Collapsed" />
             </Grid>
             <Grid x:Name="EditorSurface" Grid.Row="1" SizeChanged="EditorSurfaceSizeChanged">
+                <Popup x:Name="TableHoverPopup" HorizontalAlignment="Left" VerticalAlignment="Top"
+                       ShouldConstrainToRootBounds="False">
+                    <Button x:Name="TableHoverButton" Width="24" Height="24" Padding="0"
+                            MinWidth="0" MinHeight="0" AllowFocusOnInteraction="False"
+                            Background="{ThemeResource SolidBackgroundFillColorSecondaryBrush}"
+                            AutomationProperties.Name="Thao tác hàng và cột"
+                            PointerEntered="TableHoverButtonEntered" PointerExited="TableHoverButtonExited">
+                        <FontIcon Glyph="&#xE712;" FontSize="14" />
+                        <Button.Flyout>
+                            <MenuFlyout x:Name="TableHoverMenu" Placement="BottomEdgeAlignedRight"
+                                        ShouldConstrainToRootBounds="False" Opening="TableHoverMenuOpening"
+                                        Closed="TableHoverMenuClosed">
+                                <MenuFlyoutItem Text="Thêm hàng sau" Tag="table_insert_row" Click="TableHoverOperationClick" />
+                                <MenuFlyoutItem Text="Thêm cột sau" Tag="table_insert_column" Click="TableHoverOperationClick" />
+                                <MenuFlyoutSeparator />
+                                <MenuFlyoutItem Text="Xóa hàng" Tag="table_remove_row" Click="TableHoverOperationClick" />
+                                <MenuFlyoutItem Text="Xóa cột" Tag="table_remove_column" Click="TableHoverOperationClick" />
+                            </MenuFlyout>
+                        </Button.Flyout>
+                    </Button>
+                </Popup>
                 <StackPanel x:Name="LockScreen" Visibility="Collapsed" HorizontalAlignment="Center"
                             VerticalAlignment="Center" Spacing="12" MaxWidth="360">
                     <FontIcon Glyph="&#xE72E;" FontSize="32" HorizontalAlignment="Center" />

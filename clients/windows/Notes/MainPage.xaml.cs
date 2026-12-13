@@ -51,7 +51,11 @@ public sealed partial class MainPage : Page
         Report();
     }
 
-    private void EditorSurfaceSizeChanged(object sender, SizeChangedEventArgs args) => PlaceLibraryCanvas();
+    private void EditorSurfaceSizeChanged(object sender, SizeChangedEventArgs args)
+    {
+        HideTableHover();
+        PlaceLibraryCanvas();
+    }
 
     private void Project(EditorUpdate update, bool redo = false)
     {

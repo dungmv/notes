@@ -443,7 +443,7 @@ public sealed partial class MainPage
                 return;
             }
             if (command is CanvasCommand.DeleteBackward or CanvasCommand.DeleteForward &&
-                DeleteEmptyParagraphs(from, to, command, originalSelection)) return;
+                DeleteParagraphBreaks(from, to, command, originalSelection)) return;
             var operations = new List<object>();
             var enter = command == CanvasCommand.Enter;
             if (command == CanvasCommand.SoftEnter || enter && ToLibrarySelection(from, from)?.Active.Cell is not null)
@@ -576,7 +576,7 @@ public sealed partial class MainPage
         return true;
     }
 
-    private bool DeleteEmptyParagraphs(int from, int to, CanvasCommand command, LibrarySelection? before)
+    private bool DeleteParagraphBreaks(int from, int to, CanvasCommand command, LibrarySelection? before)
     {
         // Work in display order. Merging into a bullet would discard the next checkbox's state.
         bool Empty(int index) => index >= 0 && index < librarySegments.Length &&
@@ -593,8 +593,23 @@ public sealed partial class MainPage
             {
                 if (librarySegments[start].Cell is not null || librarySegments[start].Embed ||
                     from != (backwards ? librarySpans[start].Start : librarySpans[start].End)) return false;
-                start += backwards ? -1 : 1;
-                if (!Empty(start)) return false;
+                var adjacent = start + (backwards ? -1 : 1);
+                if (!Empty(adjacent))
+                {
+                    if (adjacent < 0 || adjacent >= librarySegments.Length ||
+                        librarySegments[adjacent].Cell is not null || librarySegments[adjacent].Embed)
+                        return false;
+                    var left = librarySegments[Math.Min(start, adjacent)];
+                    var right = librarySegments[Math.Max(start, adjacent)];
+                    // A sorted checkbox may have a different predecessor in storage.
+                    if (blockData[left.Id].Kind == "checklist" || blockData[right.Id].Kind == "checklist")
+                        return false;
+                    var join = new LibraryPoint(left.Id, null, left.Text!.Length);
+                    CommitLibraryOperations([new { type = "merge_previous", id = right.Id }],
+                        before, new LibrarySelection(join, join));
+                    return true;
+                }
+                start = adjacent;
                 end = start;
                 backwards = !backwards;
             }
@@ -1170,6 +1185,41 @@ public sealed partial class MainPage
                 blockData[heading].Content?.Text == "Đầu" && blockData[original[4]].Content?.Text == "Cuối",
                 "Blank paragraphs returned after reopen");
             result.Add("Blank paragraphs stay deleted after Backspace, undo, selection, Delete and reopen");
+            void VerifyJoin(string prefix, bool backwards, bool emptyTitle = false)
+            {
+                CreateNote();
+                var entry = currentNote!;
+                var pos = librarySpans[0].Start;
+                var input = emptyTitle ? "\rSau" : $"Đầu\r{prefix}\rSau";
+                DispatchLibraryEdit(CanvasCommand.Insert, pos, pos, input);
+                var ids = blockOrder.ToArray();
+                var leftId = ids[^2];
+                var rightId = ids[^1];
+                ApplyBatch([new { type = "format", id = rightId, start = 0, end = 3, style = "italic" }]);
+                RestoreLibraryCaret(backwards ? rightId : leftId, offset: backwards ? 0 : prefix.Length);
+                if (backwards) SendLibraryMessage(libraryEditor, 0x0102, 8, 0);
+                else SendLibraryMessage(libraryEditor, 0x0100, 0x2E, 0);
+                RequireCanvas(CurrentLibrarySelection()?.Active == new LibraryPoint(leftId, null, prefix.Length)
+                    && !blockData.ContainsKey(rightId), $"Caret at join for [{input}], backward={backwards}");
+                History(false);
+                RequireCanvas(blockOrder.SequenceEqual(ids) && blockData[leftId].Content?.Text == prefix &&
+                    blockData[rightId].Content?.Text == "Sau", "Undo restores both paragraphs");
+                History(true);
+                SetCurrent(null);
+                SetCurrent(entry);
+                RequireCanvas(blockOrder.SequenceEqual(ids.SkipLast(1)) &&
+                    blockData[leftId].Content?.Text == prefix + "Sau" &&
+                    blockData[leftId].Content!.Marks.Any(mark => mark.Style == "italic" &&
+                        mark.Start == prefix.Length && mark.End == prefix.Length + 3) &&
+                    (!emptyTitle || blockData[leftId].Style == "title"), "Reopened join preserves text and formatting");
+            }
+            foreach (var backwards in new[] { true, false })
+            {
+                VerifyJoin("Trước😀", backwards);
+                VerifyJoin("   ", backwards);
+                VerifyJoin("", backwards, emptyTitle: true);
+            }
+            result.Add("Backspace and Delete join text, spaces and empty titles with caret, undo, redo and reopen");
             if (Environment.GetCommandLineArgs().Contains("--verify-native-performance"))
                 result.Add(await MeasureNativeEditProjection());
         }

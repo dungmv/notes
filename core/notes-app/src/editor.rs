@@ -136,6 +136,9 @@ pub enum Operation {
         offset: u32,
         new_id: String,
     },
+    RemoveEmptyParagraph {
+        id: String,
+    },
     MergePrevious {
         id: String,
     },
@@ -700,6 +703,7 @@ fn apply_op(blocks: &mut Vec<Block>, doc: &Doc, operation: Operation) -> Result<
         | Operation::Replace { id, .. }
         | Operation::SplitChecklist { id, .. }
         | Operation::SplitParagraph { id, .. }
+        | Operation::RemoveEmptyParagraph { id }
         | Operation::MergePrevious { id }
         | Operation::Indent { id, .. }
         | Operation::Toggle { id }
@@ -840,6 +844,12 @@ fn apply_op(blocks: &mut Vec<Block>, doc: &Doc, operation: Operation) -> Result<
             };
             next.write_text(doc);
             blocks.insert(index + 1, next);
+        }
+        Operation::RemoveEmptyParagraph { .. } => {
+            if blocks.len() == 1 || !blocks[index].content_mut(None)?.text.is_empty() {
+                return Err(EditorError::InvalidTarget);
+            }
+            blocks.remove(index);
         }
         Operation::MergePrevious { .. } => {
             let previous = index.checked_sub(1).ok_or(EditorError::InvalidTarget)?;

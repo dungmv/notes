@@ -442,6 +442,8 @@ public sealed partial class MainPage
                 History(command == CanvasCommand.Redo);
                 return;
             }
+            if (command is CanvasCommand.DeleteBackward or CanvasCommand.DeleteForward &&
+                DeleteEmptyListItems(from, to, command, originalSelection)) return;
             var operations = new List<object>();
             var enter = command == CanvasCommand.Enter;
             if (command == CanvasCommand.SoftEnter || enter && ToLibrarySelection(from, from)?.Active.Cell is not null)
@@ -571,6 +573,52 @@ public sealed partial class MainPage
         if (settling && pendingSyncReload && pending is null)
             DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low,
                 () => Run(ReloadCurrentNotePreservingSelection));
+        return true;
+    }
+
+    private bool DeleteEmptyListItems(int from, int to, CanvasCommand command, LibrarySelection? before)
+    {
+        // Work in display order. Merging into a bullet would discard the next checkbox's state.
+        bool Empty(int index) => index >= 0 && index < librarySegments.Length &&
+            librarySegments[index] is { Cell: null, Text: "", Id: var id } &&
+            (blockData[id].Kind == "checklist" || blockData[id].Style is "bullet" or "numbered" or "dashed");
+
+        var start = Array.FindIndex(librarySpans, span => span.End >= from);
+        if (start < 0) return false;
+        var end = start;
+        var backwards = command == CanvasCommand.DeleteBackward;
+        if (from == to)
+        {
+            if (!Empty(start))
+            {
+                if (librarySegments[start].Cell is not null || librarySegments[start].Embed ||
+                    from != (backwards ? librarySpans[start].Start : librarySpans[start].End)) return false;
+                start += backwards ? -1 : 1;
+                if (!Empty(start)) return false;
+                end = start;
+                backwards = !backwards;
+            }
+        }
+        else
+        {
+            if (from == librarySpans[start].End && !Empty(start)) start++;
+            end = Array.FindLastIndex(librarySpans, span => span.Start <= to);
+            if (end >= 0 && to == librarySpans[end].Start && !Empty(end)) end--;
+            if (start > end) return false;
+            for (var i = start; i <= end; i++)
+                if (!Empty(i)) return false;
+            backwards = false;
+        }
+
+        var next = end + 1;
+        var previous = start - 1;
+        if (previous < 0 && next == librarySegments.Length) return false;
+        var target = previous >= 0 && (backwards || next == librarySegments.Length) ? previous : next;
+        var segment = librarySegments[target];
+        var caret = new LibraryPoint(segment.Id, segment.Cell, target == previous ? segment.Text?.Length ?? 0 : 0);
+        var operations = librarySegments[start..next]
+            .Select(item => new { type = "remove_empty_paragraph", id = item.Id }).ToArray();
+        CommitLibraryOperations(operations, before, new LibrarySelection(caret, caret));
         return true;
     }
 
@@ -1064,6 +1112,39 @@ public sealed partial class MainPage
             RequireCanvas(!blockData["layout-tail"].Checked && librarySegments[^1].Id == nextChecklist,
                 "Undo must restore the checklist state and its display order.");
             result.Add("Native checkbox click, sorted checklist order, and undo retained the original block order");
+            CreateNote();
+            var listNote = currentNote!;
+            var bullet = blockOrder[0];
+            ApplyBatch([
+                new { type = "paragraph_style", id = bullet, style = "bullet", checklist = false },
+                new { type = "replace", id = bullet, start = 0, end = 0, text = "Một" },
+                new { type = "split_paragraph", id = bullet, offset = 3, new_id = "empty1" },
+                new { type = "split_paragraph", id = "empty1", offset = 0, new_id = "empty2" },
+                new { type = "split_paragraph", id = "empty2", offset = 0, new_id = "empty3" },
+                new { type = "split_paragraph", id = "empty3", offset = 0, new_id = "done" },
+                new { type = "paragraph_style", id = "done", style = (string?)null, checklist = true },
+                new { type = "replace", id = "done", start = 0, end = 0, text = "Xong" },
+                new { type = "toggle", id = "done" },
+            ]);
+            RestoreLibraryCaret("done");
+            SendLibraryMessage(libraryEditor, 0x0102, 8, 0);
+            RequireCanvas(!blockData.ContainsKey("empty3") && blockData["done"].Checked, "Backspace before checklist");
+            History(false);
+            RequireCanvas(blockOrder.Count == 5, "Undo empty bullet deletion");
+            RestoreLibraryCaret("empty1");
+            for (var i = 0; i < 3; i++)
+                SendLibraryMessage(libraryEditor, 0x0100, 0x2E, 0);
+            RequireCanvas(blockOrder.SequenceEqual(new[] { bullet, "done" }) && blockData["done"].Checked,
+                "Repeated Delete must stop at the checked item");
+            for (var i = 0; i < 3; i++) History(false);
+            RequireCanvas(blockOrder.Count == 5, "Restore empty items before range deletion");
+            SelectLibraryCanvas(libraryCanvas, librarySpans[1].Start, librarySpans[4].Start);
+            SendLibraryMessage(libraryEditor, 0x0100, 0x2E, 0);
+            SetCurrent(null);
+            SetCurrent(listNote);
+            RequireCanvas(blockOrder.SequenceEqual(new[] { bullet, "done" }) && blockData[bullet].Content?.Text == "Một" &&
+                blockData["done"].Checked && blockData["done"].Content?.Text == "Xong", "Empty bullets returned after reopen");
+            result.Add("Backspace, undo and persistent deletion of three empty bullets before a checked item");
             if (Environment.GetCommandLineArgs().Contains("--verify-native-performance"))
                 result.Add(await MeasureNativeEditProjection());
         }

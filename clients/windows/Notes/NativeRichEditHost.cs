@@ -4,6 +4,34 @@ namespace Notes;
 
 internal static class NativeRichEditHost
 {
+    internal static void BalanceMargins(nint window, uint dpi)
+    {
+        const int scrollWidth = 2; // SM_CXVSCROLL
+        const int style = -16; // GWL_STYLE
+        const int verticalScroll = 0x00200000;
+        const uint setMargins = 0x00D3, getMargins = 0x00D4;
+        const nuint bothMargins = 3;
+        var inset = GetSystemMetricsForDpi(scrollWidth, dpi) + 1; // Include RichEdit's 1px text inset.
+
+        // Wrapping after the first adjustment can toggle the vertical scrollbar.
+        for (var pass = 0; pass < 2; pass++)
+        {
+            var hasScrollBar = (GetWindowLongW(window, style) & verticalScroll) != 0;
+            var margins = inset | ((hasScrollBar ? 1 : inset) << 16);
+            if (SendMessageW(window, getMargins, 0, 0) == margins) break;
+            SendMessageW(window, setMargins, bothMargins, margins);
+        }
+    }
+
+    [DllImport("user32.dll")]
+    private static extern int GetSystemMetricsForDpi(int index, uint dpi);
+
+    [DllImport("user32.dll")]
+    private static extern int GetWindowLongW(nint window, int index);
+
+    [DllImport("user32.dll")]
+    private static extern nint SendMessageW(nint window, uint message, nuint parameter, nint value);
+
     internal static nint CreateVisible(nint parent)
     {
         const uint multiline = 0x0004;

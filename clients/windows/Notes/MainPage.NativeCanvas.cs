@@ -695,6 +695,7 @@ public sealed partial class MainPage
             (int)Math.Round(origin.X * scale), (int)Math.Round(origin.Y * scale),
             (int)Math.Round(EditorSurface.ActualWidth * scale), (int)Math.Round(EditorSurface.ActualHeight * scale),
             noActivate | (dialogOpen || libraryMenuOpen ? hide : show));
+        NativeRichEditHost.BalanceMargins(libraryEditor, GetDpiForWindow(libraryEditor));
     }
 
     private void SetLibraryEditLock()

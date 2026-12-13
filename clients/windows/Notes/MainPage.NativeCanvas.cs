@@ -26,6 +26,7 @@ public sealed partial class MainPage
         Insert, Undo, Redo, DeleteForward, DeleteBackward, ImeStart, ImeCommit, ImeCancel, ImeTrace,
         Copy, Paste, SelectionChanged, Enter, SoftEnter, Tab, BackTab, Shortcut, Cut, OpenLink, ToggleChecklist,
         TablePointerMoved, TablePointerLeft, TablePointerReset,
+        TableResizeHitTest, TableResizeStart, TableResizeMove, TableResizeEnd, TableResizeCancel,
     }
     private sealed record LibraryPoint(string Id, Cell? Cell, int Offset);
     private sealed record LibrarySelection(LibraryPoint Anchor, LibraryPoint Active);
@@ -56,6 +57,7 @@ public sealed partial class MainPage
 
     private bool TryProjectLibraryCanvas()
     {
+        CancelTableResize();
         HideTableHover();
         if (currentNote is null || currentNote.Locked && !IsLockedSession ||
             blockOrder.Count == 0 || offline is null || App.MainWindow is not { } window)
@@ -157,10 +159,14 @@ public sealed partial class MainPage
                 for (var row = 0; row < rows.Length; row++)
                 {
                     rtf.Append(@"\trowd\trgaph").Append(TableCellPaddingTwips);
+                    var right = 0;
                     for (var column = 0; column < rows[row].Length; column++)
+                    {
+                        right += TableColumnWidth(block, column);
                         rtf.Append(@"\clbrdrt\brdrs\brdrw15\brdrcf2\clbrdrl\brdrs\brdrw15\brdrcf2")
                             .Append(@"\clbrdrb\brdrs\brdrw15\brdrcf2\clbrdrr\brdrs\brdrw15\brdrcf2\cellx")
-                            .Append((column + 1) * TableCellWidthTwips);
+                            .Append(right);
+                    }
                     for (var column = 0; column < rows[row].Length; column++)
                     {
                         rtf.Append(@"\pard\sb0\sa0\intbl ");
@@ -326,6 +332,8 @@ public sealed partial class MainPage
 
     private bool ApplyLibraryCanvasEdit(CanvasCommand command, int anchor, int activePosition, nint nativeText)
     {
+        if (command is >= CanvasCommand.TableResizeHitTest and <= CanvasCommand.TableResizeCancel)
+            return HandleTableResize(command, anchor, activePosition);
         if (command is CanvasCommand.TablePointerMoved or CanvasCommand.TablePointerLeft or CanvasCommand.TablePointerReset)
         {
             if (command == CanvasCommand.TablePointerMoved) UpdateTableHover(anchor, activePosition);
@@ -658,6 +666,7 @@ public sealed partial class MainPage
 
     private void ReleaseLibraryCanvas()
     {
+        CancelTableResize();
         tableMenuTarget = null;
         if (tableHoverMenuOpen) TableHoverMenu.Hide();
         tableHoverMenuOpen = false;
@@ -916,11 +925,45 @@ public sealed partial class MainPage
                 RequireCanvas(!tableHoverMenuOpen, "The table flyout did not close.");
             }
 
+            var resizeScale = EditorSurface.XamlRoot.RasterizationScale;
+            var resizeHit = HitTestLibraryTable(hoverPoint.X, hoverPoint.Y, resizeScale)!;
+            var outerEdge = hoverPoint with { X = (int)Math.Round(resizeHit.Right * resizeScale) };
+            var innerEdge = outerEdge with { X = outerEdge.X - (int)Math.Round(TableCellWidthTwips / 15.0 * resizeScale) };
+            var movedEdge = innerEdge with { X = innerEdge.X + (int)Math.Round(32 * resizeScale) };
+            var resizeRevision = revision;
+            SendLibraryMessage(libraryEditor, 0x0201, 1, innerEdge.MousePosition);
+            var guideStart = TableResizeGuidePopup.HorizontalOffset;
+            SendLibraryMessage(libraryEditor, 0x0200, 1, movedEdge.MousePosition);
+            RequireCanvas(TableResizeGuidePopup.IsOpen && TableResizeGuidePopup.HorizontalOffset > guideStart &&
+                revision == resizeRevision, "Dragging a divider should preview without committing.");
+            SendLibraryMessage(libraryEditor, 0x0202, 0, movedEdge.MousePosition);
+            var expectedWidth = TableCellWidthTwips + (int)Math.Round((movedEdge.X - innerEdge.X) * 15.0 / resizeScale);
+            RequireCanvas(!TableResizeGuidePopup.IsOpen && revision == resizeRevision + 1 &&
+                blockData["body-table"].ColumnWidthsTwips is [var resized, TableCellWidthTwips] && resized == expectedWidth &&
+                CurrentLibrarySelection() == hoverSelection && blockData["body-table"].Rows![1][1].Text == "B2",
+                "Dragging the inner divider should resize only A, keep the selection and preserve B2.");
+            var resizedB2 = At(bottomRight);
+            RequireCanvas(resizedB2.X - hoverPoint.X == movedEdge.X - innerEdge.X &&
+                HitTestLibraryTable(resizedB2.X, resizedB2.Y, resizeScale)?.Point.Cell == new Cell(1, 1),
+                "Rich Edit and menu hit testing should both use the saved width.");
+            History(false);
+            RequireCanvas(blockData["body-table"].ColumnWidthsTwips is null, "Undo should restore default widths.");
+            SendLibraryMessage(libraryEditor, 0x0201, 1, outerEdge.MousePosition);
+            RequireCanvas(tableResize?.Target.Point.Cell?.Column == 1, "The outer edge should resize the last column.");
+            SendLibraryMessage(libraryEditor, 0x0100, 27, 0);
+            RequireCanvas(!TableResizeGuidePopup.IsOpen && blockData["body-table"].ColumnWidthsTwips is null,
+                "Escape should cancel the resize.");
+            History(true);
+            RequireCanvas(blockData["body-table"].ColumnWidthsTwips?[0] == expectedWidth, "Redo should restore the custom width.");
+
             SelectLibraryCanvas(libraryCanvas, afterTable, beforeTable);
             var bookmark = CurrentLibrarySelection();
             SetCurrent(null);
             SetCurrent(note);
             RequireCanvas(CurrentLibrarySelection() == bookmark, "Changing notes lost the directed native selection.");
+            RequireCanvas(blockData["body-table"].ColumnWidthsTwips?[0] == expectedWidth,
+                "Reopening the note should keep the resized column width.");
+            result.Add("Native divider drag previews, applies one persistent resize, and supports cancel, undo and redo");
             offline.Apply(revision, [new { type = "replace", id = "link-tail", start = 0, end = 0, text = "Đồng bộ" }], external: true);
             ReloadCurrentNotePreservingSelection();
             RequireCanvas(CurrentLibrarySelection() == bookmark && blockData["link-tail"].Content!.Text == "Đồng bộ",

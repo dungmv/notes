@@ -180,9 +180,44 @@ fn table_op(operation: serde_json::Value) -> Operation {
 
 fn table_rows(editor: &Editor) -> Vec<Vec<RichText>> {
     match &editor.snapshot().blocks[0].kind {
-        BlockKind::Table { rows } => rows.clone(),
+        BlockKind::Table { rows, .. } => rows.clone(),
         _ => panic!("block is not a table"),
     }
+}
+
+#[test]
+fn table_widths_follow_columns_and_survive_reopening() {
+    let mut editor = Editor::open(&table_document()).unwrap();
+    let original = table_rows(&editor);
+    let widths = |editor: &Editor| match &editor.snapshot().blocks[0].kind {
+        BlockKind::Table { column_widths_twips, .. } => column_widths_twips.clone(),
+        _ => panic!("block is not a table"),
+    };
+    let resize = |width_twips| Operation::TableResizeColumn {
+        id: "tbl".into(),
+        column: 0,
+        width_twips,
+    };
+    assert!(apply(&mut editor, vec![resize(599)], false).is_err());
+    apply(&mut editor, vec![resize(2600)], false).unwrap();
+    assert_eq!(widths(&editor), [2600, 2000]);
+    assert_eq!(table_rows(&editor), original);
+    editor.history(1, false).unwrap();
+    assert!(widths(&editor).is_empty());
+    editor.history(2, true).unwrap();
+    apply(
+        &mut editor,
+        vec![
+            Operation::TableMoveColumn { id: "tbl".into(), from: 0, to: 1 },
+            Operation::TableInsertColumn { id: "tbl".into(), after_column: Some(0) },
+            Operation::TableRemoveColumn { id: "tbl".into(), column: 0 },
+        ],
+        false,
+    )
+    .unwrap();
+    let reopened = Editor::from_state(&editor.crdt_state()).unwrap();
+    assert_eq!(widths(&reopened), [2000, 2600]);
+    assert_eq!(table_rows(&reopened)[0][1], original[0][0]);
 }
 
 #[test]
@@ -302,7 +337,7 @@ fn insert_at_creates_table_and_keeps_cell_content() {
     assert!(kinds.contains(&"table"));
     let state = Editor::from_state(&editor.crdt_state()).unwrap();
     let block = state.snapshot().blocks.iter().find(|b| b.id == "new-table").unwrap();
-    let BlockKind::Table { rows } = &block.kind else { panic!("not a table") };
+    let BlockKind::Table { rows, .. } = &block.kind else { panic!("not a table") };
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0][0].text, "A");
 }

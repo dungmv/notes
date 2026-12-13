@@ -53,6 +53,7 @@ public sealed partial class MainPage : Page
 
     private void EditorSurfaceSizeChanged(object sender, SizeChangedEventArgs args)
     {
+        CancelTableResize();
         HideTableHover();
         PlaceLibraryCanvas();
     }

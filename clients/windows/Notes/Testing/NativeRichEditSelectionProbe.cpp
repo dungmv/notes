@@ -858,7 +858,8 @@ enum class CanvasCommand
 {
     Insert, Undo, Redo, DeleteForward, DeleteBackward, ImeStart, ImeCommit, ImeCancel, ImeTrace, Copy, Paste,
     SelectionChanged, Enter, SoftEnter, Tab, BackTab, Shortcut, Cut, OpenLink, ToggleChecklist,
-    TablePointerMoved, TablePointerLeft, TablePointerReset
+    TablePointerMoved, TablePointerLeft, TablePointerReset,
+    TableResizeHitTest, TableResizeStart, TableResizeMove, TableResizeEnd, TableResizeCancel
 };
 using CanvasEdit = BOOL (CALLBACK*)(CanvasCommand command, long anchor, long active, const wchar_t* text);
 
@@ -873,6 +874,7 @@ struct LibraryCanvas
     LPARAM clickStart = 0;
     bool plainClick = false;
     bool trackingTablePointer = false;
+    bool resizingTable = false;
     std::wstring baseline;
     CHARRANGE composingSelection{};
     CHARRANGE draftRange{};
@@ -1114,6 +1116,41 @@ struct LibraryCanvas
         UINT_PTR, DWORD_PTR reference)
     {
         auto& canvas = *reinterpret_cast<LibraryCanvas*>(reference);
+        if (canvas.resizingTable)
+        {
+            const bool moved = message == WM_MOUSEMOVE;
+            if (moved && canvas.edit(CanvasCommand::TableResizeMove, GET_X_LPARAM(position), GET_Y_LPARAM(position), L""))
+                return 0;
+            const bool released = message == WM_LBUTTONUP;
+            if (moved || released || message == WM_CAPTURECHANGED || message == WM_CANCELMODE ||
+                (message == WM_KEYDOWN && key == VK_ESCAPE))
+            {
+                canvas.resizingTable = false;
+                if (GetCapture() == editor) ReleaseCapture();
+                canvas.edit(released ? CanvasCommand::TableResizeEnd : CanvasCommand::TableResizeCancel,
+                    GET_X_LPARAM(position), GET_Y_LPARAM(position), L"");
+                return 0;
+            }
+        }
+        if (message == WM_SETCURSOR && LOWORD(position) == HTCLIENT)
+        {
+            POINT pointer{};
+            if (canvas.resizingTable || (GetCursorPos(&pointer) && ScreenToClient(editor, &pointer) &&
+                canvas.edit(CanvasCommand::TableResizeHitTest, pointer.x, pointer.y, L"")))
+            {
+                SetCursor(LoadCursor(nullptr, IDC_SIZEWE));
+                return TRUE;
+            }
+        }
+        if (message == WM_LBUTTONDOWN && (key & (MK_CONTROL | MK_SHIFT)) == 0 &&
+            canvas.edit(CanvasCommand::TableResizeStart, GET_X_LPARAM(position), GET_Y_LPARAM(position), L""))
+        {
+            canvas.resizingTable = true;
+            SetFocus(editor);
+            SetCapture(editor);
+            SetCursor(LoadCursor(nullptr, IDC_SIZEWE));
+            return 0;
+        }
         if (message == WM_MOUSEMOVE && (key & (MK_LBUTTON | MK_RBUTTON | MK_MBUTTON)) == 0 &&
             !canvas.composing && canvas.pointer.allowShading)
         {

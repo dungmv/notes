@@ -78,7 +78,7 @@ fn export_import_round_trip_keeps_fields() {
     }).collect();
     assert!(kinds.contains(&"checklist"), "{kinds:?}");
     let table = snapshot.blocks.iter().find_map(|block| match &block.kind {
-        BlockKind::Table { rows } => Some(rows),
+        BlockKind::Table { rows, .. } => Some(rows),
         _ => None,
     }).unwrap();
     assert_eq!(table[0][0].text, "🚀 Một");

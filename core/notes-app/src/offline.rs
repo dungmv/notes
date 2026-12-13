@@ -714,7 +714,7 @@ impl Store {
                 BlockKind::Paragraph { content }
                 | BlockKind::Styled { content, .. }
                 | BlockKind::Checklist { content, .. } => remove(&content.text, None),
-                BlockKind::Table { rows } => {
+                BlockKind::Table { rows, .. } => {
                     for (row, cells) in rows.iter().enumerate() {
                         for (column, cell) in cells.iter().enumerate() {
                             remove(&cell.text, Some(Cell { row, column }));
@@ -1168,7 +1168,7 @@ fn plain_text(snapshot: &Snapshot) -> String {
             BlockKind::Paragraph { content }
             | BlockKind::Styled { content, .. }
             | BlockKind::Checklist { content, .. } => lines.push(content.text.as_str()),
-            BlockKind::Table { rows } => {
+            BlockKind::Table { rows, .. } => {
                 lines.extend(rows.iter().flatten().map(|cell| cell.text.as_str()))
             }
             BlockKind::NoteLink {

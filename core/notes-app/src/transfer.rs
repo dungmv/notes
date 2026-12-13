@@ -146,7 +146,7 @@ impl Store {
                     md.push_str(&markdown_rich(content));
                     md.push('\n');
                 }
-                BlockKind::Table { rows } => {
+                BlockKind::Table { rows, .. } => {
                     for (index, row) in rows.iter().enumerate() {
                         md.push_str("| ");
                         md.push_str(
@@ -228,7 +228,7 @@ impl Store {
                         html_rich(content)
                     ));
                 }
-                BlockKind::Table { rows } => {
+                BlockKind::Table { rows, .. } => {
                     html.push_str("<table>\n");
                     for (index, row) in rows.iter().enumerate() {
                         html.push_str("<tr>");
@@ -309,7 +309,7 @@ impl Store {
                     ),
                     90,
                 ),
-                BlockKind::Table { rows } => rows
+                BlockKind::Table { rows, .. } => rows
                     .iter()
                     .flat_map(|row| {
                         wrap_line(
@@ -498,7 +498,13 @@ fn parse_markdown_file(content: &str, source_dir: &Path) -> Result<ParsedFile, O
                 })
             });
             if !rows.is_empty() {
-                blocks.push(Block { id: new_block_id(), kind: BlockKind::Table { rows } });
+                blocks.push(Block {
+                    id: new_block_id(),
+                    kind: BlockKind::Table {
+                        rows,
+                        column_widths_twips: Vec::new(),
+                    },
+                });
             }
         } else {
             let (content, style) = parse_line(trimmed);

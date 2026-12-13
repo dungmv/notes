@@ -73,6 +73,7 @@ Cả hai client dùng chung mô hình tài liệu, hành vi chỉnh sửa CRDT v
 - Chuột phải hoặc **Shift+F10** trên một hàng ghi chú mở các lệnh **Ghim/Bỏ ghim**, **Sửa tag**, **Khóa/Mở khóa/Khóa lại**, **Di chuyển**, **Xuất ghi chú** và **Xóa/Khôi phục** tùy trạng thái của hàng. [Task menu ghi chú Windows](../tasks/windows-note-context-menu.md)
 - Thanh công cụ soạn thảo có một hàng icon `32×32` với chú giải và nhãn trợ năng cho kiểu đoạn, danh sách, checklist, bảng, định dạng chữ, liên kết và hoàn tác/làm lại. **Cài đặt** nằm ở góc phải. Canvas dùng hết vùng nội dung của editor.
 - Rê chuột vào ô bảng để hiện nút `…` mở các lệnh **Thêm hàng sau**, **Thêm cột sau**, **Xóa hàng** và **Xóa cột**. Các lệnh áp dụng cho ô đang trỏ. Nhấn `Esc` để đóng menu và trở về vị trí soạn thảo. Người dùng bàn phím có thể mở menu **Bảng** trên thanh công cụ theo ô đang chọn.
+- Kéo đường phân cách dọc để đổi chiều rộng cột bên trái, hoặc kéo mép phải để đổi chiều rộng toàn bảng. Đường màu nhấn theo vị trí kéo. Thả chuột để lưu, `Esc` để hủy.
 
 ### 3.2. Màn hình chính — Dark Mode & Flyout Cài đặt
 

@@ -12,6 +12,7 @@ public sealed partial class MainPage
     private const int TableCellPaddingTwips = 96;
 
     private sealed record TableHoverTarget(string NoteId, ulong Revision, EditorCommandPoint Point);
+    private sealed record TableHit(EditorCommandPoint Point, double Left, double Right, double CenterY, int FirstSegment);
 
     [StructLayout(LayoutKind.Sequential)]
     private readonly record struct TableRowMetrics(int TextLeft, int Top, int Bottom);
@@ -21,7 +22,7 @@ public sealed partial class MainPage
     private DispatcherQueueTimer? tableHoverExitTimer;
     private bool tableHoverMenuOpen;
 
-    private (EditorCommandPoint Point, double Right, double CenterY)? HitTestLibraryTable(int x, int y, double scale)
+    private TableHit? HitTestLibraryTable(int x, int y, double scale, double edgeTolerance = 0)
     {
         var position = GetLibraryPositionAtPoint(libraryCanvas, x, y);
         var index = Array.FindIndex(librarySpans, span => span.Start <= position && position <= span.End + 1);
@@ -30,38 +31,44 @@ public sealed partial class MainPage
             return null;
 
         var columns = rows[cell.Row].Length;
-        if (!GetLibraryTableRowMetrics(libraryCanvas, index - cell.Column, columns, out var row)) return null;
+        var first = index - cell.Column;
+        if (!GetLibraryTableRowMetrics(libraryCanvas, first, columns, out var row)) return null;
 
         // Rich Edit returns the first text origin, inside the horizontal cell padding.
-        var width = TableCellWidthTwips / 15.0 * scale;
-        var left = row.TextLeft - TableCellPaddingTwips / 15.0 * scale;
-        if (x < left || x >= left + width * columns || y < row.Top || y >= row.Bottom) return null;
+        var left = row.TextLeft / scale - TableCellPaddingTwips / 15.0;
+        var pointer = x / scale;
+        if (pointer < left || y < row.Top || y >= row.Bottom) return null;
 
-        var column = (int)((x - left) / width);
-        return (new EditorCommandPoint(segment.Id, new Cell(cell.Row, column)),
-            (left + width * (column + 1)) / scale, (row.Top + row.Bottom) / (2 * scale));
+        for (var column = 0; column < columns; column++)
+        {
+            var right = left + TableColumnWidth(block, column) / 15.0;
+            if (pointer < right || column == columns - 1 && pointer <= right + edgeTolerance)
+                return new TableHit(new EditorCommandPoint(segment.Id, new Cell(cell.Row, column)),
+                    left, right, (row.Top + row.Bottom) / (2 * scale), first - cell.Row * columns);
+            left = right;
+        }
+        return null;
     }
 
     private void UpdateTableHover(int x, int y)
     {
-        if (tableHoverMenuOpen || libraryCanvas == 0 || dialogOpen || libraryMenuOpen || ReadOnlyNote || IsComposing ||
+        if (tableHoverMenuOpen || tableResize is not null || libraryCanvas == 0 || dialogOpen || libraryMenuOpen || ReadOnlyNote || IsComposing ||
             currentNote is not { } note || EditorSurface.XamlRoot is not { } root)
             return;
 
         var hit = HitTestLibraryTable(x, y, root.RasterizationScale);
-        if (hit is null)
+        if (hit is null || GetTableDivider(hit, x / root.RasterizationScale) is not null)
         {
             HideTableHover();
             return;
         }
 
         tableHoverExitTimer?.Stop();
-        var (point, right, centerY) = hit.Value;
-        tableHoverTarget = new TableHoverTarget(note.Id, revision, point);
+        tableHoverTarget = new TableHoverTarget(note.Id, revision, hit.Point);
         var maxX = Math.Max(0, EditorSurface.ActualWidth - TableHoverButton.Width - 2);
         var maxY = Math.Max(0, EditorSurface.ActualHeight - TableHoverButton.Height);
-        TableHoverPopup.HorizontalOffset = Math.Clamp(right - TableHoverButton.Width - 2, 0, maxX);
-        TableHoverPopup.VerticalOffset = Math.Clamp(centerY - TableHoverButton.Height / 2, 0, maxY);
+        TableHoverPopup.HorizontalOffset = Math.Clamp(hit.Right - TableHoverButton.Width - 2, 0, maxX);
+        TableHoverPopup.VerticalOffset = Math.Clamp(hit.CenterY - TableHoverButton.Height / 2, 0, maxY);
         TableHoverPopup.IsOpen = true;
     }
 

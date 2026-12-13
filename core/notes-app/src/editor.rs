@@ -9,6 +9,8 @@ use yrs::{
 };
 
 pub const FIXTURE: &str = include_str!("../../../fixtures/m0/editor-v1.json");
+const DEFAULT_TABLE_COLUMN_WIDTH: u16 = 2000;
+const TABLE_COLUMN_WIDTH_RANGE: std::ops::RangeInclusive<u16> = 600..=30000;
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct Snapshot {
@@ -41,6 +43,8 @@ pub enum BlockKind {
     },
     Table {
         rows: Vec<Vec<RichText>>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        column_widths_twips: Vec<u16>,
     },
     Image {
         attachment_id: String,
@@ -189,6 +193,11 @@ pub enum Operation {
         id: String,
         from: usize,
         to: usize,
+    },
+    TableResizeColumn {
+        id: String,
+        column: usize,
+        width_twips: u16,
     },
 }
 
@@ -527,8 +536,17 @@ impl Block {
                 content.is_valid()
             }
             BlockKind::Checklist { content, depth, .. } => *depth <= 6 && content.is_valid(),
-            BlockKind::Table { rows } => rows.first().is_some_and(|first| {
+            BlockKind::Table {
+                rows,
+                column_widths_twips,
+            } => rows.first().is_some_and(|first| {
+                let widths_are_valid = column_widths_twips.is_empty()
+                    || (column_widths_twips.len() == first.len()
+                        && column_widths_twips
+                            .iter()
+                            .all(|width| TABLE_COLUMN_WIDTH_RANGE.contains(width)));
                 !first.is_empty()
+                    && widths_are_valid
                     && rows
                         .iter()
                         .all(|row| row.len() == first.len() && row.iter().all(RichText::is_valid))
@@ -546,7 +564,7 @@ impl Block {
                 content.write(doc, &text_key(&self.id, None));
             }
             BlockKind::Image { .. } | BlockKind::NoteLink { .. } => (),
-            BlockKind::Table { rows } => {
+            BlockKind::Table { rows, .. } => {
                 for (row, cells) in rows.iter().enumerate() {
                     for (column, content) in cells.iter().enumerate() {
                         content.write(doc, &text_key(&self.id, Some(Cell { row, column })));
@@ -564,7 +582,7 @@ impl Block {
                 | BlockKind::Styled { content, .. },
                 None,
             ) => Ok(content),
-            (BlockKind::Table { rows }, Some(Cell { row, column })) => rows
+            (BlockKind::Table { rows, .. }, Some(Cell { row, column })) => rows
                 .get_mut(row)
                 .and_then(|cells| cells.get_mut(column))
                 .ok_or(EditorError::InvalidTarget),
@@ -694,7 +712,8 @@ fn apply_op(blocks: &mut Vec<Block>, doc: &Doc, operation: Operation) -> Result<
         | Operation::TableInsertColumn { id, .. }
         | Operation::TableRemoveColumn { id, .. }
         | Operation::TableMoveRow { id, .. }
-        | Operation::TableMoveColumn { id, .. } => id,
+        | Operation::TableMoveColumn { id, .. }
+        | Operation::TableResizeColumn { id, .. } => id,
     };
     let index = blocks
         .iter()
@@ -942,7 +961,7 @@ fn apply_op(blocks: &mut Vec<Block>, doc: &Doc, operation: Operation) -> Result<
             }
         }
         Operation::TableInsertRow { after_row, .. } => {
-            let BlockKind::Table { rows } = &mut blocks[index].kind else {
+            let BlockKind::Table { rows, .. } = &mut blocks[index].kind else {
                 return Err(EditorError::InvalidOperation);
             };
             let columns = rows.first().map(Vec::len).ok_or(EditorError::InvalidTarget)?;
@@ -960,7 +979,7 @@ fn apply_op(blocks: &mut Vec<Block>, doc: &Doc, operation: Operation) -> Result<
             blocks[index].write_text(doc);
         }
         Operation::TableRemoveRow { row, .. } => {
-            let BlockKind::Table { rows } = &mut blocks[index].kind else {
+            let BlockKind::Table { rows, .. } = &mut blocks[index].kind else {
                 return Err(EditorError::InvalidOperation);
             };
             if rows.len() <= 1 || row >= rows.len() {
@@ -970,7 +989,10 @@ fn apply_op(blocks: &mut Vec<Block>, doc: &Doc, operation: Operation) -> Result<
             blocks[index].write_text(doc);
         }
         Operation::TableInsertColumn { after_column, .. } => {
-            let BlockKind::Table { rows } = &mut blocks[index].kind else {
+            let BlockKind::Table {
+                rows,
+                column_widths_twips,
+            } = &mut blocks[index].kind else {
                 return Err(EditorError::InvalidOperation);
             };
             let columns = rows.first().map(Vec::len).ok_or(EditorError::InvalidTarget)?;
@@ -982,10 +1004,16 @@ fn apply_op(blocks: &mut Vec<Block>, doc: &Doc, operation: Operation) -> Result<
             for row in rows.iter_mut() {
                 row.insert(position, RichText::default());
             }
+            if !column_widths_twips.is_empty() {
+                column_widths_twips.insert(position, DEFAULT_TABLE_COLUMN_WIDTH);
+            }
             blocks[index].write_text(doc);
         }
         Operation::TableRemoveColumn { column, .. } => {
-            let BlockKind::Table { rows } = &mut blocks[index].kind else {
+            let BlockKind::Table {
+                rows,
+                column_widths_twips,
+            } = &mut blocks[index].kind else {
                 return Err(EditorError::InvalidOperation);
             };
             let columns = rows.first().map(Vec::len).ok_or(EditorError::InvalidTarget)?;
@@ -995,10 +1023,13 @@ fn apply_op(blocks: &mut Vec<Block>, doc: &Doc, operation: Operation) -> Result<
             for row in rows.iter_mut() {
                 row.remove(column);
             }
+            if !column_widths_twips.is_empty() {
+                column_widths_twips.remove(column);
+            }
             blocks[index].write_text(doc);
         }
         Operation::TableMoveRow { from, to, .. } => {
-            let BlockKind::Table { rows } = &mut blocks[index].kind else {
+            let BlockKind::Table { rows, .. } = &mut blocks[index].kind else {
                 return Err(EditorError::InvalidOperation);
             };
             if from >= rows.len() || to >= rows.len() || from == to {
@@ -1009,7 +1040,10 @@ fn apply_op(blocks: &mut Vec<Block>, doc: &Doc, operation: Operation) -> Result<
             blocks[index].write_text(doc);
         }
         Operation::TableMoveColumn { from, to, .. } => {
-            let BlockKind::Table { rows } = &mut blocks[index].kind else {
+            let BlockKind::Table {
+                rows,
+                column_widths_twips,
+            } = &mut blocks[index].kind else {
                 return Err(EditorError::InvalidOperation);
             };
             let columns = rows.first().map(Vec::len).ok_or(EditorError::InvalidTarget)?;
@@ -1020,7 +1054,33 @@ fn apply_op(blocks: &mut Vec<Block>, doc: &Doc, operation: Operation) -> Result<
                 let cell = row.remove(from);
                 row.insert(to, cell);
             }
+            if !column_widths_twips.is_empty() {
+                let width = column_widths_twips.remove(from);
+                column_widths_twips.insert(to, width);
+            }
             blocks[index].write_text(doc);
+        }
+        Operation::TableResizeColumn {
+            column,
+            width_twips,
+            ..
+        } => {
+            let BlockKind::Table {
+                rows,
+                column_widths_twips,
+            } = &mut blocks[index].kind else {
+                return Err(EditorError::InvalidOperation);
+            };
+            let columns = rows.first().map(Vec::len).ok_or(EditorError::InvalidTarget)?;
+            if column >= columns || !TABLE_COLUMN_WIDTH_RANGE.contains(&width_twips) {
+                return Err(EditorError::InvalidTarget);
+            }
+            if column_widths_twips.is_empty() && width_twips != DEFAULT_TABLE_COLUMN_WIDTH {
+                column_widths_twips.resize(columns, DEFAULT_TABLE_COLUMN_WIDTH);
+            }
+            if let Some(width) = column_widths_twips.get_mut(column) {
+                *width = width_twips;
+            }
         }
     }
     Ok(())

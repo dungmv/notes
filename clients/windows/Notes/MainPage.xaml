@@ -305,6 +305,10 @@
                         Click="RetryClick" Visibility="Collapsed" />
             </Grid>
             <Grid x:Name="EditorSurface" Grid.Row="1" SizeChanged="EditorSurfaceSizeChanged">
+                <Popup x:Name="TableResizeGuidePopup" HorizontalAlignment="Left" VerticalAlignment="Top"
+                       ShouldConstrainToRootBounds="False" IsHitTestVisible="False">
+                    <Border x:Name="TableResizeGuide" Width="2" Background="{ThemeResource AccentFillColorDefaultBrush}" />
+                </Popup>
                 <Popup x:Name="TableHoverPopup" HorizontalAlignment="Left" VerticalAlignment="Top"
                        ShouldConstrainToRootBounds="False">
                     <Button x:Name="TableHoverButton" Width="24" Height="24" Padding="0"

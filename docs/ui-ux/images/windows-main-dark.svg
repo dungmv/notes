@@ -179,13 +179,8 @@
         <text x="874" y="98" font-weight="400">↷</text>
       </g>
 
-      <!-- Right pinned actions: Sync indicator, ... (More), Settings gear (Active) -->
-      <g stroke="#CFCFCF" stroke-width="1.5" fill="none">
-        <path d="M1134 88 A6 6 0 1 1 1128 94" stroke="#60CDFF" stroke-linecap="round"/>
-        <circle cx="1160" cy="93" r="1.3" fill="#E5E5E5"/>
-        <circle cx="1166" cy="93" r="1.3" fill="#E5E5E5"/>
-        <circle cx="1172" cy="93" r="1.3" fill="#E5E5E5"/>
-      </g>
+      <!-- Sync indicator and active Settings gear -->
+      <path d="M1174 88 A6 6 0 1 1 1168 94" stroke="#60CDFF" stroke-width="1.5" fill="none" stroke-linecap="round"/>
       <rect x="1190" y="77" width="32" height="32" rx="5" fill="#353535" stroke="#4D4D4D" stroke-width="1"/>
       <circle cx="1206" cy="93" r="5" fill="none" stroke="#60CDFF" stroke-width="1.6"/>
       <circle cx="1206" cy="93" r="2" fill="#60CDFF"/>
@@ -247,7 +242,7 @@
 
     <!-- ================= OPEN SETTINGS FLYOUT (Anchored top-right) ================= -->
     <g filter="url(#flyoutShadow)" class="font">
-      <rect x="950" y="114" width="272" height="196" rx="9" fill="#2C2C2C" stroke="#474747" stroke-width="1"/>
+      <rect x="950" y="114" width="272" height="236" rx="9" fill="#2C2C2C" stroke="#474747" stroke-width="1"/>
       <text x="968" y="142" fill="#FFFFFF" font-size="14.5" font-weight="600">Cài đặt</text>
 
       <!-- Checkbox: Tự sắp checklist -->
@@ -255,17 +250,20 @@
       <polyline points="971.5,166 974.5,169 980,162.5" fill="none" stroke="#111111" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
       <text x="994" y="171" fill="#E5E5E5" font-size="13.5">Tự sắp checklist</text>
 
+      <rect x="968" y="184" width="116" height="32" rx="5" fill="#383838" stroke="#4E4E4E" stroke-width="1"/>
+      <text x="1026" y="205" fill="#FFFFFF" font-size="13" text-anchor="middle">Nhập ghi chú</text>
+
       <!-- Section: Đồng bộ -->
-      <text x="968" y="204" fill="#FFFFFF" font-size="13.5" font-weight="600">Đồng bộ</text>
-      <text x="968" y="226" fill="#B0B0B0" font-size="12.5">Đã kết nối E2EE · 0 mục chờ đồng bộ</text>
-      <text x="968" y="244" fill="#8E8E8E" font-size="11.5">Lần đồng bộ gần nhất: 09:30</text>
+      <text x="968" y="244" fill="#FFFFFF" font-size="13.5" font-weight="600">Đồng bộ</text>
+      <text x="968" y="266" fill="#B0B0B0" font-size="12.5">Đã kết nối E2EE · 0 mục chờ đồng bộ</text>
+      <text x="968" y="284" fill="#8E8E8E" font-size="11.5">Lần đồng bộ gần nhất: 09:30</text>
 
       <!-- Buttons: Đồng bộ ngay & Tài khoản -->
-      <rect x="968" y="262" width="122" height="32" rx="5" fill="#60CDFF"/>
-      <text x="1029" y="283" fill="#0E1116" font-size="13" font-weight="600" text-anchor="middle">Đồng bộ ngay</text>
+      <rect x="968" y="302" width="122" height="32" rx="5" fill="#60CDFF"/>
+      <text x="1029" y="323" fill="#0E1116" font-size="13" font-weight="600" text-anchor="middle">Đồng bộ ngay</text>
 
-      <rect x="1098" y="262" width="104" height="32" rx="5" fill="#383838" stroke="#4E4E4E" stroke-width="1"/>
-      <text x="1150" y="283" fill="#FFFFFF" font-size="13" font-weight="500" text-anchor="middle">Tài khoản</text>
+      <rect x="1098" y="302" width="104" height="32" rx="5" fill="#383838" stroke="#4E4E4E" stroke-width="1"/>
+      <text x="1150" y="323" fill="#FFFFFF" font-size="13" font-weight="500" text-anchor="middle">Tài khoản</text>
     </g>
   </g>
 </svg>

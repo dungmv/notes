@@ -60,6 +60,50 @@ fn test_db_key() -> String {
 }
 
 #[test]
+fn editing_tags_on_another_note_preserves_the_active_editor() {
+    let temp = tempfile::tempdir().unwrap();
+    let mut client = Client::open(temp.path());
+    let active = client.call(json!({"type":"create_note","folder":"inbox"}));
+    let target = client.call(json!({
+        "type":"create_quick_note",
+        "blocks":[
+            {"id":"title","kind":"paragraph","content":{"text":"📌 #old title #keep",
+                "marks":[{"start":8,"end":13,"style":"bold"}]}},
+            {"id":"table","kind":"table","rows":[[{"text":"table #old"}]]},
+            {"id":"link","kind":"note_link","note_id":active,"label":"link #old"}
+        ]
+    }));
+    let active_snapshot = client.call(json!({"type":"open_note","id":active}));
+    let initial = client.call(json!({"type":"editable_note_tags","id":target}));
+    assert_eq!(initial["tags"], json!(["old", "keep"]));
+    client.call(json!({
+        "type":"set_note_tags","id":target,"revision":initial["revision"],"text":"#keep, #việc"
+    }));
+    assert_eq!(client.call(json!({"type":"tagged_notes","tags":["old"]})), json!([]));
+    let tagged = client.call(json!({"type":"tagged_notes","tags":["việc"]}));
+    assert_eq!(tagged[0]["id"], target);
+
+    let edit = client.call(json!({
+        "type":"apply","batch":{"revision":active_snapshot["revision"],"operations":[{
+            "type":"replace","id":active_snapshot["blocks"][0]["id"],"start":0,"end":0,"text":"Still active"
+        }]}
+    }));
+    assert_eq!(edit["patches"][0]["block"]["content"]["text"], "Still active");
+
+    let snapshot = client.call(json!({"type":"open_note","id":target}));
+    assert_eq!(snapshot["blocks"][0]["content"]["text"], "📌  title #keep");
+    assert_eq!(snapshot["blocks"][0]["content"]["marks"], json!([{"start":4,"end":9,"style":"bold"}]));
+    assert_eq!(snapshot["blocks"][1]["rows"][0][0]["text"], "table ");
+    assert_eq!(snapshot["blocks"][2]["label"], "link ");
+    assert_eq!(snapshot["blocks"][3]["content"]["text"], "#việc");
+    let update = client.call(json!({
+        "type":"set_note_tags","id":target,"revision":snapshot["revision"],"text":"#việc"
+    }));
+    client.call(json!({"type":"history","revision":update["revision"],"redo":false}));
+    assert_eq!(client.call(json!({"type":"editable_note_tags","id":target}))["tags"], json!(["keep","việc"]));
+}
+
+#[test]
 fn folder_deletion_keeps_locked_note_protected_through_ffi() {
     let temp = tempfile::tempdir().unwrap();
     let key = test_db_key();

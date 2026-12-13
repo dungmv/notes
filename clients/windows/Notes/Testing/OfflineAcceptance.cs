@@ -1,6 +1,8 @@
 #if DEBUG
 using System.Text.Json;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation.Peers;
+using Microsoft.UI.Xaml.Automation.Provider;
 using Microsoft.UI.Xaml.Controls;
 
 namespace Notes;
@@ -128,11 +130,11 @@ public sealed partial class MainPage
             Trace(root, "step5-image");
 
             SetCurrent(GetNote(target.Id));
-            DeleteClick(DeleteButton, new RoutedEventArgs());
+            ToggleNoteDeletion(GetNote(target.Id));
             RefreshFolders("trash");
             SetCurrent(GetNote(target.Id));
             Require(currentNote?.Deleted == true && ReadOnlyNote, "WinUI trash and read-only rendering");
-            DeleteClick(DeleteButton, new RoutedEventArgs());
+            ToggleNoteDeletion(GetNote(target.Id));
             Require(GetNote(target.Id).Deleted == false && GetNote(target.Id).FolderId == "inbox",
                 "Restore note to previous folder");
             passed.Add("Soft deletion and restoration on the same stable ID");
@@ -140,6 +142,8 @@ public sealed partial class MainPage
 
             await VerifyNoteSelection();
             passed.Add("Whole-note selection across a table, including empty cells, copy, replace and undo");
+            await VerifyNoteContextMenu();
+            passed.Add("WinUI row menu invokes pin on the target without switching the current editor");
 
             WriteAcceptanceResult(root, passed, null);
         }
@@ -152,6 +156,32 @@ public sealed partial class MainPage
             CloseSession();
             Application.Current.Exit();
         }
+    }
+
+    private async Task VerifyNoteContextMenu()
+    {
+        RefreshFolders("all");
+        CreateNote();
+        var activeId = currentNote!.Id;
+        var targetId = offline!.Call<string>(new { type = "create_note", folder = "inbox" });
+        RefreshNotes();
+        var target = NoteList.Items.Cast<NoteRow>().Single(row => row.Note.Id == targetId);
+        NoteList.ScrollIntoView(target);
+        NoteList.UpdateLayout();
+        var container = NoteList.ContainerFromItem(target) as ListViewItem;
+        var menu = container?.ContextFlyout as MenuFlyout
+            ?? throw new InvalidOperationException("Target row has no context menu.");
+        menu.ShowAt(container);
+        Require(menu.Items.OfType<MenuFlyoutItem>().Select(item => item.Text).SequenceEqual(
+            new[] { "Ghim", "Sửa tag", "Khóa ghi chú", "Di chuyển", "Xuất ghi chú", "Xóa" }),
+            "Context menu reflects an unlocked, unpinned note");
+        var pin = new MenuFlyoutItemAutomationPeer((MenuFlyoutItem)menu.Items[0]);
+        ((IInvokeProvider)pin.GetPattern(PatternInterface.Invoke)).Invoke();
+        for (var attempt = 0; attempt < 20 && !GetNote(targetId).Pinned; attempt++)
+            await Task.Delay(25);
+        menu.Hide();
+        Require(GetNote(targetId).Pinned && currentNote?.Id == activeId && !GetNote(activeId).Pinned,
+            "Pin targets the row where the menu opened");
     }
 
     private async Task VerifyNoteSelection()

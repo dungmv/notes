@@ -70,7 +70,8 @@ Cả hai client dùng chung mô hình tài liệu, hành vi chỉnh sửa CRDT v
 **Điểm cần bám sát khi dựng UI:**
 - **Sidebar Mica tối giản**: Xóa các nút `+ Thư mục`, `+ Smart Folder` và `Đổi tên` ở đầu cột. Nhãn **Thư mục** dùng chung kiểu chữ và căn lề (`BodyStrongTextBlockStyle`) với **Tags** để đồng nhất thị giác và tăng diện tích hiển thị danh sách. Toàn bộ thao tác thư mục (*Thư mục mới*, *Thư mục con mới*, *Smart Folder mới*, *Đổi tên*, *Xóa thư mục*) mở qua **menu chuột phải** (`MenuFlyout`). Mục **Tags** nằm ngay dưới thư mục trong cùng `ScrollViewer` và ẩn khi chưa có tag.
 - **Note List**: Ô tìm kiếm và **nút icon Thêm ghi chú** nằm gọn trên **cùng 1 hàng** ở đầu cột (bỏ nút xóa `✕` bên ngoài và bỏ hàng `+ Ghi chú` riêng; xóa truy vấn dùng nút clear tích hợp bên trong ô nhập khi có văn bản). Mỗi hàng hiển thị tiêu đề 1 dòng, biểu tượng ghim/khóa và **đúng 1 dòng preview** cắt bằng `TextTrimming="CharacterEllipsis"`.
-- **Single-Row Icon Toolbar & Canvas tràn khung**: Một hàng icon `32×32` có `ToolTip` và `AutomationProperties.Name` gồm: *Kiểu đoạn*, *Danh sách*, *Checklist* (`ToggleButton`), *Bảng*, *B / I / U / S*, *Liên kết*, *Hoàn tác*, *Làm lại*; góc phải ghim `…` và *Cài đặt* (`⚙`). Vùng nội dung ghi chú **tràn hết chiều rộng/chiều cao Editor** (bỏ khung card bọc ngoài và padding thừa) giúp văn bản, checklist và bảng tận dụng tối đa không gian màn hình.
+- Chuột phải hoặc **Shift+F10** trên một hàng ghi chú mở các lệnh **Ghim/Bỏ ghim**, **Sửa tag**, **Khóa/Mở khóa/Khóa lại**, **Di chuyển**, **Xuất ghi chú** và **Xóa/Khôi phục** tùy trạng thái của hàng. [Task menu ghi chú Windows](../tasks/windows-note-context-menu.md)
+- Thanh công cụ soạn thảo có một hàng icon `32×32` với chú giải và nhãn trợ năng cho kiểu đoạn, danh sách, checklist, bảng, định dạng chữ, liên kết và hoàn tác/làm lại. **Cài đặt** nằm ở góc phải. Canvas dùng hết vùng nội dung của editor.
 
 ### 3.2. Màn hình chính — Dark Mode & Flyout Cài đặt
 
@@ -78,15 +79,15 @@ Cả hai client dùng chung mô hình tài liệu, hành vi chỉnh sửa CRDT v
 
 **Điểm cần bám sát khi dựng UI:**
 - **Dark Mode Fluent 2**: Sidebar Mica `#202020`, Note List `#272727`, vùng Editor tràn toàn khung `#1E1E1E` (không khung card bọc ngoài) tách nhẹ với thanh công cụ `#232323`, màu nhấn `#60CDFF`.
-- **Flyout Cài đặt (`⚙`)**: Gom tùy chọn *Tự sắp checklist*, trạng thái *Đồng bộ* E2EE cùng hai nút *Đồng bộ ngay* và *Tài khoản* vào một popover gọn ở góc trên phải.
-- **Chỉ báo đồng bộ**: Chỉ hiển thị cạnh menu `…` khi đang đồng bộ, có mục chờ outbox hoặc có lỗi; trạng thái tắt đồng bộ nằm bên trong *Cài đặt*.
+- Flyout **Cài đặt** chứa tùy chọn **Tự sắp checklist**, nút **Nhập ghi chú**, trạng thái đồng bộ E2EE và hai nút **Đồng bộ ngay** và **Tài khoản**.
+- Chỉ báo cạnh **Cài đặt** hiển thị khi đang đồng bộ, có mục chờ hoặc có lỗi. Trạng thái tắt đồng bộ nằm trong **Cài đặt**.
 
 ### 3.3. Các trạng thái quan trọng — Windows Hello, Cửa sổ hẹp (~814px) & Quick Note
 
 ![Windows 11 Key States: Windows Hello, Compact Window, Quick Note](./images/windows-states-light.jpg)
 
 - **Ghi chú khóa (Windows Hello)**: Màn hình khóa đặt giữa vùng editor với nút chính *Mở khóa bằng Windows Hello* và nút phụ *Nhập mật khẩu*.
-- **Cửa sổ hẹp (~814px)**: Vùng icon định dạng bên trái cuộn ngang mượt (`ScrollViewer`), trong khi menu `…` và `Cài đặt` vẫn ghim cố định ở góc phải; danh sách ghi chú giữ preview 1 dòng gọn gàng.
+- Ở cửa sổ hẹp khoảng 814 px, vùng icon định dạng cuộn ngang, **Cài đặt** cố định ở góc phải và danh sách giữ preview một dòng.
 - **Quick Note nổi (`Win+Alt+N`)**: Cửa sổ nổi nhỏ gọn với checklist tương tác và nút tạo ghi chú nhanh.
 
 ---

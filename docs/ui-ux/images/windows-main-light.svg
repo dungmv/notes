@@ -181,12 +181,7 @@
         <text x="870" y="98" font-weight="400">↷</text>
       </g>
 
-      <!-- Right pinned actions: ... (More) and Settings gear -->
-      <rect x="1152" y="77" width="32" height="32" rx="5" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1"/>
-      <circle cx="1162" cy="93" r="1.3" fill="#1F1F1F"/>
-      <circle cx="1168" cy="93" r="1.3" fill="#1F1F1F"/>
-      <circle cx="1174" cy="93" r="1.3" fill="#1F1F1F"/>
-
+      <!-- Settings gear -->
       <rect x="1190" y="77" width="32" height="32" rx="5" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1"/>
       <circle cx="1206" cy="93" r="5" fill="none" stroke="#1F1F1F" stroke-width="1.5"/>
       <circle cx="1206" cy="93" r="1.8" fill="#1F1F1F"/>
@@ -247,16 +242,17 @@
       <text x="546" y="562" fill="#1F1F1F" font-size="14.5">2. Phát hành thử nghiệm nội bộ và đối chiếu E2EE trên macOS &amp; Windows</text>
     </g>
 
-    <!-- ================= RIGHT-CLICK CONTEXT MENU ON FOLDER ================= -->
+    <!-- ================= RIGHT-CLICK CONTEXT MENU ON PINNED NOTE ================= -->
     <g filter="url(#menuShadow)" class="font">
-      <rect x="132" y="232" width="174" height="170" rx="8" fill="#FFFFFF" stroke="#D9DCE1" stroke-width="1"/>
-      <rect x="138" y="238" width="162" height="28" rx="5" fill="#EFF4F9"/>
-      <text x="150" y="257" fill="#1A1A1A" font-size="13" font-weight="500">Thư mục mới</text>
-      <text x="150" y="286" fill="#2B2B2B" font-size="13">Thư mục con mới</text>
-      <text x="150" y="314" fill="#2B2B2B" font-size="13">Smart Folder mới</text>
-      <line x1="142" y1="326" x2="296" y2="326" stroke="#EAECEF" stroke-width="1"/>
-      <text x="150" y="350" fill="#2B2B2B" font-size="13">Đổi tên</text>
-      <text x="150" y="378" fill="#C42B1C" font-size="13">Xóa thư mục</text>
+      <rect x="353" y="180" width="166" height="194" rx="8" fill="#FFFFFF" stroke="#D9DCE1" stroke-width="1"/>
+      <rect x="359" y="186" width="154" height="28" rx="5" fill="#EFF4F9"/>
+      <text x="371" y="205" fill="#1A1A1A" font-size="13" font-weight="500">Bỏ ghim</text>
+      <text x="371" y="234" fill="#2B2B2B" font-size="13">Sửa tag</text>
+      <text x="371" y="262" fill="#2B2B2B" font-size="13">Khóa ghi chú</text>
+      <text x="371" y="290" fill="#2B2B2B" font-size="13">Di chuyển</text>
+      <text x="371" y="318" fill="#2B2B2B" font-size="13">Xuất ghi chú</text>
+      <line x1="363" y1="329" x2="509" y2="329" stroke="#EAECEF" stroke-width="1"/>
+      <text x="371" y="352" fill="#2B2B2B" font-size="13">Xóa</text>
     </g>
   </g>
 </svg>

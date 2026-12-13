@@ -44,6 +44,8 @@ enum Request {
     },
     TagsList,
     TaggedNotes { tags: Vec<String> },
+    EditableNoteTags { id: String },
+    SetNoteTags { id: String, revision: u64, text: String },
     ExportNote {
         id: String,
         format: String,
@@ -212,6 +214,18 @@ impl OfflineSession {
             Request::SmartFolderNotes { id } => to_value(store.smart_folder_notes(&id)?),
             Request::TagsList => to_value(store.tags()?),
             Request::TaggedNotes { tags } => to_value(store.tagged_notes(&tags)?),
+            Request::EditableNoteTags { id } => {
+                let (revision, tags) = store.editable_note_tags(&id)?;
+                Ok(serde_json::json!({ "revision": revision, "tags": tags }))
+            }
+            Request::SetNoteTags { id, revision, text } => {
+                if let Some(note) = self.note.as_mut().filter(|note| note.id() == id) {
+                    to_value(store.set_note_tags(note, revision, &text)?)
+                } else {
+                    let mut note = store.open_note(&id)?;
+                    to_value(store.set_note_tags(&mut note, revision, &text)?)
+                }
+            }
             Request::ExportNote { id, format, dir } => {
                 let path = match format.as_str() {
                     "markdown" => store.export_markdown(&id, Path::new(&dir))?,

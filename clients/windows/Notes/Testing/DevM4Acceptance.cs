@@ -116,7 +116,7 @@ public sealed partial class MainPage
                 "Unlocked session restores editor");
             Require(ReadNativeTestField("m4-table", new Cell(0, 1)) == "bí mật ô bảng",
                 "Unlocked table content readable");
-            RelockClick(RelockButton, new RoutedEventArgs());
+            LockAllLocked();
             Require(GetNote(note.Id).Locked, "Relocked from UI");
             SetCurrent(GetNote(note.Id));
             await UnlockWith("m4-pass");

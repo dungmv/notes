@@ -107,6 +107,14 @@ pub struct Cell {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Operation {
+    AppendParagraph {
+        id: String,
+        text: String,
+    },
+    SetNoteLinkLabel {
+        id: String,
+        label: String,
+    },
     Replace {
         id: String,
         cell: Option<Cell>,
@@ -654,8 +662,24 @@ fn project(doc: &Doc, key: &str) -> RichText {
 }
 
 fn apply_op(blocks: &mut Vec<Block>, doc: &Doc, operation: Operation) -> Result<(), EditorError> {
+    if let Operation::AppendParagraph { id, text } = operation {
+        if id.is_empty() || blocks.iter().any(|block| block.id == id) {
+            return Err(EditorError::InvalidOperation);
+        }
+        let block = Block {
+            id,
+            kind: BlockKind::Paragraph {
+                content: RichText { text, marks: vec![] },
+            },
+        };
+        block.write_text(doc);
+        blocks.push(block);
+        return Ok(());
+    }
     let id = match &operation {
-        Operation::Replace { id, .. }
+        Operation::AppendParagraph { .. } => unreachable!(),
+        Operation::SetNoteLinkLabel { id, .. }
+        | Operation::Replace { id, .. }
         | Operation::SplitChecklist { id, .. }
         | Operation::SplitParagraph { id, .. }
         | Operation::MergePrevious { id }
@@ -677,6 +701,13 @@ fn apply_op(blocks: &mut Vec<Block>, doc: &Doc, operation: Operation) -> Result<
         .position(|block| &block.id == id)
         .ok_or(EditorError::InvalidTarget)?;
     match operation {
+        Operation::AppendParagraph { .. } => unreachable!(),
+        Operation::SetNoteLinkLabel { label, .. } => {
+            let BlockKind::NoteLink { label: current, .. } = &mut blocks[index].kind else {
+                return Err(EditorError::InvalidTarget);
+            };
+            *current = Some(label);
+        }
         Operation::Replace {
             id,
             cell,

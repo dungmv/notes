@@ -1,5 +1,6 @@
 use crate::editor::{
-    Batch, Block, BlockKind, Editor, EditorError, EditorUpdate, Operation, Snapshot, encode_state,
+    Batch, Block, BlockKind, Cell, Editor, EditorError, EditorUpdate, Operation, Snapshot,
+    encode_state,
 };
 use locked::LockedSession;
 use notes_crypto::notelock::LockedAttachment;
@@ -34,6 +35,8 @@ pub enum OfflineError {
     Missing,
     #[error("Tên hoặc thao tác không hợp lệ")]
     Invalid,
+    #[error("Tag chỉ dùng chữ, số, dấu gạch ngang hoặc gạch dưới")]
+    InvalidTag,
     #[error("Ghi chú đang ở trạng thái khóa")]
     NoteLocked,
     #[error("Mật khẩu khóa không đúng")]
@@ -642,6 +645,108 @@ impl Store {
             })
     }
 
+    pub fn editable_note_tags(&self, id: &str) -> Result<(u64, Vec<String>), OfflineError> {
+        let note = self.open_note(id)?;
+        let snapshot = note.snapshot();
+        Ok((snapshot.revision, extract_tags(&plain_text(snapshot))))
+    }
+
+    pub fn set_note_tags(
+        &mut self,
+        note: &mut NoteEditor,
+        revision: u64,
+        input: &str,
+    ) -> Result<EditorUpdate, OfflineError> {
+        if self.note(note.id())?.deleted {
+            return Err(OfflineError::Missing);
+        }
+        let snapshot = note.snapshot();
+        if revision != snapshot.revision {
+            return Err(EditorError::StaleRevision.into());
+        }
+        let mut tags = Vec::new();
+        for word in input.split(|ch: char| ch.is_whitespace() || ch == ',') {
+            let tag = word.strip_prefix('#').unwrap_or(word);
+            if word.is_empty() {
+                continue;
+            }
+            if tag.is_empty() || !tag.chars().all(is_tag_char) {
+                return Err(OfflineError::InvalidTag);
+            }
+            if !tags.contains(&tag) {
+                tags.push(tag);
+            }
+        }
+
+        let existing = extract_tags(&plain_text(snapshot));
+        let added = tags
+            .iter()
+            .filter(|tag| !existing.iter().any(|old| old == **tag))
+            .map(|tag| format!("#{tag}"))
+            .collect::<Vec<_>>()
+            .join(" ");
+        let mut operations = Vec::new();
+        for block in &snapshot.blocks {
+            let mut remove = |text: &str, cell| {
+                let mut ranges = Vec::new();
+                let mut byte_offset = 0;
+                let mut utf16_offset = 0;
+                for (range, tag) in tag_ranges(text) {
+                    if !tags.contains(&tag) {
+                        let start = utf16_offset
+                            + text[byte_offset..range.start].encode_utf16().count() as u32;
+                        let end = start + text[range.clone()].encode_utf16().count() as u32;
+                        ranges.push((start, end));
+                        byte_offset = range.end;
+                        utf16_offset = end;
+                    }
+                }
+                // Reverse order keeps the remaining UTF-16 offsets valid.
+                operations.extend(ranges.into_iter().rev().map(|(start, end)| Operation::Replace {
+                    id: block.id.clone(),
+                    cell,
+                    start,
+                    end,
+                    text: String::new(),
+                }));
+            };
+            match &block.kind {
+                BlockKind::Paragraph { content }
+                | BlockKind::Styled { content, .. }
+                | BlockKind::Checklist { content, .. } => remove(&content.text, None),
+                BlockKind::Table { rows } => {
+                    for (row, cells) in rows.iter().enumerate() {
+                        for (column, cell) in cells.iter().enumerate() {
+                            remove(&cell.text, Some(Cell { row, column }));
+                        }
+                    }
+                }
+                BlockKind::NoteLink { label: Some(label), .. } => {
+                    let mut edited = label.clone();
+                    for (range, tag) in tag_ranges(label).collect::<Vec<_>>().into_iter().rev() {
+                        if !tags.contains(&tag) {
+                            edited.replace_range(range, "");
+                        }
+                    }
+                    if edited != *label {
+                        operations.push(Operation::SetNoteLinkLabel {
+                            id: block.id.clone(),
+                            label: edited,
+                        });
+                    }
+                }
+                _ => (),
+            }
+        }
+        if !added.is_empty() {
+            operations.push(Operation::AppendParagraph {
+                id: new_id(),
+                text: added,
+            });
+        }
+        self.apply(note, Batch { revision, operations, external: false })
+    }
+
     pub fn history(
         &mut self,
         note: &mut NoteEditor,
@@ -1096,21 +1201,35 @@ fn reindex(tx: &Transaction<'_>, id: &str) -> Result<(), OfflineError> {
     Ok(())
 }
 
+fn is_tag_char(ch: char) -> bool {
+    ch.is_alphanumeric() || matches!(ch, '_' | '-')
+}
+
+fn tag_ranges(text: &str) -> impl Iterator<Item = (std::ops::Range<usize>, &str)> {
+    let mut offset = 0;
+    text.split_inclusive(|ch: char| {
+        ch.is_whitespace() || matches!(ch, ',' | ';' | '.' | '!' | '?' | '(' | ')' | '"')
+    })
+    .filter_map(move |word| {
+        let start = offset;
+        offset += word.len();
+        let rest = word.strip_prefix('#')?;
+        let length = rest
+            .chars()
+            .take_while(|&ch| is_tag_char(ch))
+            .map(char::len_utf8)
+            .sum::<usize>();
+        (length > 0).then_some((start..start + 1 + length, &rest[..length]))
+    })
+}
+
 /// Trích xuất tag inline `#từ-khóa` (Unicode) từ văn bản thuần của ghi chú.
 fn extract_tags(text: &str) -> Vec<String> {
-    let mut tags: Vec<String> = Vec::new();
-    for word in text.split(|ch: char| {
-        ch.is_whitespace() || matches!(ch, ',' | ';' | '.' | '!' | '?' | '(' | ')' | '"')
-    }) {
-        let Some(rest) = word.strip_prefix('#') else {
-            continue;
-        };
-        let tag: String = rest
-            .chars()
-            .take_while(|ch| ch.is_alphanumeric() || *ch == '_' || *ch == '-')
-            .collect();
-        if !tag.is_empty() && !tags.contains(&tag) {
-            tags.push(tag);
+    let mut tags = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for (_, tag) in tag_ranges(text) {
+        if seen.insert(tag) {
+            tags.push(tag.to_owned());
         }
     }
     tags

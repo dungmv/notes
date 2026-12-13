@@ -259,6 +259,8 @@ public sealed partial class MainPage
             note.Locked == currentNote.Locked) return;
         if (currentNote is { } previousNote && CurrentLibrarySelection() is { } previousSelection)
             savedLibrarySelections[previousNote.Id] = previousSelection;
+        if (lockedSessionNoteId is { } unlockedId)
+            offline!.Call(new { type = "relock_note", id = unlockedId });
         if (note?.Id != currentNote?.Id) noteOrderBeforeEditing = null;
         currentNote = note;
         lastMatch = null;
@@ -267,9 +269,6 @@ public sealed partial class MainPage
         {
             ShowLockScreen(note);
             SetEditLock();
-            MoveButton.IsEnabled = note.Deleted == false;
-            DeleteButton.IsEnabled = true;
-            DeleteButton.Text = note.Deleted ? "Khôi phục" : "Xóa";
             Report();
             return;
         }
@@ -285,9 +284,6 @@ public sealed partial class MainPage
                 NativeRichEditHost.SetFocus(libraryEditor);
         }
         SetEditLock();
-        MoveButton.IsEnabled = note?.Deleted == false;
-        DeleteButton.IsEnabled = note is not null;
-        DeleteButton.Text = note?.Deleted == true ? "Khôi phục" : "Xóa";
         Report();
     }
 
@@ -340,6 +336,71 @@ public sealed partial class MainPage
         });
     }
 
+    private void NoteContainerChanging(ListViewBase sender, ContainerContentChangingEventArgs args)
+    {
+        if (args.InRecycleQueue)
+        {
+            args.ItemContainer.ContextFlyout = null;
+            return;
+        }
+
+        var row = (NoteRow)args.Item;
+        var menu = new MenuFlyout();
+        menu.Opening += (_, _) =>
+        {
+            menu.Items.Clear();
+            var note = row.Note;
+            if (!note.Deleted)
+            {
+                AddMenuCommand(menu, note.Pinned ? "Bỏ ghim" : "Ghim", (_, _) => Run(() => ToggleNotePin(note)));
+                if (!note.Locked)
+                    AddMenuCommand(menu, "Sửa tag", async (_, _) => await EditNoteTags(note));
+            }
+            if (note.Locked)
+            {
+                if (lockedSessionNoteId == note.Id)
+                    AddMenuCommand(menu, "Khóa lại", (_, _) => Run(() =>
+                    {
+                        if (TryCloseEditor()) LockAllLocked();
+                    }));
+                else
+                    AddMenuCommand(menu, "Mở khóa ghi chú", (_, _) => Run(() => FocusNoteUnlock(note)));
+            }
+            else if (!note.Deleted)
+            {
+                AddMenuCommand(menu, "Khóa ghi chú", async (_, _) => await LockNote(note));
+            }
+            if (!note.Deleted)
+                AddMenuCommand(menu, "Di chuyển", async (_, _) => await MoveNote(note));
+            if (!note.Locked)
+                AddMenuCommand(menu, "Xuất ghi chú", async (_, _) => await ExportNote(note));
+            if (menu.Items.Count > 0) menu.Items.Add(new MenuFlyoutSeparator());
+            AddMenuCommand(menu, note.Deleted ? "Khôi phục" : "Xóa",
+                (_, _) => Run(() => ToggleNoteDeletion(note)));
+        };
+        args.ItemContainer.ContextFlyout = menu;
+    }
+
+    private void ToggleNotePin(NoteItem note)
+    {
+        if (offline is null || !TryCloseEditor()) return;
+        offline.Call(new { type = "set_pinned", id = note.Id, pinned = !note.Pinned });
+        if (currentNote?.Id == note.Id)
+        {
+            currentNote = GetNote(note.Id);
+            if (noteOrderBeforeEditing?.Id == note.Id) noteOrderBeforeEditing = null;
+        }
+        RefreshNotes();
+    }
+
+    private void FocusNoteUnlock(NoteItem note)
+    {
+        if (!TryCloseEditor()) return;
+        SetCurrent(note);
+        RefreshNotes();
+        LockPassphrase.Focus(FocusState.Programmatic);
+    }
+
     private void FolderContainerChanging(ListViewBase sender, ContainerContentChangingEventArgs args)
     {
         if (args.InRecycleQueue)
@@ -350,20 +411,20 @@ public sealed partial class MainPage
 
         var folder = (FolderItem)args.Item;
         var menu = new MenuFlyout();
-        AddFolderCommand(menu, "Thư mục mới", CreateFolderClick);
+        AddMenuCommand(menu, "Thư mục mới", CreateFolderClick);
         if (folder.Kind == "normal" && !folder.IsSmartFolder)
-            AddFolderCommand(menu, "Thư mục con mới", async (_, _) => await EditFolderName(parent: folder));
-        AddFolderCommand(menu, "Smart Folder mới", CreateSmartFolderClick);
+            AddMenuCommand(menu, "Thư mục con mới", async (_, _) => await EditFolderName(parent: folder));
+        AddMenuCommand(menu, "Smart Folder mới", CreateSmartFolderClick);
         if (folder.Kind == "normal")
         {
-            AddFolderCommand(menu, "Đổi tên", async (_, _) => await EditFolderName(folder));
+            AddMenuCommand(menu, "Đổi tên", async (_, _) => await EditFolderName(folder));
             menu.Items.Add(new MenuFlyoutSeparator());
-            AddFolderCommand(menu, "Xóa thư mục", async (_, _) => await ConfirmFolderDeletion(folder));
+            AddMenuCommand(menu, "Xóa thư mục", async (_, _) => await ConfirmFolderDeletion(folder));
         }
         args.ItemContainer.ContextFlyout = menu;
     }
 
-    private static void AddFolderCommand(MenuFlyout menu, string text, RoutedEventHandler handler)
+    private static void AddMenuCommand(MenuFlyout menu, string text, RoutedEventHandler handler)
     {
         var item = new MenuFlyoutItem { Text = text };
         item.Click += handler;
@@ -443,9 +504,9 @@ public sealed partial class MainPage
 
     private NoteItem GetNote(string id) => offline!.Call<NoteItem>(new { type = "note", id });
 
-    private async void MoveClick(object sender, RoutedEventArgs args)
+    private async Task MoveNote(NoteItem note)
     {
-        if (currentNote is not { Deleted: false } note || !TryCloseEditor()) return;
+        if (offline is null || note.Deleted || !TryCloseEditor()) return;
         await RunDialog(async () =>
         {
             var list = new ComboBox
@@ -456,22 +517,25 @@ public sealed partial class MainPage
             };
             if (await Dialog("Di chuyển ghi chú", list, "Di chuyển").ShowAsync() != ContentDialogResult.Primary ||
                 list.SelectedItem is not FolderItem target) return;
-            offline!.Call(new { type = "move_note", id = note.Id, folder = target.Id });
-            GlobalSearch.Text = "";
-            RefreshFolders(target.Id);
-            currentNote = GetNote(note.Id);
+            offline.Call(new { type = "move_note", id = note.Id, folder = target.Id });
+            if (currentNote?.Id == note.Id)
+            {
+                GlobalSearch.Text = "";
+                RefreshFolders(target.Id);
+                currentNote = GetNote(note.Id);
+            }
             RefreshNotes();
             Report();
         });
     }
 
-    private void DeleteClick(object sender, RoutedEventArgs args) => Run(() =>
+    private void ToggleNoteDeletion(NoteItem note)
     {
-        if (currentNote is not { } note || !TryCloseEditor()) return;
-        offline!.Call(new { type = "set_deleted", id = note.Id, deleted = !note.Deleted });
-        SetCurrent(null);
+        if (offline is null || !TryCloseEditor()) return;
+        offline.Call(new { type = "set_deleted", id = note.Id, deleted = !note.Deleted });
+        if (currentNote?.Id == note.Id) SetCurrent(null);
         RefreshNotes();
-    });
+    }
 
     private void ChecklistSortClick(object sender, RoutedEventArgs args) => Run(() =>
     {
@@ -874,6 +938,46 @@ public sealed partial class MainPage
         public override string ToString() => $"#{Tag} ({Notes})";
     }
 
+    private sealed record EditableTags(ulong Revision, string[] Tags);
+
+    private async Task EditNoteTags(NoteItem note)
+    {
+        if (offline is null || note.Locked || note.Deleted || !TryCloseEditor()) return;
+        await RunDialog(async () =>
+        {
+            var current = offline.Call<EditableTags>(new { type = "editable_note_tags", id = note.Id });
+            var input = new TextBox
+            {
+                Header = "Tag cách nhau bằng dấu cách hoặc dấu phẩy",
+                Text = string.Join(" ", current.Tags.Select(tag => $"#{tag}")),
+                PlaceholderText = "#cong-viec #du-an",
+                TextWrapping = TextWrapping.Wrap,
+            };
+            var dialog = Dialog("Sửa tag", input, "Lưu");
+            EditorUpdate? update = null;
+            dialog.PrimaryButtonClick += (_, args) =>
+            {
+                try
+                {
+                    update = offline.Call<EditorUpdate>(new
+                    {
+                        type = "set_note_tags", id = note.Id, revision = current.Revision, text = input.Text,
+                    });
+                }
+                catch (InvalidOperationException error)
+                {
+                    args.Cancel = true;
+                    input.Header = error.Message;
+                    input.Focus(FocusState.Programmatic);
+                }
+            };
+            if (await dialog.ShowAsync() != ContentDialogResult.Primary || update is null) return;
+            if (currentNote?.Id == note.Id) Project(update);
+            RefreshNotes();
+            Report("Đã lưu tag.");
+        });
+    }
+
     private void RefreshTags(string query)
     {
         var tags = offline!.Call<TagCountDto[]>(new { type = "tags_list" });
@@ -907,9 +1011,9 @@ public sealed partial class MainPage
         return folder?.Path;
     }
 
-    private async void ExportClick(object sender, RoutedEventArgs args)
+    private async Task ExportNote(NoteItem note)
     {
-        if (offline is null || currentNote is not { } note || note.Locked) return;
+        if (offline is null || note.Locked || !TryCloseEditor()) return;
         await RunDialog(async () =>
         {
             var format = new ComboBox
@@ -930,7 +1034,8 @@ public sealed partial class MainPage
 
     private async void ImportClick(object sender, RoutedEventArgs args)
     {
-        if (offline is null) return;
+        if (offline is null || !TryCloseEditor()) return;
+        SettingsFlyout.Hide();
         await RunDialog(async () =>
         {
             var format = new ComboBox
@@ -964,7 +1069,6 @@ public sealed partial class MainPage
         LockPassphrase.Password = "";
         LockPassphrase.IsEnabled = true;
         UnlockButton.IsEnabled = true;
-        RelockButton.Visibility = Visibility.Collapsed;
         LockHint.Visibility = Visibility.Collapsed;
         LockHint.Text = "";
         try
@@ -976,7 +1080,7 @@ public sealed partial class MainPage
             }
         }
         catch (Exception) { /* gợi ý chỉ mang tính phụ trợ */ }
-        _ = ShowHelloUnlockAsync();
+        _ = ShowHelloUnlockAsync(note.Id);
         Report("Ghi chú đang khóa.");
     }
 
@@ -984,21 +1088,21 @@ public sealed partial class MainPage
     {
         LockScreen.Visibility = Visibility.Collapsed;
         LockPassphrase.Password = "";
-        RelockButton.Visibility = Visibility.Collapsed;
     }
 
-    private async Task ShowHelloUnlockAsync()
+    private async Task ShowHelloUnlockAsync(string noteId)
     {
         HelloUnlockButton.Visibility = Visibility.Collapsed;
         if (dataRoot is null) return;
         var remembered = await HelloUnlockStore.LoadAsync(dataRoot);
-        if (remembered is not null && await HelloUnlock.IsAvailableAsync())
+        if (remembered is not null && await HelloUnlock.IsAvailableAsync() &&
+            currentNote?.Id == noteId && LockScreen.Visibility == Visibility.Visible)
             HelloUnlockButton.Visibility = Visibility.Visible;
     }
 
-    private async void LockClick(object sender, RoutedEventArgs args)
+    private async Task LockNote(NoteItem note)
     {
-        if (offline is null || currentNote is not { Deleted: false, Locked: false } note || !TryCloseEditor()) return;
+        if (offline is null || note.Deleted || note.Locked || !TryCloseEditor()) return;
         if (!lockSupported)
         {
             Report("Kho dữ liệu chưa hỗ trợ khóa ghi chú (cần SQLCipher).");
@@ -1021,13 +1125,18 @@ public sealed partial class MainPage
             if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
             offline.Call(new { type = "lock_note", id = note.Id, passphrase = passphrase.Password,
                 hint = string.IsNullOrWhiteSpace(hint.Text) ? null : hint.Text.Trim() });
-            if (hello.IsChecked == true && await HelloUnlock.IsAvailableAsync())
-                await HelloUnlockStore.SaveAsync(dataRoot!, passphrase.Password);
-            else
-                await HelloUnlockStore.DeleteAsync(dataRoot!);
-            var locked = GetNote(note.Id);
-            RefreshNotes();
-            SetCurrent(locked);
+            try
+            {
+                if (hello.IsChecked == true && await HelloUnlock.IsAvailableAsync())
+                    await HelloUnlockStore.SaveAsync(dataRoot!, passphrase.Password);
+                else
+                    await HelloUnlockStore.DeleteAsync(dataRoot!);
+            }
+            finally
+            {
+                if (currentNote?.Id == note.Id) SetCurrent(GetNote(note.Id));
+                RefreshNotes();
+            }
             Report("Ghi chú đã được khóa.");
         });
     }
@@ -1037,13 +1146,14 @@ public sealed partial class MainPage
 
     private async void HelloUnlockClick(object sender, RoutedEventArgs args)
     {
-        if (dataRoot is null) return;
+        if (dataRoot is null || currentNote is not { } note) return;
         if (!await HelloUnlock.ConsentAsync("Mở khóa ghi chú trong Notes"))
         {
             Report("Windows Hello không xác nhận được. Hãy dùng mật khẩu khóa.");
             return;
         }
         var passphrase = await HelloUnlockStore.LoadAsync(dataRoot);
+        if (currentNote?.Id != note.Id || LockScreen.Visibility != Visibility.Visible) return;
         if (passphrase is null)
         {
             Report("Không đọc được mật khẩu đã nhớ cho Windows Hello.");
@@ -1067,7 +1177,6 @@ public sealed partial class MainPage
             lockedSessionNoteId = note.Id;
             ShowSnapshot(snapshot);
             FocusEditor();
-            RelockButton.Visibility = Visibility.Visible;
             Report("Ghi chú đã mở khóa cho phiên này.");
             ResetAutoLock();
         }
@@ -1084,8 +1193,6 @@ public sealed partial class MainPage
             Run(() => _ = UnlockWith(LockPassphrase.Password));
         }
     }
-
-    private void RelockClick(object sender, RoutedEventArgs args) => Run(LockAllLocked);
 
     /// Khóa lại mọi phiên mở: bỏ NLK và plaintext khỏi bộ nhớ của core.
     internal void LockAllLocked()

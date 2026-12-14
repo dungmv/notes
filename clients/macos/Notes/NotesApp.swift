@@ -77,6 +77,10 @@ struct NotesApp: App {
                         .disabled(libraryCommands?.newNote == nil)
                     Button("Quick Note", action: delegate.quickNote)
                         .keyboardShortcut("n", modifiers: [.command, .shift])
+                    Menu("Nhập thư mục") {
+                        Button("Markdown") { libraryCommands?.importNotes?("markdown") }
+                        Button("Apple Notes HTML") { libraryCommands?.importNotes?("apple_html") }
+                    }.disabled(libraryCommands?.importNotes == nil)
                 }
             }
             CommandGroup(replacing: .undoRedo) {

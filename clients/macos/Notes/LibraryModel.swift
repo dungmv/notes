@@ -115,7 +115,7 @@ final class LibraryModel: ObservableObject {
     let root: URL
     private let keychain: LibraryKeychain
     private var session: DesktopSession?
-    private var revision: UInt64 = 0
+    private(set) var revision: UInt64 = 0
     private var pendingSave: (@MainActor () throws -> Void)?
     private var credentials: SyncCredentials?
     private var imageCache: [String: NSImage] = [:]
@@ -385,13 +385,38 @@ final class LibraryModel: ObservableObject {
         }
     }
 
-    func editNote(_ type: String, fields: [String: Any]) {
-        guard let id = note?.id, canLeaveEditor() else { return }
+    func editNote(_ type: String, id: String, fields: [String: Any]) {
+        guard canLeaveEditor() else { return }
         run {
             try command(type, fields.merging(["id": id]) { current, _ in current })
-            if type == "set_deleted" { relockEditor(); note = nil; clearEditor() }
+            if type == "set_deleted", note?.id == id {
+                relockEditor()
+                note = nil
+                clearEditor()
+            }
             didSave()
         }
+    }
+
+    struct EditableTags: Decodable {
+        let revision: UInt64
+        let tags: [String]
+    }
+
+    func editableTags(for id: String) throws -> EditableTags {
+        guard canLeaveEditor() else { throw NoteError(message: "Hãy lưu thay đổi đang chờ trước khi sửa tag.") }
+        return try call("editable_note_tags", ["id": id])
+    }
+
+    func setTags(_ text: String, for id: String, revision: UInt64) throws {
+        guard canLeaveEditor() else { throw NoteError(message: "Hãy lưu thay đổi đang chờ trước khi sửa tag.") }
+        let before = activeCanvas.map { $0.bookmark($0.selectedRange()) }
+        let update: Update = try call("set_note_tags", ["id": id, "revision": revision, "text": text])
+        if note?.id == id {
+            try acceptLocal(update, before: before, focus: nil)
+            activeCanvas?.refresh()
+        }
+        didSave()
     }
 
     func editFolder(name: String, smart: String? = nil, renaming id: String? = nil, parent: String? = nil) {
@@ -463,8 +488,8 @@ final class LibraryModel: ObservableObject {
         return target.displayTitle
     }
 
-    func protection(_ type: String, fields: [String: Any], remember: String? = nil) {
-        guard let id = note?.id, canLeaveEditor() else { return }
+    func protection(_ type: String, id targetID: String? = nil, fields: [String: Any], remember: String? = nil) {
+        guard let id = targetID ?? note?.id, (type == "lock_note" || note?.id == id), canLeaveEditor() else { return }
         run {
             if type == "unlock_note" {
                 let snapshot: Snapshot = try call(type, fields.merging(["id": id]) { current, _ in current })
@@ -474,7 +499,7 @@ final class LibraryModel: ObservableObject {
                 lockDeadline = Date().addingTimeInterval(300)
             } else {
                 try command(type, fields.merging(["id": id]) { current, _ in current })
-                if type != "lock_change_password" { open(id, force: true) }
+                if type != "lock_change_password", note?.id == id { open(id, force: true) }
                 if type == "lock_change_password" || type == "lock_remove_protection" {
                     try keychain.remove("note:" + id, biometric: true)
                 }
@@ -525,8 +550,8 @@ final class LibraryModel: ObservableObject {
         if let lockDeadline, lockDeadline <= Date() { lockNow() }
     }
 
-    func transfer(_ format: String, importing: Bool) {
-        guard canLeaveEditor(), importing || note?.locked == false else { return }
+    func transfer(_ format: String, importing: Bool, note target: NoteSummary? = nil) {
+        guard canLeaveEditor(), importing || target?.locked == false else { return }
         let panel = NSOpenPanel()
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
@@ -543,7 +568,7 @@ final class LibraryModel: ObservableObject {
                 try refresh()
                 message = "Đã nhập \(ids.count) ghi chú."
                 scheduleSync(after: 1.5)
-            } else if let id = note?.id {
+            } else if let id = target?.id {
                 let path: String = try call("export_note", ["id": id, "format": format, "dir": url.path])
                 NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
             }

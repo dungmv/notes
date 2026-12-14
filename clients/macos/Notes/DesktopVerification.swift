@@ -169,6 +169,7 @@ enum DesktopVerification {
         let reopened = try DesktopSession.open(path: root.path, key: key)
         try verifyLibraryCanvas(root: root, session: reopened, note: note)
         try verifyEditorFormatting(root: root, session: reopened)
+        try verifyNoteMenuActions(root: root, session: reopened, currentNote: note)
         try verifyQuickNote(root: root, session: reopened, currentNote: note, key: key)
         var snapshot: Snapshot = try ask(reopened, "open_note", ["id": note])
         let image = try required(snapshot.blocks.first(where: { $0.kind == "image" })?.attachment_id, "ảnh sau khi mở lại")
@@ -239,8 +240,14 @@ enum DesktopVerification {
         let model = LibraryModel(root: root, session: session)
         model.newNote()
         let id = try required(model.note?.id, "ghi chú editor mới")
-        let view = NoteCanvas.makeTextView(model: model)
-        model.activeCanvas = view
+        let viewport = CGRect(x: 0, y: 0, width: 630, height: 420)
+        let window = NSWindow(contentRect: viewport, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let scroll = NoteCanvas.makeScrollView(model: model, frame: viewport)
+        window.contentView = scroll
+        let view = try required(scroll.documentView as? CanvasTextView, "canvas soạn bảng")
+        window.makeFirstResponder(view)
         view.refresh()
         let native = NSRange(location: NSNotFound, length: 0)
         try check(model.blocks.first?.style == "title", "Ghi chú mới dùng Title trong canvas.")
@@ -283,6 +290,63 @@ enum DesktopVerification {
         try check(gridCells[0].maxX == gridCells[1].minX && gridCells[0].minX == gridCells[2].minX
                   && gridCells[0].width > 100 && gridCells[0].minY < gridCells[2].minY,
                   "Viền ô dùng toàn chiều rộng cột và giữ thẳng hai hàng.")
+        let origin = view.textContainerOrigin
+        let right = gridCells[1].offsetBy(dx: origin.x, dy: origin.y)
+        let cellPoint = CGPoint(x: right.midX, y: right.midY)
+        let divider = CGPoint(x: right.minX, y: right.midY)
+        let outer = CGPoint(x: right.maxX, y: right.midY)
+        func mouse(_ type: NSEvent.EventType, at location: CGPoint) throws -> NSEvent {
+            try required(NSEvent.mouseEvent(with: type, location: view.convert(location, to: nil), modifierFlags: [],
+                                           timestamp: 0, windowNumber: window.windowNumber, context: nil,
+                                           eventNumber: 0, clickCount: 1, pressure: 0), "sự kiện chuột cho bảng")
+        }
+        let beforeHover = view.selectedRange()
+        view.mouseMoved(with: try mouse(.mouseMoved, at: cellPoint))
+        try check(view.subviews.contains { ($0 as? NSButton)?.accessibilityLabel() == "Hàng và cột" && !$0.isHidden },
+                  "Hiện nút menu khi rê chuột trên vùng trống của ô.")
+        try check(view.selectedRange() == beforeHover, "Rê chuột giữ vùng chọn.")
+        let menu = try required(view.menu(for: mouse(.rightMouseDown, at: cellPoint)), "menu ô trống")
+        try check(menu.item(withTitle: "Thêm hàng sau") != nil && menu.item(withTitle: "Xóa cột") != nil,
+                  "Chuột phải trên vùng trống nhắm đúng ô bảng.")
+        view.hideTableHover()
+        view.isEditable = false
+        view.mouseMoved(with: try mouse(.mouseMoved, at: cellPoint))
+        try check(!view.subviews.contains { ($0 as? NSButton)?.accessibilityLabel() == "Hàng và cột" && !$0.isHidden },
+                  "Ghi chú chỉ đọc không hiện menu khi rê chuột.")
+        view.refresh()
+
+        let selected = view.bookmark(view.selectedRange())
+        let oldRevision = model.revision
+        let cancel = try required(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+                                                   timestamp: 0, windowNumber: window.windowNumber, context: nil,
+                                                   characters: "\u{001B}", charactersIgnoringModifiers: "\u{001B}",
+                                                   isARepeat: false, keyCode: 53), "phím Esc")
+        let moved = CGPoint(x: divider.x + 48, y: divider.y)
+        try check(view.beginColumnDrag(at: divider), "Bắt được đường phân cách cột.")
+        view.mouseDragged(with: try mouse(.leftMouseDragged, at: moved))
+        try check(model.revision == oldRevision, "Kéo xem trước chưa ghi thay đổi.")
+        view.keyDown(with: cancel)
+        try check(model.revision == oldRevision && view.selectedRange() == selected.range,
+                  "Esc hủy kéo và giữ vùng chọn.")
+        try check(view.beginColumnDrag(at: outer), "Bắt được mép phải bảng.")
+        view.keyDown(with: cancel)
+        try check(view.beginColumnDrag(at: divider), "Bắt đầu kéo lại sau khi hủy.")
+        view.mouseUp(with: try mouse(.leftMouseUp, at: moved))
+        func widths() -> [Int]? { model.blocks.first { $0.id == table }?.column_widths_twips }
+        let resizedSelection = view.bookmark(view.selectedRange())
+        try check(widths() == [2720, 2000] && model.revision == oldRevision + 1 &&
+                  resizedSelection.start?.field == selected.start?.field &&
+                  resizedSelection.start?.offset == selected.start?.offset, "Thả chuột lưu đúng cột một lần và giữ vùng chọn.")
+        let resizedIndex = try required(view.displayIndex(for: Field(id: table, row: 0, column: 0)), "ô đã đổi chiều rộng")
+        let resizedFrame = try required(manager.canvasCellFrame(at: resizedIndex, column: 0), "viền mới")
+        try check(abs(resizedFrame.width - gridCells[0].width - 48) < 0.01, "TextKit 2 vẽ viền theo chiều rộng đã lưu.")
+        model.history(redo: false)
+        try check(widths() == nil, "Undo trả bảng về chiều rộng mặc định.")
+        model.history(redo: true)
+        try check(widths() == [2720, 2000], "Redo khôi phục chiều rộng.")
+        let narrowEdges = TableProjection.columnEdges(for: [2720, 2000], fitting: 200)
+        try check(narrowEdges.last == 200 && narrowEdges[1] > 100 && narrowEdges[1] < 160,
+                  "Bảng rộng vừa khung hẹp và từng ô vẫn có vùng hiển thị.")
         let existing = Field(id: table, row: 0, column: 1)
         try select(existing)
         view.insertText("Ô cũ có dấu 😀", replacementRange: native)
@@ -300,6 +364,8 @@ enum DesktopVerification {
         let saved: Snapshot = try ask(session, "open_note", ["id": id])
         let rows = try required(saved.blocks.first { $0.id == table }?.rows, "bảng đã lưu")
         try check(rows.count == 3 && rows.allSatisfy { $0.count == 3 }, "Mở lại bảng 3×3.")
+        try check(saved.blocks.first { $0.id == table }?.column_widths_twips == [2720, 2000, 2000],
+                  "Mở lại giữ chiều rộng sau khi thêm hàng và cột.")
         try check(rows[0][1].text == "Ô cũ có dấu 😀" && rows[1][2].text == "Ô mới 😀" &&
                   saved.blocks.first?.style == "title", "Mở lại giữ dữ liệu ô cũ, ô mới và Title.")
         view.removeTableDimension(newColumn, row: false)
@@ -312,6 +378,41 @@ enum DesktopVerification {
         let restored: Snapshot = try ask(session, "open_note", ["id": id])
         try check(restored.blocks.first { $0.id == table }?.rows == rows, "Undo hai thao tác xóa khôi phục đủ ô.")
         print("PASS editor toolbar styles, Title, checklist, numbering, table add/delete focus, undo/redo and reopen")
+        print("PASS table hover hit testing, resize preview and cancel, saved width, undo/redo")
+    }
+
+    @MainActor
+    private static func verifyNoteMenuActions(root: URL, session: DesktopSession, currentNote: String) throws {
+        let model = LibraryModel(root: root, session: session)
+        let target: String = try ask(session, "create_note", ["folder": "inbox"])
+        let destination: String = try ask(session, "create_folder", ["name": "Đích menu ghi chú"])
+        model.open(currentNote)
+        let blocks = model.blocks
+        model.editNote("set_pinned", id: target, fields: ["pinned": true])
+        model.editNote("move_note", id: target, fields: ["folder": destination])
+        var row: NoteSummary = try ask(session, "note", fields(target))
+        try check(row.pinned && row.folderID == destination, "Ghim và di chuyển đúng ghi chú ở hàng khác.")
+        model.editNote("set_deleted", id: target, fields: ["deleted": true])
+        row = try ask(session, "note", fields(target))
+        try check(row.deleted, "Xóa đúng ghi chú ở hàng khác.")
+        model.editNote("set_deleted", id: target, fields: ["deleted": false])
+        row = try ask(session, "note", fields(target))
+        try check(!row.deleted, "Khôi phục đúng hàng đã xóa.")
+        let tags = try model.editableTags(for: target)
+        try model.setTags("#công-việc, #dự-án", for: target, revision: tags.revision)
+        let tagged: [NoteSummary] = try ask(session, "tagged_notes", ["tags": ["công-việc", "dự-án"]])
+        try check(tagged.map(\.id) == [target] && model.note?.id == currentNote && model.blocks == blocks,
+                  "Sửa tag trên hàng khác cập nhật bộ lọc và giữ phiên editor.")
+        model.protection("lock_note", id: target, fields: ["passphrase": "fixture menu lock"])
+        row = try ask(session, "note", fields(target))
+        try check(row.locked && model.note?.id == currentNote && model.blocks == blocks,
+                  "Khóa ghi chú ở hàng khác giữ phiên editor đang mở.")
+        let original = try model.editableTags(for: currentNote)
+        try model.setTags("#thử-nghiệm", for: currentNote, revision: original.revision)
+        try check(model.blocks != blocks, "Editor đang mở nhận patch sửa tag.")
+        model.history(redo: false)
+        try check(model.blocks == blocks, "Undo phục hồi nội dung và hashtag cũ.")
+        print("PASS note-row targeting, pin/move/delete/restore, Unicode tags, undo and locking another note")
     }
 
     @MainActor
@@ -349,7 +450,7 @@ enum DesktopVerification {
     private static func verifyCanvasSpacing() throws {
         func block(_ id: String, _ text: String, kind: String = "paragraph", style: String? = nil) -> Block {
             Block(id: id, kind: kind, content: RichText(text: text, marks: []), depth: nil, checked: nil,
-                  rows: nil, style: style, attachment_id: nil, note_id: nil, label: nil)
+                  rows: nil, column_widths_twips: nil, style: style, attachment_id: nil, note_id: nil, label: nil)
         }
 
         let body = "Một đoạn tiếng Việt đủ dài để tự xuống hàng trong khung soạn thảo hẹp."

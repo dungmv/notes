@@ -24,6 +24,7 @@ struct Block: Decodable, Equatable, Identifiable {
     let depth: Int?
     let checked: Bool?
     let rows: [[RichText]]?
+    let column_widths_twips: [Int]?
     let style: String?
     let attachment_id: String?
     let note_id: String?

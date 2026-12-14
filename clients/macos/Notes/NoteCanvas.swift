@@ -305,6 +305,7 @@ struct CanvasProjection {
 struct CanvasSelection {
     let range: NSRange
     let width: CGFloat
+    let tableWidths: [String: [Int]]
     let start: (field: Field, offset: Int)?
     let end: (field: Field, offset: Int)?
     let endsDocument: Bool
@@ -373,14 +374,15 @@ final class CanvasTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
     }
 
     func bookmark(_ range: NSRange) -> CanvasSelection {
-        CanvasSelection(range: range, width: projectedWidth,
+        CanvasSelection(range: range, width: projectedWidth, tableWidths: tableProjection?.columnWidths ?? [:],
                         start: position(at: range.location), end: position(at: NSMaxRange(range)),
                         endsDocument: NSMaxRange(range) == display.length)
     }
 
     private func restore(_ bookmark: CanvasSelection) -> NSRange {
+        let layoutChanged = bookmark.width != projectedWidth || bookmark.tableWidths != (tableProjection?.columnWidths ?? [:])
         func remap(_ anchor: (field: Field, offset: Int)?, fallback: Int) -> Int {
-            if bookmark.width != projectedWidth, let anchor,
+            if layoutChanged, let anchor,
                let index = displayIndex(for: anchor.field, offset: anchor.offset) { return index }
             return min(fallback, display.length)
         }
@@ -396,6 +398,210 @@ final class CanvasTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
     private var inputDepth = 0
     private var compositionSelection: NSRange?
     private var indicatedCell: Field?
+
+    private struct TableTarget {
+        let field: Field
+        let revision: UInt64
+    }
+
+    private struct ColumnDrag {
+        let target: TableTarget
+        let pointerX: CGFloat
+        let originX: CGFloat
+        let widths: [Int]
+        let column: Int
+        let guideRange: ClosedRange<CGFloat>
+    }
+
+    private static let dividerTolerance: CGFloat = 4
+    private var tableTracking: NSTrackingArea?
+    private var hoverTarget: TableTarget?
+    private var columnDrag: ColumnDrag?
+    private var resizeGuide: CGRect = .null
+    private lazy var tableMenuButton: NSButton = {
+        let button = NSButton(title: "…", target: self, action: #selector(openTableHoverMenu))
+        if let image = NSImage(systemSymbolName: "ellipsis", accessibilityDescription: nil) {
+            button.image = image
+            button.imagePosition = .imageOnly
+        }
+        button.bezelStyle = .recessed
+        button.refusesFirstResponder = true
+        button.setAccessibilityLabel("Hàng và cột")
+        button.isHidden = true
+        addSubview(button)
+        return button
+    }()
+
+    private var canEditCanvas: Bool {
+        guard let model else { return false }
+        return model.editorEpoch == editorEpoch && isEditable && !model.busy && !model.pending && !hasMarkedText()
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let tableTracking { removeTrackingArea(tableTracking) }
+        let area = NSTrackingArea(rect: .zero, options: [.inVisibleRect, .activeInKeyWindow,
+                                  .mouseEnteredAndExited, .mouseMoved, .cursorUpdate], owner: self, userInfo: nil)
+        addTrackingArea(area)
+        tableTracking = area
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        super.mouseEntered(with: event)
+        updateTableHover(at: convert(event.locationInWindow, from: nil))
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        super.mouseMoved(with: event)
+        updateTableHover(at: convert(event.locationInWindow, from: nil))
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        super.mouseExited(with: event)
+        hideTableHover()
+    }
+
+    override func cursorUpdate(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        if columnDrag != nil || (canEditCanvas && tableHit(at: point, tolerance: Self.dividerTolerance)?.divider != nil) {
+            NSCursor.resizeLeftRight.set()
+        } else {
+            super.cursorUpdate(with: event)
+        }
+    }
+
+    override func scrollWheel(with event: NSEvent) {
+        hideTableHover()
+        super.scrollWheel(with: event)
+    }
+
+    private func tableHit(at point: CGPoint, tolerance: CGFloat = 0) -> (field: Field, frame: CGRect, divider: Int?)? {
+        let origin = textContainerOrigin
+        let local = CGPoint(x: point.x - origin.x, y: point.y - origin.y)
+        guard let manager = textLayoutManager else { return nil }
+        let fragment = manager.textLayoutFragment(for: local) as? GridFragment
+        guard let fragment, let grid = GridFragment.stripe(in: fragment.textElement),
+              let first = fragment.cellFrame(column: 0), let last = fragment.cellFrame(column: grid.columns - 1),
+              local.y >= first.minY, local.y < first.maxY, local.x >= first.minX,
+              local.x <= last.maxX + tolerance else { return nil }
+        let column = (0..<grid.columns).first { local.x < first.minX + grid.edges[$0 + 1] } ?? grid.columns - 1
+        guard let frame = fragment.cellFrame(column: column) else { return nil }
+        let divider: Int?
+        if abs(local.x - frame.maxX) <= tolerance { divider = column }
+        else if column > 0, abs(local.x - frame.minX) <= tolerance { divider = column - 1 }
+        else { divider = nil }
+        return (Field(id: grid.id, row: grid.row, column: column),
+                frame.offsetBy(dx: origin.x, dy: origin.y), divider)
+    }
+
+    private func updateTableHover(at point: CGPoint) {
+        guard columnDrag == nil else { return }
+        guard canEditCanvas, tableProjection != nil, let model,
+              let hit = tableHit(at: point, tolerance: Self.dividerTolerance) else {
+            if NSCursor.current == .resizeLeftRight { NSCursor.iBeam.set() }
+            hideTableHover()
+            return
+        }
+        if hit.divider != nil {
+            NSCursor.resizeLeftRight.set()
+            hideTableHover()
+            return
+        }
+        NSCursor.iBeam.set()
+        let size = NSSize(width: 19, height: max(14, min(18, hit.frame.height)))
+        let x = max(hit.frame.minX, min(hit.frame.maxX, visibleRect.maxX) - size.width - Self.dividerTolerance)
+        tableMenuButton.frame = CGRect(x: x, y: hit.frame.midY - size.height / 2, width: size.width, height: size.height)
+        hoverTarget = TableTarget(field: hit.field, revision: model.revision)
+        tableMenuButton.isHidden = false
+    }
+
+    func hideTableHover() {
+        guard hoverTarget != nil else { return }
+        hoverTarget = nil
+        tableMenuButton.isHidden = true
+    }
+
+    @objc private func openTableHoverMenu() {
+        guard let target = hoverTarget, canEditCanvas, let model, model.revision == target.revision,
+              let rows = model.blocks.first(where: { $0.id == target.field.id })?.rows else { return }
+        let location = NSPoint(x: tableMenuButton.frame.minX, y: tableMenuButton.frame.maxY)
+        hideTableHover()
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        addTableMenuItems(to: menu, target: target, rows: rows)
+        menu.popUp(positioning: nil, at: location, in: self)
+    }
+
+    func beginColumnDrag(at point: CGPoint) -> Bool {
+        guard canEditCanvas, let model, let hit = tableHit(at: point, tolerance: Self.dividerTolerance),
+              let column = hit.divider, let hitColumn = hit.field.column,
+              let table = model.blocks.first(where: { $0.id == hit.field.id }),
+              let rows = table.rows, let columns = rows.first?.count, let manager = textLayoutManager else { return false }
+        let widths = TableProjection.storedWidths(for: table, columns: columns)
+        let edges = TableProjection.columnEdges(for: widths, fitting: layoutWidth)
+        let id = table.id
+        let first = Field(id: id, row: 0, column: 0)
+        let last = Field(id: id, row: rows.count - 1, column: 0)
+        let top = displayIndex(for: first).flatMap { manager.canvasCellFrame(at: $0, column: 0)?.minY }
+        let bottom = displayRanges(for: last, includingPadding: true).last.flatMap {
+            manager.canvasCellFrame(at: $0.location, column: 0)?.maxY
+        }
+        let minY = max(visibleRect.minY, top.map { $0 + textContainerOrigin.y } ?? hit.frame.minY)
+        let maxY = min(visibleRect.maxY, bottom.map { $0 + textContainerOrigin.y } ?? hit.frame.maxY)
+        guard minY < maxY else { return false }
+        let drag = ColumnDrag(target: TableTarget(field: hit.field, revision: model.revision), pointerX: point.x,
+                              originX: hit.frame.minX - edges[hitColumn],
+                              widths: widths, column: column, guideRange: minY...maxY)
+        columnDrag = drag
+        hideTableHover()
+        showResizeGuide(drag, width: widths[column])
+        NSCursor.resizeLeftRight.set()
+        return true
+    }
+
+    private func resizeWidth(_ drag: ColumnDrag, at x: CGFloat) -> Int {
+        let available = Int(layoutWidth * TableProjection.twipsPerPoint)
+        let original = drag.widths[drag.column]
+        let extra = max(0, available - drag.widths.reduce(0, +))
+        let maximum = min(TableProjection.maximumColumnWidth, original + extra)
+        let delta = Int(((x - drag.pointerX) * TableProjection.twipsPerPoint).rounded())
+        return max(TableProjection.minimumColumnWidth, min(maximum, original + delta))
+    }
+
+    private func showResizeGuide(_ drag: ColumnDrag, width: Int) {
+        var widths = drag.widths
+        widths[drag.column] = width
+        let edge = TableProjection.columnEdges(for: widths, fitting: layoutWidth)[drag.column + 1]
+        let frame = CGRect(x: drag.originX + edge - 0.5, y: drag.guideRange.lowerBound, width: 1,
+                           height: drag.guideRange.upperBound - drag.guideRange.lowerBound)
+        setNeedsDisplay(resizeGuide.union(frame).insetBy(dx: -2, dy: -2))
+        resizeGuide = frame
+    }
+
+    private func cancelColumnDrag() {
+        guard columnDrag != nil else { return }
+        columnDrag = nil
+        setNeedsDisplay(resizeGuide.insetBy(dx: -2, dy: -2))
+        resizeGuide = .null
+        NSCursor.iBeam.set()
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard let drag = columnDrag else { super.mouseDragged(with: event); return }
+        let x = convert(event.locationInWindow, from: nil).x
+        showResizeGuide(drag, width: resizeWidth(drag, at: x))
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        guard let drag = columnDrag else { super.mouseUp(with: event); return }
+        let width = resizeWidth(drag, at: convert(event.locationInWindow, from: nil).x)
+        cancelColumnDrag()
+        guard canEditCanvas, let model, model.revision == drag.target.revision,
+              width != drag.widths[drag.column] else { return }
+        model.apply([["type": "table_resize_column", "id": drag.target.field.id,
+                      "column": drag.column, "width_twips": width]])
+        refresh()
+    }
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
@@ -413,15 +619,23 @@ final class CanvasTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
 
     override func resignFirstResponder() -> Bool {
         let result = super.resignFirstResponder()
-        if result, indicatedCell != nil {
-            indicatedCell = nil
-            needsDisplay = true
+        if result {
+            cancelColumnDrag()
+            hideTableHover()
+            if indicatedCell != nil {
+                indicatedCell = nil
+                needsDisplay = true
+            }
         }
         return result
     }
 
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
+        if dirtyRect.intersects(resizeGuide) {
+            NotesPalette.accent.setFill()
+            NSBezierPath(rect: resizeGuide).fill()
+        }
         guard window?.firstResponder === self, !hasMarkedText(), selectedRange().length == 0,
               let field = indicatedCell, let column = field.column, let manager = textLayoutManager else { return }
         let rectangles = displayRanges(for: field, includingPadding: true).compactMap { range in
@@ -438,6 +652,7 @@ final class CanvasTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
 
     override func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
         guard isEditable else { return }
+        hideTableHover()
         if compositionSelection == nil { compositionSelection = self.selectedRange() }
         inputDepth += 1
         super.setMarkedText(string, selectedRange: selectedRange, replacementRange: replacementRange)
@@ -497,6 +712,10 @@ final class CanvasTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
         let previousStart = documentChanged || widthChanged ? position(at: old.location) : nil
         let previousEnd = documentChanged || widthChanged ? position(at: NSMaxRange(old)) : nil
         var updated = false
+        if !isEditable || documentChanged || widthChanged {
+            cancelColumnDrag()
+            hideTableHover()
+        }
         if documentChanged || widthChanged {
             if !widthChanged, hasTables == (tableProjection != nil), projectedSort == model.checklistSort,
                let storage = textContentStorage, let text = storage.textStorage,
@@ -790,6 +1009,8 @@ final class CanvasTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
     }
 
     override func keyDown(with event: NSEvent) {
+        if event.keyCode == 53, columnDrag != nil { cancelColumnDrag(); return }
+        hideTableHover()
         let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         if !hasMarkedText(), modifiers.contains(.command) {
             switch event.charactersIgnoringModifiers?.lowercased() {
@@ -822,6 +1043,9 @@ final class CanvasTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
     }
 
     override func mouseDown(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        if beginColumnDrag(at: point) { return }
+        hideTableHover()
         super.mouseDown(with: event)
         let location = characterIndexForInsertion(at: convert(event.locationInWindow, from: nil))
         guard selectedRange().length == 0, let line = line(at: location),
@@ -842,7 +1066,16 @@ final class CanvasTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
 
     override func menu(for event: NSEvent) -> NSMenu? {
         let menu = super.menu(for: event) ?? NSMenu()
-        let position = characterIndexForInsertion(at: convert(event.locationInWindow, from: nil))
+        let point = convert(event.locationInWindow, from: nil)
+        if let hit = tableHit(at: point), canEditCanvas, let model,
+           let rows = model.blocks.first(where: { $0.id == hit.field.id })?.rows {
+            menu.addItem(.separator())
+            let target = TableTarget(field: hit.field, revision: model.revision)
+            addTableMenuItems(to: menu, target: target, rows: rows)
+            addTableArrangementItems(to: menu, target: target, rows: rows)
+            return menu
+        }
+        let position = characterIndexForInsertion(at: point)
         guard let line = line(at: position), let block = model?.blocks.first(where: { $0.id == line.field.id }) else {
             return menu
         }
@@ -852,36 +1085,59 @@ final class CanvasTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
             item.representedObject = id
             menu.addItem(item)
         }
-        guard isEditable, line.field.row != nil || line.isEmbed else { return menu }
+        if canEditCanvas, line.isEmbed {
+            menu.addItem(.separator())
+            let item = NSMenuItem(title: "Gỡ khối", action: #selector(applyMenuOperation(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = ["type": "remove_embed", "id": block.id]
+            menu.addItem(item)
+        }
+        return menu
+    }
+
+    private func addTableMenuItems(to menu: NSMenu, target: TableTarget, rows: [[RichText]]) {
+        guard let row = target.field.row, let column = target.field.column,
+              rows.indices.contains(row), rows[row].indices.contains(column) else { return }
+        let titles = ["Thêm hàng sau", "Thêm cột sau", "Xóa hàng", "Xóa cột"]
+        let enabled = [true, true, rows.count > 1, rows[row].count > 1]
+        for (index, title) in titles.enumerated() {
+            if index == 2 { menu.addItem(.separator()) }
+            let action = enabled[index] ? #selector(applyTableMenuItem(_:)) : nil
+            let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
+            item.target = self
+            item.tag = index
+            item.isEnabled = enabled[index]
+            item.representedObject = target
+            menu.addItem(item)
+        }
+    }
+
+    private func addTableArrangementItems(to menu: NSMenu, target: TableTarget, rows: [[RichText]]) {
+        guard let row = target.field.row, let column = target.field.column else { return }
         menu.addItem(.separator())
-        func add(_ title: String, _ type: String, _ fields: [String: Int] = [:]) {
-            let item = NSMenuItem(title: title, action: #selector(applyMenuOperation(_:)), keyEquivalent: "")
+        func add(_ title: String, _ type: String, fields: [String: Int] = [:]) {
             var operation: [String: Any] = fields
+            operation["id"] = target.field.id
             operation["type"] = type
-            operation["id"] = block.id
+            let item = NSMenuItem(title: title, action: #selector(applyMenuOperation(_:)), keyEquivalent: "")
             item.target = self
             item.representedObject = operation
             menu.addItem(item)
         }
-        if let row = line.field.row, let column = line.field.column, let rows = block.rows {
-            let columns = rows[row].count
-            for addingRow in [true, false] {
-                let item = NSMenuItem(title: addingRow ? "Thêm hàng sau" : "Thêm cột sau",
-                                      action: #selector(addMenuDimension(_:)), keyEquivalent: "")
-                item.target = self
-                item.tag = addingRow ? 1 : 0
-                item.representedObject = line.field
-                menu.addItem(item)
-            }
-            if row > 0 { add("Chuyển hàng lên", "table_move_row", ["from": row, "to": row - 1]) }
-            if row + 1 < rows.count { add("Chuyển hàng xuống", "table_move_row", ["from": row, "to": row + 1]) }
-            if column > 0 { add("Chuyển cột sang trái", "table_move_column", ["from": column, "to": column - 1]) }
-            if column + 1 < columns { add("Chuyển cột sang phải", "table_move_column", ["from": column, "to": column + 1]) }
-            if rows.count > 1 { add("Xóa hàng", "table_remove_row", ["row": row]) }
-            if columns > 1 { add("Xóa cột", "table_remove_column", ["column": column]) }
+        if row > 0 { add("Chuyển hàng lên", "table_move_row", fields: ["from": row, "to": row - 1]) }
+        if row + 1 < rows.count { add("Chuyển hàng xuống", "table_move_row", fields: ["from": row, "to": row + 1]) }
+        if column > 0 { add("Chuyển cột sang trái", "table_move_column", fields: ["from": column, "to": column - 1]) }
+        if column + 1 < rows[row].count {
+            add("Chuyển cột sang phải", "table_move_column", fields: ["from": column, "to": column + 1])
         }
         add("Gỡ khối", "remove_embed")
-        return menu
+    }
+
+    @objc private func applyTableMenuItem(_ sender: NSMenuItem) {
+        guard canEditCanvas, let model, let target = sender.representedObject as? TableTarget,
+              model.revision == target.revision else { return }
+        if sender.tag < 2 { addTableDimension(target.field, row: sender.tag == 0) }
+        else { removeTableDimension(target.field, row: sender.tag == 2) }
     }
 
     @objc private func openLinkedNote(_ sender: NSMenuItem) {
@@ -889,11 +1145,9 @@ final class CanvasTextView: NSTextView, NSTextViewDelegate, NSTextLayoutManagerD
     }
 
     @objc private func applyMenuOperation(_ sender: NSMenuItem) {
-        if let operation = sender.representedObject as? [String: Any] { model?.apply([operation]) }
-    }
-
-    @objc private func addMenuDimension(_ sender: NSMenuItem) {
-        if let field = sender.representedObject as? Field { addTableDimension(field, row: sender.tag == 1) }
+        if canEditCanvas, let operation = sender.representedObject as? [String: Any] {
+            model?.apply([operation])
+        }
     }
 }
 
@@ -928,6 +1182,18 @@ private final class CanvasAttachment: NSTextAttachment {
     }
 }
 
+private final class CanvasScrollView: NSScrollView {
+    private var lastVisibleOrigin = NSPoint.zero
+
+    override func reflectScrolledClipView(_ clipView: NSClipView) {
+        super.reflectScrolledClipView(clipView)
+        if clipView.bounds.origin != lastVisibleOrigin {
+            lastVisibleOrigin = clipView.bounds.origin
+            (documentView as? CanvasTextView)?.hideTableHover()
+        }
+    }
+}
+
 struct NoteCanvas: NSViewRepresentable {
     @ObservedObject var model: LibraryModel
 
@@ -936,7 +1202,7 @@ struct NoteCanvas: NSViewRepresentable {
     }
 
     static func makeScrollView(model: LibraryModel, frame: CGRect = .zero) -> NSScrollView {
-        let scroll = NSScrollView(frame: frame)
+        let scroll = CanvasScrollView(frame: frame)
         scroll.hasVerticalScroller = true
         scroll.drawsBackground = false
         let view = Self.makeTextView(model: model)

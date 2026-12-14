@@ -44,6 +44,7 @@ struct LibraryCommands {
     let newNote: (() -> Void)?
     let searchAll: () -> Void
     let findInNote: (() -> Void)?
+    let importNotes: ((String) -> Void)?
 }
 
 extension FocusedValues {
@@ -108,7 +109,7 @@ private struct TitlebarSearchField: NSViewRepresentable {
 }
 
 private enum LibraryDialog: String, Identifiable {
-    case folder, subfolder, rename, smart, protect, unlock, changeLock, removeLock, sync, find
+    case folder, subfolder, rename, smart, protect, unlock, changeLock, removeLock, sync, find, editTags
     var id: String { rawValue }
 
     var title: String {
@@ -123,6 +124,7 @@ private enum LibraryDialog: String, Identifiable {
         case .removeLock: "Bỏ bảo vệ ghi chú"
         case .sync: "Đồng bộ mã hóa đầu cuối"
         case .find: "Tìm trong ghi chú"
+        case .editTags: "Sửa tag"
         }
     }
 }
@@ -132,6 +134,8 @@ struct LibraryView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var dialog: LibraryDialog?
     @State private var folderTarget: Folder?
+    @State private var noteTarget: NoteSummary?
+    @State private var editableTags: LibraryModel.EditableTags?
     @State private var folderToDelete: Folder?
     @State private var findQuery = ""
     @State private var lastPoll = Date.distantPast
@@ -167,7 +171,8 @@ struct LibraryView: View {
                 .focusedSceneValue(\.libraryCommands, LibraryCommands(
                     newNote: model.busy || model.pending ? nil : { model.newNote() },
                     searchAll: { searchFocusRequest += 1 },
-                    findInNote: model.blocks.isEmpty ? nil : { dialog = .find }
+                    findInNote: model.blocks.isEmpty ? nil : { dialog = .find },
+                    importNotes: model.pending || model.busy ? nil : { model.transfer($0, importing: true) }
                 ))
                 .background {
                     GeometryReader { geometry in
@@ -186,7 +191,8 @@ struct LibraryView: View {
             if item == .sync {
                 SyncSheet(model: model)
             } else {
-                LibraryForm(dialog: item, model: model, folder: folderTarget, findQuery: findQuery) { value in
+                LibraryForm(dialog: item, model: model, folder: folderTarget, note: noteTarget,
+                            editableTags: editableTags, findQuery: findQuery) { value in
                     findQuery = value
                     model.findInDocument(value)
                 }
@@ -380,7 +386,81 @@ struct LibraryView: View {
                         .fill(model.note?.id == note.id ? NotesPalette.noteSelection : .clear)
                 )
                 .tag(note.id)
+                .contextMenu { noteMenu(note).disabled(model.pending || model.busy) }
         }
+    }
+
+    @ViewBuilder
+    private func noteMenu(_ note: NoteSummary) -> some View {
+        if !note.deleted {
+            Button(note.pinned ? "Bỏ ghim" : "Ghim", systemImage: note.pinned ? "pin.slash" : "pin") {
+                model.editNote("set_pinned", id: note.id, fields: ["pinned": !note.pinned])
+            }
+            if !note.locked {
+                Button("Sửa tag", systemImage: "tag") {
+                    model.run {
+                        editableTags = try model.editableTags(for: note.id)
+                        noteTarget = note
+                        dialog = .editTags
+                    }
+                }
+            }
+        }
+
+        if note.locked {
+            if model.note?.id == note.id, model.isUnlocked {
+                Button("Khóa lại", systemImage: "lock", action: model.lockNow)
+                if !note.deleted {
+                    Button("Đổi mật khẩu ghi chú") { showNoteDialog(.changeLock, for: note) }
+                    Button("Bỏ bảo vệ") { showNoteDialog(.removeLock, for: note) }
+                }
+            } else {
+                Menu("Mở khóa ghi chú", systemImage: "lock.open") {
+                    Button("Touch ID") {
+                        model.open(note.id)
+                        if model.note?.id == note.id { model.unlockWithTouchID() }
+                    }
+                    Button("Nhập mật khẩu") {
+                        model.open(note.id)
+                        if model.note?.id == note.id { showNoteDialog(.unlock, for: note) }
+                    }
+                }
+            }
+        } else if !note.deleted {
+            Button("Khóa ghi chú", systemImage: "lock") { showNoteDialog(.protect, for: note) }
+        }
+
+        if !note.deleted {
+            Menu("Di chuyển tới", systemImage: "folder") {
+                ForEach(model.folders.filter { ["inbox", "normal"].contains($0.kind) }) { folder in
+                    Button(folder.name) {
+                        model.editNote("move_note", id: note.id, fields: ["folder": folder.id])
+                    }.disabled(note.folderID == folder.id)
+                }
+            }
+        }
+        if !note.locked {
+            Menu("Xuất ghi chú", systemImage: "square.and.arrow.up") {
+                Button("Markdown") { model.transfer("markdown", importing: false, note: note) }
+                Button("HTML") { model.transfer("html", importing: false, note: note) }
+                Button("PDF") { model.transfer("pdf", importing: false, note: note) }
+            }
+        }
+        Divider()
+        if note.deleted {
+            Button("Khôi phục", systemImage: "arrow.uturn.backward") {
+                model.editNote("set_deleted", id: note.id, fields: ["deleted": false])
+            }
+        } else {
+            Button("Chuyển vào thùng rác", systemImage: "trash", role: .destructive) {
+                model.editNote("set_deleted", id: note.id, fields: ["deleted": true])
+            }
+        }
+    }
+
+    private func showNoteDialog(_ item: LibraryDialog, for note: NoteSummary) {
+        noteTarget = note
+        dialog = item
     }
 
     private func noteRow(_ note: NoteSummary) -> some View {
@@ -444,7 +524,7 @@ struct LibraryView: View {
                             .buttonStyle(.borderedProminent)
                             .tint(Color(nsColor: NotesPalette.accent))
                             .foregroundStyle(.black)
-                        Button("Nhập mật khẩu") { dialog = .unlock }
+                        Button("Nhập mật khẩu") { showNoteDialog(.unlock, for: note) }
                             .buttonStyle(.bordered)
                     }
                 }
@@ -599,61 +679,11 @@ struct LibraryView: View {
     }
 
     private var libraryActions: some View {
-        HStack(spacing: 9) {
-            Menu {
-                if model.note?.locked == true {
-                    if model.isUnlocked {
-                        Button("Khóa lại", action: model.lockNow)
-                        Button("Đổi mật khẩu ghi chú") { dialog = .changeLock }
-                        Button("Bỏ bảo vệ") { dialog = .removeLock }
-                    } else {
-                        Button("Touch ID", action: model.unlockWithTouchID)
-                        Button("Nhập mật khẩu") { dialog = .unlock }
-                    }
-                } else {
-                    Button("Khóa ghi chú") { dialog = .protect }
-                }
-            } label: { Label("Bảo vệ ghi chú", systemImage: "lock") }
-            .help("Bảo vệ ghi chú")
-            .disabled(model.note == nil || model.note?.deleted == true || model.pending)
-            Menu {
-                Button("Cài đặt đồng bộ") { dialog = .sync }
-                Button("Đồng bộ ngay") { model.sync() }.disabled(model.syncInfo?.unlocked != true)
-            } label: { Label("Đồng bộ", systemImage: "arrow.clockwise.icloud") }
-            .help("Đồng bộ")
-            Menu {
-                Button("Tìm tất cả ghi chú") { searchFocusRequest += 1 }
-                Button("Tìm trong ghi chú") { dialog = .find }
-                    .disabled(model.blocks.isEmpty)
-                Divider()
-                if let note = model.note {
-                    if note.deleted {
-                        Button("Khôi phục") { model.editNote("set_deleted", fields: ["deleted": false]) }
-                    } else {
-                        Button(note.pinned ? "Bỏ ghim" : "Ghim") { model.editNote("set_pinned", fields: ["pinned": !note.pinned]) }
-                        Menu("Di chuyển tới") {
-                            ForEach(model.folders.filter { ["inbox", "normal"].contains($0.kind) }) { folder in
-                                Button(folder.name) { model.editNote("move_note", fields: ["folder": folder.id]) }
-                            }
-                        }
-                        Button("Chuyển vào thùng rác", role: .destructive) { model.editNote("set_deleted", fields: ["deleted": true]) }
-                        Divider()
-                        if !note.locked {
-                            Menu("Xuất ghi chú") {
-                                Button("Markdown") { model.transfer("markdown", importing: false) }
-                                Button("HTML") { model.transfer("html", importing: false) }
-                                Button("PDF") { model.transfer("pdf", importing: false) }
-                            }
-                        }
-                    }
-                }
-                Menu("Nhập thư mục") {
-                    Button("Markdown") { model.transfer("markdown", importing: true) }
-                    Button("Apple Notes HTML") { model.transfer("apple_html", importing: true) }
-                }
-            } label: { Label("Thao tác ghi chú", systemImage: "ellipsis.circle") }
-            .help("Thao tác ghi chú")
-        }
+        Menu {
+            Button("Cài đặt đồng bộ") { dialog = .sync }
+            Button("Đồng bộ ngay") { model.sync() }.disabled(model.syncInfo?.unlocked != true)
+        } label: { Label("Đồng bộ", systemImage: "arrow.clockwise.icloud") }
+        .help("Đồng bộ")
     }
 
     private var canEditCanvas: Bool {
@@ -681,6 +711,8 @@ struct LibraryView: View {
 private struct LibraryForm: View {
     let dialog: LibraryDialog
     let folder: Folder?
+    let note: NoteSummary?
+    let editableTags: LibraryModel.EditableTags?
     @ObservedObject var model: LibraryModel
     @Environment(\.dismiss) private var dismiss
     @State private var name = ""
@@ -691,14 +723,21 @@ private struct LibraryForm: View {
     @State private var requireChecklist = false
     @State private var requireAttachment = false
     @State private var remember = false
+    @State private var tagError: String?
     let onFind: (String) -> Void
 
-    init(dialog: LibraryDialog, model: LibraryModel, folder: Folder?, findQuery: String, onFind: @escaping (String) -> Void) {
+    init(dialog: LibraryDialog, model: LibraryModel, folder: Folder?, note: NoteSummary?,
+         editableTags: LibraryModel.EditableTags?, findQuery: String, onFind: @escaping (String) -> Void) {
         self.dialog = dialog
         self.model = model
         self.folder = folder
+        self.note = note
+        self.editableTags = editableTags
         self.onFind = onFind
         if dialog == .find { _name = State(initialValue: findQuery) }
+        if dialog == .editTags {
+            _tag = State(initialValue: editableTags?.tags.map { "#" + $0 }.joined(separator: " ") ?? "")
+        }
         if dialog == .rename {
             _name = State(initialValue: folder?.name ?? "")
         }
@@ -707,6 +746,9 @@ private struct LibraryForm: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text(dialog.title).font(.title2.bold())
+            if let note, dialog == .editTags || dialog == .protect {
+                Text(note.displayTitle).foregroundStyle(.secondary).lineLimit(2)
+            }
             switch dialog {
             case .folder, .subfolder, .rename:
                 TextField("Tên thư mục", text: $name)
@@ -730,13 +772,17 @@ private struct LibraryForm: View {
                 SecureField("Mật khẩu ghi chú", text: $passphrase)
             case .find:
                 TextField("Từ khóa", text: $name)
+            case .editTags:
+                TextField("Tag", text: $tag, prompt: Text("#công-việc #dự-án"))
+                Text("Tag cách nhau bằng dấu cách hoặc dấu phẩy.").font(.caption).foregroundStyle(.secondary)
+                if let tagError { Text(tagError).foregroundStyle(.red) }
             case .sync:
                 EmptyView()
             }
             HStack {
                 Spacer()
                 Button("Hủy", role: .cancel) { dismiss() }
-                Button(dialog == .find ? "Tìm" : "Xác nhận", action: submit)
+                Button(dialog == .find ? "Tìm" : dialog == .editTags ? "Lưu" : "Xác nhận", action: submit)
                     .keyboardShortcut(.defaultAction)
                     .disabled(!valid)
             }
@@ -756,11 +802,19 @@ private struct LibraryForm: View {
             !passphrase.isEmpty && !newPassphrase.isEmpty
         case .unlock, .removeLock:
             !passphrase.isEmpty
+        case .editTags: note != nil && editableTags != nil
         case .sync: false
         }
     }
 
     private func submit() {
+        if dialog == .editTags, let note, let editableTags {
+            do {
+                try model.setTags(tag, for: note.id, revision: editableTags.revision)
+                dismiss()
+            } catch { tagError = error.localizedDescription }
+            return
+        }
         dismiss()
         switch dialog {
         case .folder: model.editFolder(name: name)
@@ -779,18 +833,18 @@ private struct LibraryForm: View {
                 model.editFolder(name: name, smart: String(decoding: data, as: UTF8.self))
             }
         case .protect:
-            model.protection("lock_note", fields: ["passphrase": passphrase, "hint": hint],
+            model.protection("lock_note", id: note?.id, fields: ["passphrase": passphrase, "hint": hint],
                              remember: remember ? passphrase : nil)
         case .unlock:
-            model.protection("unlock_note", fields: ["passphrase": passphrase], remember: remember ? passphrase : nil)
+            model.protection("unlock_note", id: note?.id, fields: ["passphrase": passphrase], remember: remember ? passphrase : nil)
         case .changeLock:
-            model.protection("lock_change_password", fields: ["current": passphrase, "new": newPassphrase, "hint": hint])
+            model.protection("lock_change_password", id: note?.id, fields: ["current": passphrase, "new": newPassphrase, "hint": hint])
         case .removeLock:
-            model.protection("lock_remove_protection", fields: ["passphrase": passphrase])
+            model.protection("lock_remove_protection", id: note?.id, fields: ["passphrase": passphrase])
         case .find:
             let query = name
             DispatchQueue.main.async { onFind(query) }
-        case .sync: break
+        case .sync, .editTags: break
         }
     }
 }

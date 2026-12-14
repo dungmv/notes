@@ -14,31 +14,58 @@ struct TableProjection {
         }
     }
 
+    let columnWidths: [String: [Int]]
     private var logical: CanvasProjection
     private var spans: [Span] = []
     private let value = NSMutableAttributedString()
     var display: NSAttributedString { value }
     static let grid = NSAttributedString.Key("NotesTextKit2TableGrid")
     static let inset: CGFloat = 8
+    static let defaultColumnWidth = 2000
+    static let minimumColumnWidth = 600
+    static let maximumColumnWidth = 30000
+    static let twipsPerPoint: CGFloat = 15
+
+    static func storedWidths(for block: Block, columns: Int) -> [Int] {
+        if let widths = block.column_widths_twips, widths.count == columns { return widths }
+        return Array(repeating: defaultColumnWidth, count: columns)
+    }
+
+    static func columnEdges(for widths: [Int], fitting available: CGFloat) -> [CGFloat] {
+        let total = CGFloat(widths.reduce(0, +)) / twipsPerPoint
+        let minimum = CGFloat(minimumColumnWidth) / twipsPerPoint
+        let base = min(minimum, available / CGFloat(widths.count))
+        let stretch = total - minimum * CGFloat(widths.count)
+        let remaining = max(0, available - base * CGFloat(widths.count))
+        let scale = stretch > 0 ? min(1, remaining / stretch) : 0
+        var edges: [CGFloat] = [0]
+        var edge: CGFloat = 0
+        for width in widths {
+            edge += base + scale * (CGFloat(width) / twipsPerPoint - minimum)
+            edges.append(edge)
+        }
+        return edges
+    }
 
     init(logical: CanvasProjection, blocks: [Block], width: CGFloat) {
         self.logical = logical
         let source = logical.display.string as NSString
         let groupedLines = Dictionary(grouping: logical.lines, by: { $0.field.id })
-        let tables = Dictionary(uniqueKeysWithValues: blocks.compactMap { block in block.rows.map { (block.id, $0) } })
+        let tables = Dictionary(uniqueKeysWithValues: blocks.filter { $0.rows != nil }.map { ($0.id, $0) })
+        columnWidths = tables.compactMapValues { $0.column_widths_twips }
         var previous: String?
         for line in logical.lines {
             let id = line.field.id
             guard id != previous else { continue }
             previous = id
             let lines = groupedLines[id] ?? []
-            if let rows = tables[id], let columns = rows.first?.count, columns > 0 {
-                let columnWidth = floor(width / CGFloat(columns))
+            if let table = tables[id], let rows = table.rows, let columns = rows.first?.count, columns > 0 {
+                let edges = Self.columnEdges(for: Self.storedWidths(for: table, columns: columns), fitting: width)
                 let style = NSMutableParagraphStyle()
                 style.lineBreakMode = .byClipping
                 style.baseWritingDirection = .leftToRight
                 style.tabStops = (1..<columns).map {
-                    NSTextTab(textAlignment: .left, location: CGFloat($0) * columnWidth + Self.inset, options: [:])
+                    NSTextTab(textAlignment: .left, location: edges[$0] + Self.inset, options: [:])
                 }
                 style.firstLineHeadIndent = Self.inset
                 let font = NSFont.systemFont(ofSize: CanvasProjection.bodyFontSize)
@@ -46,7 +73,8 @@ struct TableProjection {
                                                            .paragraphStyle: style]
                 for (row, cells) in rows.enumerated() {
                     let cellLines = lines.filter { $0.field.row == row }
-                    let slices = cellLines.map { line in
+                    let slices = cellLines.enumerated().map { column, line in
+                        let columnWidth = edges[column + 1] - edges[column]
                         let range = NSRange(location: line.textStart, length: line.end - line.textStart)
                         return chunks(logical.display.attributedSubstring(from: range), width: max(1, columnWidth - 2 * Self.inset))
                     }
@@ -82,7 +110,7 @@ struct TableProjection {
                         value.append(NSAttributedString(string: "\n", attributes: base))
                         let range = NSRange(location: start, length: value.length - start)
                         value.addAttribute(.paragraphStyle, value: style, range: range)
-                        value.addAttribute(Self.grid, value: GridStripe(columnWidth: columnWidth, columns: columns,
+                        value.addAttribute(Self.grid, value: GridStripe(id: id, row: row, edges: edges,
                                                                         first: index == 0, last: index == count - 1),
                                            range: range)
                     }
@@ -224,14 +252,17 @@ struct TableProjection {
     }
 
     final class GridStripe: NSObject {
-        let columnWidth: CGFloat
-        let columns: Int
+        let id: String
+        let row: Int
+        let edges: [CGFloat]
+        var columns: Int { edges.count - 1 }
         let first: Bool
         let last: Bool
 
-        init(columnWidth: CGFloat, columns: Int, first: Bool, last: Bool) {
-            self.columnWidth = columnWidth
-            self.columns = columns
+        init(id: String, row: Int, edges: [CGFloat], first: Bool, last: Bool) {
+            self.id = id
+            self.row = row
+            self.edges = edges
             self.first = first
             self.last = last
         }
@@ -255,22 +286,22 @@ final class GridFragment: NSTextLayoutFragment {
 
     func cellFrame(column: Int) -> CGRect? {
         guard let grid = Self.stripe(in: textElement), (0..<grid.columns).contains(column) else { return nil }
-        return CGRect(x: gridOriginX + CGFloat(column) * grid.columnWidth, y: layoutFragmentFrame.minY,
-                      width: grid.columnWidth, height: gridHeight)
+        return CGRect(x: gridOriginX + grid.edges[column], y: layoutFragmentFrame.minY,
+                      width: grid.edges[column + 1] - grid.edges[column], height: gridHeight)
     }
 
     override func draw(at point: CGPoint, in context: CGContext) {
         super.draw(at: point, in: context)
         guard let grid = Self.stripe(in: textElement) else { return }
         let x = point.x + gridOriginX - layoutFragmentFrame.minX
-        let right = x + CGFloat(grid.columns) * grid.columnWidth
+        let right = x + (grid.edges.last ?? 0)
         let top = point.y
         let bottom = top + gridHeight
         context.saveGState()
         context.setStrokeColor(NSColor.separatorColor.cgColor)
         context.setLineWidth(1)
-        for column in 0...grid.columns {
-            let edge = x + CGFloat(column) * grid.columnWidth
+        for offset in grid.edges {
+            let edge = x + offset
             context.move(to: CGPoint(x: edge, y: top))
             context.addLine(to: CGPoint(x: edge, y: bottom))
         }
@@ -290,7 +321,7 @@ final class GridFragment: NSTextLayoutFragment {
         let bounds = super.renderingSurfaceBounds
         guard let grid = Self.stripe(in: textElement) else { return bounds }
         return bounds.union(CGRect(x: gridOriginX - layoutFragmentFrame.minX - 1, y: -1,
-                                   width: grid.columnWidth * CGFloat(grid.columns) + 2,
+                                   width: (grid.edges.last ?? 0) + 2,
                                    height: gridHeight + 2))
     }
 }

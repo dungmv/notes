@@ -2,6 +2,24 @@
 
 [Kiến trúc hệ thống](README.md) · [Đặc tả và nghiệm thu](../specs/006-device-sync/spec.md)
 
+## Phục hồi đồng bộ
+
+**Hiện tại.** Client push trước rồi pull. Trang rỗng không cho biết server đã bị phục hồi lùi mốc.
+
+**P0 dự kiến.** Lưu cặp thế hệ và cursor theo kho. Kiểm tra [thế hệ server](backend.md#thế-hệ-dữ-liệu) trước push, kể cả upload blob. Nếu khác thế hệ, thiếu thế hệ ở kho cũ hoặc server lùi mốc, dừng gửi bình thường. Cho phép tiếp tục lưu ngoại tuyến. Giữ hàng đợi và bản sao cục bộ trong suốt đối soát.
+
+1. Đọc lịch sử thế hệ mới từ đầu vào vùng tạm, kiểm tra từng trang, so sánh ID thao tác đã nhận, metadata, dấu xóa và blob thực có. Không dùng riêng số thứ tự để suy ra dữ liệu trùng.
+2. Hợp nhất bằng quy tắc CRDT và metadata hiện hành. Khôi phục blob thiếu trước khi phát lại thao tác thiếu có bằng chứng, kể cả thao tác đã ACK ở thế hệ cũ. Dùng ID cũ cho retry nguyên bản. Nếu cần phát hành trạng thái dựng lại, dùng ID mới ổn định đã lưu và kiểm tra hội tụ với thiết bị khác.
+3. Kéo tới mốc xác nhận của lượt phục hồi, kiểm tra tham chiếu rồi commit thế hệ và cursor cùng dữ liệu. Gián đoạn thì tiếp tục từ vùng tạm. Nếu thế hệ đổi lần nữa, đối soát lại. Báo thiếu dữ liệu khi phát hiện khoảng trống chưa bù được. Không thể tái tạo thay đổi không còn trên bất kỳ thiết bị hay bản sao nào.
+
+## Tương thích update
+
+**P1 dự kiến.** Phiên bản payload mới phân biệt snapshot và update gia tăng. Đọc được lịch sử cũ, kiểm tra khả năng đọc của mọi thiết bị còn hiệu lực trước khi bật ghi mới theo tài khoản. Khi còn client cũ, tiếp tục ghi dạng cũ. Sau chuyển đổi, chặn client không tương thích trước khi tiến cursor. Update thiếu cơ sở phải tải lại cơ sở hoặc dừng trang. Giữ ID thao tác qua retry và kiểm tra áp dụng lặp, đảo thứ tự, hội tụ sau offline.
+
+## Lịch thích ứng
+
+**P2 dự kiến thay nhịp cố định ở §1.3.** Thử các khoảng 15, 30, 60 giây sau các lượt thành công rỗng liên tiếp, đặt lại 15 giây khi có thay đổi. Trigger thủ công, trở lại foreground, có mạng và lưu mới đánh thức lịch ngay. Giữ một lượt đang chạy và một yêu cầu tiếp theo khi cần. Tách backoff lỗi tạm thời khỏi lịch nhàn rỗi. Tạm dừng timer khi offline hoặc chạy nền.
+
 ## 1. Kiến trúc Đồng bộ (Offline-First Sync Engine)
 
 Ghi chú vẫn dùng được khi mất mạng. Client chủ động đồng bộ qua HTTPS REST khi đang hoạt động hoặc khi người dùng yêu cầu. Lượt đồng bộ chạy bất đồng bộ với editor.

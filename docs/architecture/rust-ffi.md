@@ -2,6 +2,10 @@
 
 [Kiến trúc hệ thống](README.md) · [Đặc tả chức năng](../specs/README.md)
 
+## Chi phí FFI
+
+**P2 dự kiến.** Giữ bốn crate, tách module trong notes-app theo trách nhiệm. Chỉ tách crate khi có nhu cầu tái sử dụng hoặc số đo build phù hợp. Đo byte, số lần gọi, cấp phát và thời gian encode/decode riêng cho C ABI và UniFFI. Trả patch kèm revision, vùng chọn và trạng thái lưu cho batch thường. Chỉ lấy snapshot khi mở hoặc cần đồng bộ lại. Giữ đường đọc cũ trong thời gian chuyển adapter, kiểm tra UTF-16 và vòng đời buffer.
+
 ## 1. Tổng quan Kiến trúc
 
 Hệ thống tuân theo mô hình **Shared Core + Native Shells**:

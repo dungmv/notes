@@ -2,6 +2,12 @@
 
 [Kiến trúc hệ thống](README.md) · [Đặc tả và nghiệm thu](../specs/002-note-editing/spec.md)
 
+## Đo và cập nhật gia tăng
+
+**P1 dự kiến.** Giữ TextKit và Rich Edit. Tách phản hồi nhập native khỏi hàng đợi lưu tuần tự theo revision. Áp patch cho vùng bị đổi, bảo toàn selection, undo và composition. Khi revision lệch, đối soát phần chưa lưu trước khi dựng lại vùng bị ảnh hưởng. Dùng [hợp đồng lưu](storage.md#lưu-thay-đổi-gia-tăng) và [đo FFI](rust-ffi.md#chi-phí-ffi).
+
+Đo từ input tới frame đầu có ký tự, từ thao tác tới ACK bền vững và từ chọn ghi chú tới khi gõ được. Mốc thử nghiệm p95 là 16 ms cho phản hồi (xấp xỉ một frame 60 Hz), 100 ms cho ACK và mở ghi chú thường. [M2](../specs/004-offline-saving-and-recovery/m2-windows-acceptance.md) dùng điểm đo khác, cần đo lại trước khi so sánh.
+
 **Quyết định kiến trúc** — Chọn phương án A, dùng bộ máy soạn thảo native của từng nền tảng. Các client dùng chung mô hình tài liệu và hợp đồng `EditorOp`/patch qua Rust.
 
 ## Bộ máy soạn thảo theo nền tảng

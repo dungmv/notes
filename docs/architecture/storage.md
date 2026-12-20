@@ -2,6 +2,26 @@
 
 [Kiến trúc hệ thống](README.md) · [Đặc tả và nghiệm thu](../specs/004-offline-saving-and-recovery/spec.md)
 
+## Kho theo tài khoản
+
+**Hiện tại.** [Phiên sync](../../core/notes-app/src/sync.rs) giữ một cấu hình trong kho. Đăng xuất tắt sync nhưng giữ cursor và outbox.
+
+**P0 dự kiến.** Mỗi cặp địa chỉ dịch vụ chuẩn hóa (giữ cổng và đường dẫn gốc) và `user_id` bất biến ánh xạ tới một ID kho cục bộ. Tách DB, WAL, blob, FTS, cache, cursor, outbox và mục khóa hệ điều hành theo ID. Sau xác thực, kiểm tra chủ kho trước khi gắn phiên hoặc đưa dữ liệu vào outbox. Dừng worker cũ, flush, đóng handle và bỏ callback trễ của phiên cũ. Nếu lưu lỗi, giữ bản nháp và hoãn chuyển. Đăng xuất giữ dữ liệu và hàng đợi trong kho cũ.
+
+Kho cũ có chủ xác định được chuyển một lần, kiểm tra số ghi chú, blob và hàng đợi trước khi chuyển con trỏ kho. Có thể tiếp tục sau gián đoạn. Kho chưa từng sync chỉ nhập vào tài khoản khi người dùng chọn bật sync cho kho đó. Nếu thông tin chủ mâu thuẫn, giữ riêng dữ liệu cục bộ và dừng gửi. Giữ giới hạn Locked Notes theo TD-003.
+
+## Lưu thay đổi gia tăng
+
+**Hiện tại.** [Đường lưu](../../core/notes-app/src/offline.rs) đưa cả trạng thái vào outbox. Bootstrap lặp trạng thái ở hai bản ghi. Sau ACK vẫn còn JSON và envelope.
+
+**P1 dự kiến.** Dùng snapshot cơ sở một lần khi khởi tạo, sau đó lưu update từ transaction yrs và thay đổi tham chiếu attachment. Lưu checkpoint cục bộ định kỳ theo số byte hoặc thời gian replay đo được. Commit update, revision, trường dẫn xuất, FTS và outbox cùng giao dịch. Đọc lại checkpoint và phần đuôi sau crash. Chỉ thay checkpoint khi đối chiếu dựng lại thành công. Giữ dữ liệu phục vụ undo.
+
+Phân biệt mục chờ, đã chuẩn bị envelope, đã ACK và đủ điều kiện dọn. Giữ nguyên ID và envelope khi chưa có biên nhận. Sau ACK chỉ giải phóng bản sao thừa khi [phục hồi](sync.md#phục-hồi-đồng-bộ) đã có nguồn dựng lại được kiểm chứng cho nội dung, metadata, dấu xóa và blob. Giữ bằng chứng thao tác và mốc bao phủ. Thiếu bằng chứng thì tiếp tục giữ. Dọn từng lô trong transaction, không xóa log server.
+
+## Đo tìm kiếm
+
+**P2 dự kiến.** Giữ FTS5. So sánh tập ID và thứ tự với bộ đáp án tiếng Việt cố định, gồm dấu, dạng Unicode tổ hợp và ký tự đ. Đo riêng truy vấn và thời gian tới danh sách hiển thị, tách cache nóng và lạnh. Áp dụng chính sách ghi chú khóa ở §3.4.
+
 ## 1. Thực thể Cốt lõi (Domain Entities)
 
 Thiết kế mô hình dữ liệu tương thích với các khái niệm của Apple Notes:

@@ -2,6 +2,17 @@
 
 [Đặc tả](spec.md) · [Danh mục](../README.md)
 
+## Kế hoạch bổ sung
+
+Ngày 20/12/2026 · **Chưa bắt đầu** · 0/2 task mới của nhóm. [Tiêu chí bổ sung](spec.md#tiêu-chí-bổ-sung) · [Thứ tự chung](../006-device-sync/plan.md#thứ-tự-triển-khai).
+
+Số đo M2 chưa đại diện cho editor hiện tại. Đo lại trên hai client trước khi thay đường lưu và adapter. Ghi phiên bản, thiết bị, dữ liệu, lệnh, kết quả trước và sau trong từng task.
+
+| Task | AC | Trạng thái | Bằng chứng hoặc vướng mắc | Bước tiếp theo |
+| --- | --- | --- | --- | --- |
+| P1 · [002/43 · Phản hồi khi gõ và lưu](task-043-incremental-editor.md) | [AC-43](spec.md#ac-43--phản-hồi-khi-gõ-và-lưu) | Chưa bắt đầu | Chưa chạy | Chạy 100 lần trên ghi chú 1 KiB và 130.000 byte, kèm checklist, bảng, emoji |
+| P2 · [002/44 · Giảm dữ liệu qua FFI](task-044-ffi-patches.md) | [AC-44](spec.md#ac-44--giảm-dữ-liệu-qua-ffi) | Chưa bắt đầu | Chưa chạy | Chạy lại bộ AC-43 qua C ABI và UniFFI, kể cả emoji, dấu tổ hợp và revision cũ |
+
 Nhập văn bản, định dạng, chọn nội dung, sửa bảng, checklist và danh sách trong một vùng soạn thảo. Kiểm tra thao tác nhập, vùng chọn và hoàn tác trên cùng bộ dữ liệu.
 
 ## Task theo tính năng

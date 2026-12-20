@@ -4,6 +4,22 @@ Nhập văn bản, định dạng, chọn nội dung, sửa bảng, checklist v�
 
 [Danh mục](../README.md) · [Kế hoạch](plan.md) · [Tiêu chí nghiệm thu](#tiêu-chí-nghiệm-thu)
 
+## Tiêu chí bổ sung
+
+Áp dụng cho Windows và macOS trên cùng bộ dữ liệu. Các mốc thời gian là mục tiêu đo thử, chưa phải cam kết phát hành. Xem [kế hoạch và cách kiểm tra](plan.md#kế-hoạch-bổ-sung).
+
+### AC-43 — Phản hồi khi gõ và lưu
+
+**AC-43 — Cho trước** ghi chú đang soạn bằng Telex. **Khi** nhận sửa đổi từ xa hoặc lưu chậm, **thì** ký tự hiện ngay, vùng chọn và chuỗi đang gõ được giữ. Chỉ báo đã lưu sau khi có thể mở lại đúng nội dung.
+
+[Thiết kế liên quan](../../architecture/editor.md#đo-và-cập-nhật-gia-tăng)
+
+### AC-44 — Giảm dữ liệu qua FFI
+
+**AC-44 — Cho trước** cùng chuỗi chỉnh sửa trên hai desktop. **Khi** gõ, chọn và hoàn tác, **thì** nội dung, vùng chọn và xác nhận lưu khớp bản tham chiếu, lượng dữ liệu trao đổi khi sửa nhỏ giảm.
+
+[Thiết kế liên quan](../../architecture/rust-ffi.md#chi-phí-ffi)
+
 Đối chiếu [thư viện](../001-note-library-and-search/spec.md), [ảnh và liên kết](../003-attachments-links-and-import-export/spec.md) và [kiến trúc editor](../../architecture/editor.md).
 
 ## Hành vi soạn thảo

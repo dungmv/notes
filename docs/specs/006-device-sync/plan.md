@@ -2,6 +2,41 @@
 
 [Đặc tả](spec.md) · [Danh mục](../README.md)
 
+## Thứ tự triển khai
+
+Ngày 20/12/2026 · **Chưa bắt đầu** · 0/11 task mới. [Kiến trúc](../../architecture/README.md#các-quyết-định-sau-rà-soát) · [Editor](../002-note-editing/plan.md#kế-hoạch-bổ-sung) · [Tìm kiếm](../001-note-library-and-search/plan.md#kế-hoạch-bổ-sung).
+
+Thực hiện theo thứ tự bên dưới. Phụ thuộc bắt buộc ghi trong từng task. AC-11 có thể thử với kho ảnh hợp lệ trước AC-12. Chỉ đóng P0 sau khi chạy lại ca phục hồi với cả ba thay đổi. Các mốc lịch sử giữ nguyên bằng chứng cũ.
+
+1. **P0** · [006/10 · Tách kho khi đổi tài khoản](task-010-account-stores.md)
+2. **P0** · [006/11 · Đối soát sau phục hồi](task-011-restore-reconcile.md)
+3. **P0** · [006/12 · Xác nhận đúng tệp đính kèm](task-012-blob-integrity.md)
+4. **P1** · [006/13 · Đồng bộ phần thay đổi](task-013-incremental-updates.md)
+5. **P1** · [002/43 · Phản hồi khi gõ và lưu](../002-note-editing/task-043-incremental-editor.md)
+6. **P1** · [006/14 · Dọn dữ liệu đã gửi](task-014-outbox-retention.md)
+7. **P2** · [006/15 · Giảm lượt kiểm tra khi nhàn rỗi](task-015-adaptive-polling.md)
+8. **P2** · [006/16 · Giới hạn dung lượng mỗi lượt truyền](task-016-bounded-sync.md)
+9. **P2** · [002/44 · Giảm dữ liệu qua FFI](../002-note-editing/task-044-ffi-patches.md)
+10. **P2** · [001/26 · Tìm kiếm tiếng Việt trên kho lớn](../001-note-library-and-search/task-026-vietnamese-search.md)
+11. **P3** · [006/17 · Đánh giá nhu cầu mở rộng](task-017-scale-decision.md)
+
+## Kế hoạch bổ sung
+
+Ngày 20/12/2026 · **Chưa bắt đầu** · 0/8 task mới của nhóm. [Tiêu chí bổ sung](spec.md#tiêu-chí-bổ-sung) · [Thứ tự chung](#thứ-tự-triển-khai).
+
+Hiện còn rủi ro đổi chủ kho, phục hồi lùi mốc và xác nhận blob theo kích thước. Chuẩn bị hai client, hai tài khoản và bản sao dịch vụ có thể phục hồi. Đo trên log lớn trước khi quyết định mở rộng. Ghi phiên bản, thiết bị, dữ liệu, lệnh, kết quả trước và sau trong từng task.
+
+| Task | AC | Trạng thái | Bằng chứng hoặc vướng mắc | Bước tiếp theo |
+| --- | --- | --- | --- | --- |
+| P0 · [006/10 · Tách kho khi đổi tài khoản](task-010-account-stores.md) | [AC-10](spec.md#ac-10--tách-kho-khi-đổi-tài-khoản) | Chưa bắt đầu | Chưa chạy | Tạo A và B cùng email trên hai máy chủ, thêm B khác trên cùng máy chủ |
+| P0 · [006/11 · Đối soát sau phục hồi](task-011-restore-reconcile.md) | [AC-11](spec.md#ac-11--đối-soát-sau-phục-hồi) | Chưa bắt đầu | Chưa chạy | Backup ở 800, đồng bộ tới 1000 rồi restore |
+| P0 · [006/12 · Xác nhận đúng tệp đính kèm](task-012-blob-integrity.md) | [AC-12](spec.md#ac-12--xác-nhận-đúng-tệp-đính-kèm) | Chưa bắt đầu | Chưa chạy | Thử tệp đúng, sai một byte, thay object tạm giữa kiểm tra và công bố, hai yêu cầu hoàn tất đồng thời và mất phản hồi |
+| P1 · [006/13 · Đồng bộ phần thay đổi](task-013-incremental-updates.md) | [AC-13](spec.md#ac-13--đồng-bộ-phần-thay-đổi) | Chưa bắt đầu | Chưa chạy | So cùng 100 lần chèn một ký tự vào tài liệu 130.000 byte trước và sau |
+| P1 · [006/14 · Dọn dữ liệu đã gửi](task-014-outbox-retention.md) | [AC-14](spec.md#ac-14--dọn-dữ-liệu-đã-gửi) | Chưa bắt đầu | Chưa chạy | Tạo 1.000 lượt sửa, làm mất phản hồi cuối, đo byte JSON và envelope trước và sau dọn |
+| P2 · [006/15 · Giảm lượt kiểm tra khi nhàn rỗi](task-015-adaptive-polling.md) | [AC-15](spec.md#ac-15--giảm-lượt-kiểm-tra-khi-nhàn-rỗi) | Chưa bắt đầu | Chưa chạy | Dùng đồng hồ giả chạy 15 phút nhàn rỗi, so số request với lịch cũ |
+| P2 · [006/16 · Giới hạn dung lượng mỗi lượt truyền](task-016-bounded-sync.md) | [AC-16](spec.md#ac-16--giới-hạn-dung-lượng-mỗi-lượt-truyền) | Chưa bắt đầu | Chưa chạy | Thử giới hạn trừ một, bằng và cộng một byte, hai push đồng thời, ID trùng khác dữ liệu và lịch sử lớn |
+| P3 · [006/17 · Đánh giá nhu cầu mở rộng](task-017-scale-decision.md) | [AC-17](spec.md#ac-17--đánh-giá-nhu-cầu-mở-rộng) | Chưa bắt đầu | Chưa chạy | Chốt tải, ngân sách request, độ trễ, thời gian bootstrap, RTO và RPO trước khi đo |
+
 Đăng nhập, khôi phục tài khoản, quản lý thiết bị và đồng bộ thay đổi cùng tệp đính kèm qua API. Hai thiết bị cùng chỉnh sửa ngoại tuyến phải hội tụ sau khi kết nối lại.
 
 ## Task theo tính năng

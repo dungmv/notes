@@ -4,6 +4,16 @@ Tạo ghi chú nhanh, quản lý thư mục và thẻ, ghim, lọc và tìm ki�
 
 [Danh mục](../README.md) · [Kế hoạch](plan.md) · [Tiêu chí nghiệm thu](#tiêu-chí-nghiệm-thu)
 
+## Tiêu chí bổ sung
+
+Áp dụng cho Windows và macOS trên cùng bộ dữ liệu. Các mốc thời gian là mục tiêu đo thử, chưa phải cam kết phát hành. Xem [kế hoạch và cách kiểm tra](plan.md#kế-hoạch-bổ-sung).
+
+### AC-26 — Tìm kiếm tiếng Việt trên kho lớn
+
+**AC-26 — Cho trước** 10.000 ghi chú có tiêu đề và nội dung tiếng Việt. **Khi** tìm có dấu, không dấu hoặc dùng Unicode tổ hợp, **thì** trả đúng tập và thứ tự đã định, không lộ nội dung khóa.
+
+[Thiết kế liên quan](../../architecture/storage.md#đo-tìm-kiếm)
+
 Tìm kiếm không dấu phải trả về ghi chú có dấu tương ứng. Khi tự lưu, danh sách giữ vị trí và lựa chọn của người dùng.
 
 ## Bố cục thư viện

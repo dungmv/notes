@@ -2,6 +2,17 @@
 
 Giao diện native xử lý thao tác nhập và hiển thị trên macOS và Windows. Rust quản lý tài liệu, lưu cục bộ và đồng bộ. Khi có mạng, client trao đổi thay đổi với backend qua HTTPS.
 
+## Các quyết định sau rà soát
+
+Định hướng ngày 20/12/2026, chưa nghiệm thu. [Thứ tự triển khai P0–P3](../specs/006-device-sync/plan.md#thứ-tự-triển-khai) bao gồm cả editor và tìm kiếm.
+
+| Ưu tiên | Quyết định dự kiến |
+| --- | --- |
+| P0 | [Tách kho](storage.md#kho-theo-tài-khoản), [đối soát khi phục hồi](sync.md#phục-hồi-đồng-bộ), [kiểm tra object](backend.md#kiểm-tra-blob) |
+| P1 | [Update và outbox](storage.md#lưu-thay-đổi-gia-tăng), [đường nhập liệu](editor.md#đo-và-cập-nhật-gia-tăng) |
+| P2 | [Nhịp đồng bộ](sync.md#lịch-thích-ứng), [batch SQL](backend.md#giới-hạn-giao-dịch), [FFI](rust-ffi.md#chi-phí-ffi), [tìm kiếm](storage.md#đo-tìm-kiếm) |
+| P3 | [Điều kiện mở rộng](system.md#điều-kiện-mở-rộng) |
+
 [Đặc tả chức năng](../specs/README.md) · [Lộ trình](../roadmap.md) · [Hướng dẫn build](../../readme.md)
 
 ## 1. Tra cứu theo thành phần

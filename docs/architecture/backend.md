@@ -2,6 +2,22 @@
 
 [Kiến trúc hệ thống](README.md) · [Đặc tả và nghiệm thu](../specs/006-device-sync/spec.md)
 
+## Thế hệ dữ liệu
+
+**P0 dự kiến.** Thêm `GET /v1/sync/status` có xác thực trả `sync_epoch` và `last_sync_seq` của tài khoản. Khi restore, ngừng nhận ghi, khôi phục DB và object, kiểm tra liên kết, sinh epoch mới dùng chung trên mọi replica kể cả khi số thứ tự không giảm, vô hiệu token upload cũ rồi mới mở dịch vụ.
+
+Client gửi `X-Sync-Epoch` với push, pull, presign và complete. Kiểm tra trước xử lý, giữ cùng thế hệ tới commit. Trả 409 `sync_epoch_mismatch` khi lệch, 428 khi thiếu sau khi bật bắt buộc. Trả epoch để client loại phản hồi trễ. Triển khai status trước, nâng cấp client và đối chiếu mốc ban đầu trước khi bắt buộc header. Chặn client cũ sau restore. [Quy trình client](sync.md#phục-hồi-đồng-bộ).
+
+## Kiểm tra blob
+
+**Hiện tại.** [BlobService](../../backend/src/main/java/com/notes/backend/features/blob/BlobService.java) chỉ so kích thước object. **P0 dự kiến theo §4.4.** Ký checksum nếu storage hỗ trợ. Kiểm tra SHA-256 của đúng phiên bản công bố bằng checksum do storage xác thực hoặc đọc stream từ bản sao riêng bất biến. Không dựa vào ETag hay metadata tự khai. Chỉ ghi nhận khi khớp cả kích thước và checksum. Nếu sai, loại bản tạm, trả 422 `blob_checksum_mismatch` và cho phép xin URL mới. Retry đồng thời chỉ công nhận một object hợp lệ. Kiểm tra object thực trước khi trả `exists` sau restore.
+
+## Giới hạn giao dịch
+
+**P2 dự kiến.** Kiểm tra byte JSON thực nhận, kích thước từng envelope và decode Base64 trước khi giữ khóa. Giữ khóa tài khoản theo §4.1, tra ID theo tập, cấp số theo thứ tự đầu vào và batch insert trong một transaction. Xung đột rollback cả batch. Công bố giới hạn qua status. Trả 413 nếu vượt, client chia batch theo byte và giữ ID. Mục đơn quá lớn phải báo lỗi và giữ hàng đợi.
+
+Pull giới hạn cả số dòng và byte sau serialize, cursor dừng ở dòng cuối trả về. Đặt `has_more` khi còn dòng. Khảo sát bản ghi lịch sử lớn nhất để một dòng hợp lệ luôn đọc được. Không trả trang rỗng có `has_more` vì vượt byte. Chốt giới hạn sau đo RAM, độ trễ và cấu hình proxy.
+
 Tài liệu này đặc tả kiến trúc backend cho tính năng đồng bộ đa thiết bị sử dụng **Java 21+ / Spring Boot 4.x**, hướng tới tính độc lập hạ tầng (**không vendor lock-in**): có thể tự host (self-hosted) bằng Docker Compose hoặc triển khai lên bất kỳ cloud/VPS nào.
 
 ---
@@ -170,5 +186,5 @@ Phase 3 giữ log append-only. Trước khi hỗ trợ compaction, đặc tả c
 - **Sao lưu và khôi phục** (runbook kiểm chứng 2026-11-28 theo M4-W.7):
   - PostgreSQL: `docker exec backend-postgres-1 sh -c "pg_dump -U notes -d notes -Fc -f /tmp/notes.dump"` rồi `docker cp` ra ngoài. Khôi phục kiểm chứng: `createdb` một DB thử + `pg_restore` + đối chiếu số dòng `users`/`sync_deltas`/`devices` với DB gốc trước khi thay DB chính. Khôi phục môi trường sạch: dựng container PostgreSQL mới với volume trống, chạy restore trước khi khởi động backend.
   - Object storage: chép toàn bộ volume data (`docker cp backend-minio-1:/data ./backup/minio-data` với rustfs/MinIO). Khôi phục: dựng container với volume trống, chép ngược dữ liệu trước khi backend khởi động (complete-upload yêu cầu bucket đã tồn tại).
-  - Thứ tự: PostgreSQL và object storage đều sẵn sàng **trước** khi bật backend. Client kết nối lại sau phục hồi tiếp tục pull từ cursor đã lưu; delta trùng gửi lại được khử nhờ `client_op_id` và blob thiếu được upload lại.
+  - Chỉ bật backend khi PostgreSQL và object storage đều sẵn sàng. Diễn tập cũ chưa kiểm chứng client kết nối lại. Nếu backup lùi mốc, giữ dịch vụ cách ly đến khi đối soát được dữ liệu. Xem [quy trình dự kiến](#thế-hệ-dữ-liệu).
   - Drill đã chạy: dump 40KB; sau restore khớp users=3, sync_deltas=13, devices=7; bucket `notes-blobs` còn nguyên 8 object metadata.

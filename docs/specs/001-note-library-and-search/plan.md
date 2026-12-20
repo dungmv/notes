@@ -2,6 +2,16 @@
 
 [Đặc tả](spec.md) · [Danh mục](../README.md)
 
+## Kế hoạch bổ sung
+
+Ngày 20/12/2026 · **Chưa bắt đầu** · 0/1 task mới của nhóm. [Tiêu chí bổ sung](spec.md#tiêu-chí-bổ-sung) · [Thứ tự chung](../006-device-sync/plan.md#thứ-tự-triển-khai).
+
+Đã có tìm kiếm không dấu. Dùng kho cố định và bộ đáp án duyệt trước để đánh giá chất lượng và độ trễ. Ghi phiên bản, thiết bị, dữ liệu, lệnh, kết quả trước và sau trong từng task.
+
+| Task | AC | Trạng thái | Bằng chứng hoặc vướng mắc | Bước tiếp theo |
+| --- | --- | --- | --- | --- |
+| P2 · [001/26 · Tìm kiếm tiếng Việt trên kho lớn](task-026-vietnamese-search.md) | [AC-26](spec.md#ac-26--tìm-kiếm-tiếng-việt-trên-kho-lớn) | Chưa bắt đầu | Chưa chạy | Lập bộ đáp án gồm Đà Nẵng, da nang, NFC/NFD, trùng tiêu đề, ghi chú đã xóa và từ chỉ có trong thân bài khóa |
+
 Tạo ghi chú nhanh, quản lý thư mục và thẻ, ghim, lọc và tìm kiếm trong thư viện. Tìm kiếm không dấu phải trả về ghi chú có dấu tương ứng. Khi tự lưu, danh sách giữ vị trí và lựa chọn của người dùng.
 
 ## Task theo tính năng

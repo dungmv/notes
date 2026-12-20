@@ -2,6 +2,12 @@
 
 [Kiến trúc hệ thống](README.md) · [Đặc tả chức năng](../specs/README.md)
 
+## Điều kiện mở rộng
+
+Giữ client native, Rust dùng chung và một ứng dụng Spring Boot chia module nghiệp vụ. PostgreSQL cấp thứ tự theo tài khoản, object storage phục vụ blob. Sơ đồ bên dưới thể hiện đích thiết kế. Tên crate và nền tảng đang chạy xem [hiện trạng](README.md#3-hiện-trạng-và-định-hướng).
+
+**Dự kiến sau P2.** Đo cùng tải trước và sau tối ưu. Nếu polling vẫn vượt ngân sách request hoặc độ trễ nhận thay đổi, thử SSE chỉ báo có thay đổi, nối lại bằng pull từ cursor đã commit. Chỉ xem xét WebSocket khi có yêu cầu cộng tác trực tiếp. Nếu log hoặc thời gian khởi tạo vượt ngân sách, thử [snapshot và compaction](backend.md#43-compaction) trên bản sao. Chỉ thử HA khi diễn tập đơn node không đạt mục tiêu thời gian phục hồi hoặc mức mất dữ liệu cho phép. Chốt ngân sách trước mỗi thử nghiệm, ghi quyết định riêng cho từng phương án. Không bật dọn log hay chuyển topology theo mặc định.
+
 Tài liệu này mô tả bức tranh tổng thể (End-to-End Architecture) của toàn bộ hệ thống ghi chú đa nền tảng, bao gồm các **Native Clients**, **Rust Shared Core**, và **Backend Services** (Spring Boot 4, PostgreSQL và S3/MinIO).
 
 > Chi tiết bên trong Rust Core & FFI xem tại [Kiến trúc Hệ thống & FFI Bridge](rust-ffi.md#01-kiến-trúc-hệ-thống--ffi-bridge); chi tiết Backend xem tại [Backend Service (Java / Spring Boot)](backend.md#06-backend-service-java--spring-boot).

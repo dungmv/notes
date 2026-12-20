@@ -54,6 +54,8 @@ Mở `target\windows-release\Notes.exe` để sử dụng. Khi chuyển sang má
 
 Đóng Notes trước khi build lại. Script publish trực tiếp vào `target/windows-release`, ghi đè các tệp của bản trước và kiểm tra đầu ra. Script không tạo bản sao lưu.
 
+Release standalone giữ đầy đủ các gói mặc định của Windows App SDK, bao gồm ONNX Runtime và DirectML. Script báo dung lượng sau khi publish và báo lỗi nếu thư mục chứa PDB. Tệp `Notes.pdb` native dùng để gỡ lỗi nằm trong thư mục `native` dưới `clients/windows/Notes/bin/<platform>/Release/<framework>/<rid>/`.
+
 Cần .NET SDK 11, Rust stable với target MSVC và công cụ C++ của Visual Studio Build Tools. Từ thư mục gốc của repo, build và mở Notes với kho thử riêng.
 
 ```powershell

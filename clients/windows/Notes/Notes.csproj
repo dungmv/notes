@@ -10,6 +10,7 @@
     <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == ''">win-$([System.Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture.ToString().ToLowerInvariant())</RuntimeIdentifier>
     <PublishProfile Condition="Exists('Properties\PublishProfiles\win-$(Platform).pubxml')">win-$(Platform).pubxml</PublishProfile>
     <UseWinUI>true</UseWinUI>
+    <StandaloneRelease Condition="'$(Configuration)' == 'Release' and '$(WindowsPackageType)' == 'None'">true</StandaloneRelease>
     <WinUISDKReferences>false</WinUISDKReferences>
     <EnableMsixTooling>true</EnableMsixTooling>
     <AppxPackageSigningEnabled>false</AppxPackageSigningEnabled>
@@ -77,7 +78,8 @@
 
   <!-- Publish Properties -->
   <PropertyGroup>
-    <PublishAot Condition="'$(Configuration)' == 'Release' and '$(WindowsPackageType)' == 'None'">true</PublishAot>
+    <PublishAot Condition="'$(StandaloneRelease)' == 'true'">true</PublishAot>
+    <CopyOutputSymbolsToPublishDirectory Condition="'$(StandaloneRelease)' == 'true'">false</CopyOutputSymbolsToPublishDirectory>
     <PublishReadyToRun Condition="'$(Configuration)' == 'Release' and '$(PublishAot)' != 'true'">true</PublishReadyToRun>
   </PropertyGroup>
 </Project>

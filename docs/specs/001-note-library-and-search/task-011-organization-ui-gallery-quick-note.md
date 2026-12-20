@@ -37,3 +37,12 @@ Harness phát hiện và đã sửa 2 bug UI thật:
 2. `SetCurrent` early-return khi cùng note id nên chuyển trạng thái khóa không rebuild → khóa xong vẫn ở editor (sửa: so sánh thêm `Locked`).
 
 [Đặc tả · AC-11](spec.md#tiêu-chí-nghiệm-thu) · [Kế hoạch](plan.md)
+
+## Hồi quy Native AOT ngày 20/12/2026
+
+[AC-11](spec.md#tiêu-chí-nghiệm-thu) · [Kế hoạch](plan.md) · Hoàn thành
+
+- [x] Kiểm tra Tag Browser trên Release x64 khi nhập tag đầu tiên, mở lại kho và lọc ghi chú theo tag.
+- Trước sửa, kho thử có tag báo 0x80070057 khi khởi động. Danh sách tag không hiển thị dù tìm theo tag có kết quả. Chuyển TagCountDto ra ngoài MainPage, cập nhật WireJson và dùng x:Bind cho tên tag kèm số lượng.
+- Chạy `./scripts/release-windows.ps1` và [kiểm thử danh sách](../../../scripts/verify-windows-note-list.ps1) trên Release x64. Cả create và reopen đều có dòng thư mục, tiêu đề ghi chú và `#aotcheck (1)`.
+- Mở lại kho từng báo lỗi, WinApp CLI thấy `#extra (1)` và `#notetag (1)`. Chọn tag extra đưa `#extra` vào ô tìm kiếm và chỉ còn ghi chú tương ứng. Mở ghi chú thấy bảng đã chèn trước đó. Hộp chọn liên kết cũng hiển thị tên ghi chú đích trong lần thử riêng. Giới hạn kiểm thử máy sạch, khóa và đồng bộ theo [TD-045](../../technical-debt.md).

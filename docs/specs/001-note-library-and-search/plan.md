@@ -18,14 +18,14 @@ Tạo ghi chú nhanh, quản lý thư mục và thẻ, ghim, lọc và tìm ki�
 - AC-05 · [UI.W.1 · Xóa thư mục an toàn trên Windows](task-005-windows-mockup-folder-deletion.md)
 
 ### Danh sách và menu ghi chú
-- AC-06 · [M4-W.10.1 · Danh sách ghi chú một cột](task-006-note-list.md)
+- AC-06 · [M4-W.10.1 · Danh sách ghi chú một cột](task-006-note-list.md) · 20/12/2026 · Hoàn thành kiểm tra lại AC-06 trên Native AOT (1/1)
 - AC-07 · [Ổn định danh sách ghi chú khi tự lưu trên Windows](task-007-windows-stable-note-list-autosave.md)
 - AC-08 · [macOS · Menu chuột phải từng ghi chú](task-008-macos-note-context-menu.md)
 - AC-09 · [Menu ngữ cảnh từng ghi chú trên Windows](task-009-windows-note-context-menu.md)
 
 ### Tạo nhanh và ghi chú mẫu
 - AC-10 · [UI.W.3 · Quick Note có checklist trên Windows](task-010-windows-mockup-quick-note.md)
-- AC-11 · [M4-W.4 · UI tổ chức: bảng, tag, Smart Folders, Gallery, Quick Note](task-011-organization-ui-gallery-quick-note.md)
+- AC-11 · [M4-W.4 · UI tổ chức: bảng, tag, Smart Folders, Gallery, Quick Note](task-011-organization-ui-gallery-quick-note.md) · 20/12/2026 · Hoàn thành kiểm tra lại Tag Browser theo AC-11 trên Native AOT (1/1)
 - AC-12 · [Ghi chú mẫu Canvas theo mockup Windows Light](task-012-windows-mockup-sample-note.md)
 
 ### Bố cục và cửa sổ

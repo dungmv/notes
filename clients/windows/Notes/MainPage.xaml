@@ -76,7 +76,13 @@
                                    AutomationProperties.HeadingLevel="Level2" />
                         <ListView x:Name="TagList" AutomationProperties.Name="Tags"
                                   ScrollViewer.VerticalScrollMode="Disabled" ScrollViewer.VerticalScrollBarVisibility="Disabled"
-                                  SelectionMode="Single" SelectionChanged="TagChanged" />
+                                  SelectionMode="Single" SelectionChanged="TagChanged">
+                            <ListView.ItemTemplate>
+                                <DataTemplate x:DataType="local:TagCountDto">
+                                    <TextBlock Text="{x:Bind DisplayName}" TextTrimming="CharacterEllipsis" />
+                                </DataTemplate>
+                            </ListView.ItemTemplate>
+                        </ListView>
                     </StackPanel>
                 </StackPanel>
                 </ScrollViewer>

@@ -937,11 +937,6 @@ public sealed partial class MainPage
         });
     }
 
-    internal sealed record TagCountDto(string Tag, long Notes)
-    {
-        public override string ToString() => $"#{Tag} ({Notes})";
-    }
-
     internal sealed record EditableTags(ulong Revision, string[] Tags);
 
     private async Task EditNoteTags(NoteItem note)

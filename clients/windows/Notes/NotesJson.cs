@@ -25,7 +25,7 @@ internal sealed class WireObject : Dictionary<string, object?>;
 [JsonSerializable(typeof(NoteItem[]))]
 [JsonSerializable(typeof(FolderItem[]))]
 [JsonSerializable(typeof(TextMatch[]))]
-[JsonSerializable(typeof(MainPage.TagCountDto[]))]
+[JsonSerializable(typeof(TagCountDto[]))]
 [JsonSerializable(typeof(MainPage.EditableTags))]
 [JsonSerializable(typeof(ImageDataDto))]
 [JsonSerializable(typeof(LockStatusDto))]

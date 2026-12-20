@@ -38,3 +38,11 @@ Trên bản MSIX Release đã cài trong Windows Sandbox, `Ctrl+N` từ ô tìm 
 - Lượt IME dùng cờ Debug và kho riêng. Focus chuyển từ hàng ghi chú thử sang canvas để gõ Telex. Hai ca phím tắt của danh sách vẫn mở.
 
 [Đặc tả · AC-06](spec.md#tiêu-chí-nghiệm-thu) · [Kế hoạch](plan.md)
+
+## Hồi quy Native AOT ngày 20/12/2026
+
+[AC-06](spec.md#tiêu-chí-nghiệm-thu) · [Kế hoạch](plan.md#danh-sách-và-menu-ghi-chú) · Hoàn thành
+
+- [x] Dùng kho thử riêng trên Release x64. Tạo ghi chú, nhập tiêu đề, kiểm tra hàng dưới nhóm Hôm nay, đóng và mở lại cùng kho để xác nhận nội dung.
+- Bản trước sửa chỉ hiện tiêu đề nhóm sau khi tạo ghi chú. Đã khai báo NoteRowGroup và NoteRow là `partial` để C#/WinRT sinh mã cho AOT.
+- AC-06 đạt trên Windows x64. Sau khi chạy `./scripts/release-windows.ps1`, bản mới hiển thị cả hai ghi chú đã lưu bằng bản lỗi trong cùng kho thử. [Kiểm thử danh sách](../../../scripts/verify-windows-note-list.ps1) chạy bằng `./scripts/verify-windows-note-list.ps1` với WinApp CLI trên kho mới đạt cả `create` và `reopen`. WinUI trả về ListItem có tiêu đề NoteAotCheck ở cả hai lần.

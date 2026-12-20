@@ -176,14 +176,21 @@ public sealed record NoteItem(string Id, string FolderId, string Title, string S
     public override string ToString() => DisplayTitle;
 }
 
+public sealed record TagCountDto(string Tag, long Notes)
+{
+    public string DisplayName => $"#{Tag} ({Notes})";
+    public override string ToString() => DisplayName;
+}
+
 internal sealed record TextMatch(int Start, int End);
 
-public sealed class NoteRowGroup(IGrouping<string, NoteRow> rows) : List<NoteRow>(rows)
+// Keep both types partial so C#/WinRT can generate collection and notification metadata for Native AOT.
+public sealed partial class NoteRowGroup(IGrouping<string, NoteRow> rows) : List<NoteRow>(rows)
 {
     public string Key { get; } = rows.Key;
 }
 
-public sealed class NoteRow(NoteItem note) : INotifyPropertyChanged
+public sealed partial class NoteRow(NoteItem note) : INotifyPropertyChanged
 {
     public NoteItem Note { get; private set; } = note;
     public event PropertyChangedEventHandler? PropertyChanged;

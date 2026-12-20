@@ -44,6 +44,14 @@ File cài là `target/macos-release/Notes-arm64.dmg`. Mở DMG và kéo `Notes.a
 
 ## Windows
 
+Để build bản Release standalone, chạy từ thư mục gốc dự án trong PowerShell.
+
+```powershell
+.\scripts\release-windows.ps1
+```
+
+Mở `target\windows-release\Notes.exe` để sử dụng. Khi chuyển sang máy khác cùng kiến trúc, sao chép cả thư mục `windows-release`.
+
 Cần .NET SDK 11, Rust stable với target MSVC và công cụ C++ của Visual Studio Build Tools. Từ thư mục gốc của repo, build và mở Notes với kho thử riêng.
 
 ```powershell

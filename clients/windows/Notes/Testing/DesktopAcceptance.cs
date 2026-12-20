@@ -26,7 +26,7 @@ public sealed partial class MainPage
             {
                 Trace(root, "verify:checkpoint-verify");
             await VerifyDesktopSnapshot(ackFile);
-                Require(offline!.Call<NoteItem[]>(new { type = "find", query = "tiếng việt" })
+                Require(offline!.Call<NoteItem[]>(new WireObject { ["type"] = "find", ["query"] = "tiếng việt" })
                     .Any(item => item.Id == FixtureNote), "FTS after restart");
                 passed.Add("WinUI reopened the ACKed snapshot, images, links, and FTS after forced exit");
                 return;
@@ -49,7 +49,7 @@ public sealed partial class MainPage
             Trace(root, "verify:snapshot-fixture");
             await VerifyDesktopSnapshot(fixture);
             RequireLinkLabels("Đích fixture", "Nhãn riêng");
-            Require(offline!.Call<NoteItem[]>(new { type = "find", query = "tieng viet" }).Single().Id == FixtureNote,
+            Require(offline!.Call<NoteItem[]>(new WireObject { ["type"] = "find", ["query"] = "tieng viet" }).Single().Id == FixtureNote,
                 "Accentless FTS, including after schema 1 migration");
             var intro = TextField("intro");
             var table = FieldFor("table", new Cell(1, 1))!;
@@ -72,13 +72,13 @@ public sealed partial class MainPage
                 await EnterAcceptanceText(table, "Hai 😀", expectFailure: true);
                 Require(pending is not null && !TryCloseEditor() && revision == before &&
                     GetNote(FixtureNote).Title == "Tiếng Việt" &&
-                    offline.Call<NoteItem[]>(new { type = "find", query = "hai" }).Length == 0 &&
+                    offline.Call<NoteItem[]>(new WireObject { ["type"] = "find", ["query"] = "hai" }).Length == 0 &&
                     Status.Text != "Đã lưu", "SQLite rejected text without ACK or FTS update");
                 File.WriteAllText(rejected, "text");
                 await WaitForAcceptanceFile(Path.Combine(root, "retry-text"));
                 RetryClick(RetryButton, new RoutedEventArgs());
                 Require(pending is null && revision == before + 1 && Status.Text == "Đã lưu" &&
-                    offline.Call<NoteItem[]>(new { type = "find", query = "hai" }).Single().Id == FixtureNote,
+                    offline.Call<NoteItem[]>(new WireObject { ["type"] = "find", ["query"] = "hai" }).Single().Id == FixtureNote,
                     "Text retry committed and indexed once");
 
                 // Giữ lỗi cho ảnh ngay trước khi dán: cơ chế marker thay cho
@@ -127,7 +127,7 @@ public sealed partial class MainPage
             var emoji = TextField("link-custom-tail");
             RestoreSelection(emoji, 1, 8);
             Require(Selection(emoji) == (1, 8), "WinUI selected the emoji grapheme");
-            var target = offline.Call<NoteItem[]>(new { type = "find", query = "dich fixture" }).Single();
+            var target = offline.Call<NoteItem[]>(new WireObject { ["type"] = "find", ["query"] = "dich fixture" }).Single();
             SetCurrent(target);
             SetCurrent(GetNote(FixtureNote));
             var restored = TextField(emoji.Id);
@@ -200,18 +200,18 @@ public sealed partial class MainPage
         for (var attempt = 0; attempt < 8; attempt++)
         {
             using var session = OfflineSession.Open(root, LocalDbKeyStore.LoadOrCreate(root));
-            var snapshot = session.Call<EditorSnapshot>(new { type = "open_note", id = FixtureNote });
+            var snapshot = session.Call<EditorSnapshot>(new WireObject { ["type"] = "open_note", ["id"] = FixtureNote });
             var tail = snapshot.Blocks.Single(block => block.Id == "link-custom-tail");
             var text = tail.Content!.Text;
             var insideSurrogate = Enumerable.Range(0, text.Length).First(index => char.IsLowSurrogate(text[index]));
             try
             {
-                session.Apply(snapshot.Revision, [new { type = "replace", id = tail.Id,
-                    start = insideSurrogate, end = insideSurrogate, text = "!" }], false);
+                session.Apply(snapshot.Revision, [new WireObject { ["type"] = "replace", ["id"] = tail.Id,
+                    ["start"] = insideSurrogate, ["end"] = insideSurrogate, ["text"] = "!" }], false);
                 throw new Exception("C ABI accepted a split surrogate.");
             }
             catch (InvalidOperationException) { }
-            Require(session.Call<EditorSnapshot>(new { type = "open_note", id = FixtureNote }).Revision ==
+            Require(session.Call<EditorSnapshot>(new WireObject { ["type"] = "open_note", ["id"] = FixtureNote }).Revision ==
                 snapshot.Revision, "Rejected UTF-16 range kept revision");
         }
     }
@@ -225,14 +225,14 @@ public sealed partial class MainPage
             // Helper đồng bộ chạy DPAPI qua Task.Run: await WinRT op trực tiếp
             // trên UI thread từng park vĩnh viễn trên .NET 11 (mất continuation).
             LocalDbKeyStore.LoadOrCreate(Path.GetDirectoryName(expectedPath)!));
-        var snapshot = reader.Call<JsonElement>(new { type = "open_note", id = FixtureNote });
+        var snapshot = reader.Call<JsonElement>(new WireObject { ["type"] = "open_note", ["id"] = FixtureNote });
         Require(JsonElement.DeepEquals(snapshot, expected.RootElement), "Persisted snapshot matches checkpoint");
         var images = snapshot.GetProperty("blocks").EnumerateArray()
             .Where(block => block.GetProperty("kind").GetString() == "image").ToArray();
         for (var index = 0; index < images.Length; index++)
         {
             var id = images[index].GetProperty("attachment_id").GetString();
-            var path = reader.Call<string>(new { type = "image_path", id });
+            var path = reader.Call<string>(new WireObject { ["type"] = "image_path", ["id"] = id });
             var hash = Convert.ToHexString(SHA256.HashData(await File.ReadAllBytesAsync(path)));
             Require(hash.Equals(Path.GetFileName(path), StringComparison.OrdinalIgnoreCase), "Blob matches content address");
             if (index == images.Length - 1)
@@ -247,7 +247,7 @@ public sealed partial class MainPage
     private void WriteCheckpoint(string root, string path)
     {
         using var reader = OfflineSession.Open(root, LocalDbKeyStore.LoadOrCreate(root));
-        var snapshot = reader.Call<JsonElement>(new { type = "open_note", id = FixtureNote });
+        var snapshot = reader.Call<JsonElement>(new WireObject { ["type"] = "open_note", ["id"] = FixtureNote });
         Require(snapshot.GetProperty("revision").GetUInt64() == revision, "Durable revision equals UI ACK");
         var temporary = path + ".tmp";
         File.WriteAllText(temporary, snapshot.GetRawText());

@@ -27,9 +27,9 @@ public sealed partial class MainPage
                     var index = blockOrder.IndexOf(id);
                     Commit(() =>
                     {
-                        var update = offline!.Call<EditorUpdate>(new { type = "paste_image", revision = expected, id,
-                            start = Math.Min(bookmark.Anchor.Offset, bookmark.Active.Offset),
-                            end = Math.Max(bookmark.Anchor.Offset, bookmark.Active.Offset), png });
+                        var update = offline!.Call<EditorUpdate>(new WireObject { ["type"] = "paste_image", ["revision"] = expected, ["id"] = id,
+                            ["start"] = Math.Min(bookmark.Anchor.Offset, bookmark.Active.Offset),
+                            ["end"] = Math.Max(bookmark.Anchor.Offset, bookmark.Active.Offset), ["png"] = png });
                         var tail = update.Patches.SingleOrDefault(patch => patch.Index == index + 2 && patch.Block?.Content is not null);
                         var point = new LibraryPoint(tail?.Block?.Id ?? id, null, 0);
                         librarySelection = new LibrarySelection(point, point);

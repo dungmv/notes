@@ -77,9 +77,7 @@
 
   <!-- Publish Properties -->
   <PropertyGroup>
-    <PublishReadyToRun Condition="'$(Configuration)' == 'Debug'">False</PublishReadyToRun>
-    <PublishReadyToRun Condition="'$(Configuration)' != 'Debug'">True</PublishReadyToRun>
-    <!-- The Rust JSON bridge serializes editor operations and response DTOs using reflection. -->
-    <PublishTrimmed>False</PublishTrimmed>
+    <PublishAot Condition="'$(Configuration)' == 'Release' and '$(WindowsPackageType)' == 'None'">true</PublishAot>
+    <PublishReadyToRun Condition="'$(Configuration)' == 'Release' and '$(PublishAot)' != 'true'">true</PublishReadyToRun>
   </PropertyGroup>
 </Project>

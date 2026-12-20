@@ -13,7 +13,7 @@ internal static class SecureKeyStore
 
     internal static async Task SaveAsync(string root, string amkB64, string refreshToken)
     {
-        var json = JsonSerializer.Serialize(new SavedSyncSecrets(amkB64, refreshToken));
+        var json = JsonSerializer.Serialize(new SavedSyncSecrets(amkB64, refreshToken), SettingsJson.Default.SavedSyncSecrets);
         var plain = Encoding.UTF8.GetBytes(json);
         var provider = new DataProtectionProvider("LOCAL=user");
         var protectedBuffer = await provider.ProtectAsync(plain.AsBuffer());
@@ -34,7 +34,7 @@ internal static class SecureKeyStore
             var plain = plainBuffer.ToArray();
             try
             {
-                return JsonSerializer.Deserialize<SavedSyncSecrets>(plain);
+                return JsonSerializer.Deserialize(plain, SettingsJson.Default.SavedSyncSecrets);
             }
             finally
             {

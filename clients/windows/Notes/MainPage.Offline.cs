@@ -18,7 +18,7 @@ public sealed partial class MainPage
     private OfflineSession? offline;
     private NoteItem? currentNote;
     private (string Id, bool Pinned, long? UpdatedAt)? noteOrderBeforeEditing;
-    private IGrouping<string, NoteRow>[] displayedNoteGroups = [];
+    private NoteRowGroup[] displayedNoteGroups = [];
     private FolderItem? currentFolder;
     private FolderItem[] folders = [];
     private DispatcherQueueTimer? refreshTimer;
@@ -97,8 +97,8 @@ public sealed partial class MainPage
         offline = session;
         dataRoot = root;
         DataRootStatic = root;
-        ChecklistSort.IsChecked = offline.Call<bool>(new { type = "checklist_sort" });
-        lockSupported = offline.Call<LockStatusDto>(new { type = "lock_status" }).Supported;
+        ChecklistSort.IsChecked = offline.Call<bool>(new WireObject { ["type"] = "checklist_sort" });
+        lockSupported = offline.Call<LockStatusDto>(new WireObject { ["type"] = "lock_status" }).Supported;
         refreshTimer ??= DispatcherQueue.CreateTimer();
         refreshTimer.Interval = TimeSpan.FromMilliseconds(180);
         refreshTimer.IsRepeating = false;
@@ -138,7 +138,7 @@ public sealed partial class MainPage
 
     private void RefreshFolders(string id)
     {
-        var stored = offline!.Call<FolderItem[]>(new { type = "folders" });
+        var stored = offline!.Call<FolderItem[]>(new WireObject { ["type"] = "folders" });
         var byParent = stored.OrderBy(folder => folder.Kind == "normal").ToLookup(folder => folder.ParentId);
         folders = OrderFolders(byParent, null, 0).ToArray();
         currentFolder = folders.FirstOrDefault(folder => folder.Id == id) ?? folders[0];
@@ -199,8 +199,8 @@ public sealed partial class MainPage
         if (offline is null || currentFolder is null) return;
         var query = GlobalSearch.Text.Trim();
         var notes = query.Length == 0
-            ? offline.Call<NoteItem[]>(new { type = "notes", folder = currentFolder.Id })
-            : offline.Call<NoteItem[]>(new { type = "find", query });
+            ? offline.Call<NoteItem[]>(new WireObject { ["type"] = "notes", ["folder"] = currentFolder.Id })
+            : offline.Call<NoteItem[]>(new WireObject { ["type"] = "find", ["query"] = query });
         refreshing = true;
         try
         {
@@ -216,7 +216,7 @@ public sealed partial class MainPage
                     if (!rows.TryGetValue(note.Id, out var row)) return new NoteRow(note);
                     row.Update(note);
                     return row;
-                }).ToArray();
+                }).Select(group => new NoteRowGroup(group)).ToArray();
             if (groups.Length != displayedNoteGroups.Length || !groups.Zip(displayedNoteGroups).All(pair =>
                 pair.First.Key == pair.Second.Key && pair.First.SequenceEqual(pair.Second)))
             {
@@ -260,7 +260,7 @@ public sealed partial class MainPage
         if (currentNote is { } previousNote && CurrentLibrarySelection() is { } previousSelection)
             savedLibrarySelections[previousNote.Id] = previousSelection;
         if (lockedSessionNoteId is { } unlockedId)
-            offline!.Call(new { type = "relock_note", id = unlockedId });
+            offline!.Call(new WireObject { ["type"] = "relock_note", ["id"] = unlockedId });
         if (note?.Id != currentNote?.Id) noteOrderBeforeEditing = null;
         currentNote = note;
         lastMatch = null;
@@ -275,7 +275,7 @@ public sealed partial class MainPage
         HideLockScreen();
         var snapshot = note is null
             ? new EditorSnapshot(0, [])
-            : offline!.Call<EditorSnapshot>(new { type = "open_note", id = note.Id });
+            : offline!.Call<EditorSnapshot>(new WireObject { ["type"] = "open_note", ["id"] = note.Id });
         ShowSnapshot(snapshot);
         if (libraryCanvas != 0)
         {
@@ -384,7 +384,7 @@ public sealed partial class MainPage
     private void ToggleNotePin(NoteItem note)
     {
         if (offline is null || !TryCloseEditor()) return;
-        offline.Call(new { type = "set_pinned", id = note.Id, pinned = !note.Pinned });
+        offline.Call(new WireObject { ["type"] = "set_pinned", ["id"] = note.Id, ["pinned"] = !note.Pinned });
         if (currentNote?.Id == note.Id)
         {
             currentNote = GetNote(note.Id);
@@ -446,7 +446,7 @@ public sealed partial class MainPage
             if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
             if (folder is null)
             {
-                var id = offline.Call<string>(new { type = "create_folder", name = input.Text, parent = parent?.Id });
+                var id = offline.Call<string>(new WireObject { ["type"] = "create_folder", ["name"] = input.Text, ["parent"] = parent?.Id });
                 GlobalSearch.Text = "";
                 SetCurrent(null);
                 RefreshFolders(id);
@@ -454,7 +454,7 @@ public sealed partial class MainPage
             }
             else
             {
-                offline.Call(new { type = "rename_folder", id = folder.Id, name = input.Text });
+                offline.Call(new WireObject { ["type"] = "rename_folder", ["id"] = folder.Id, ["name"] = input.Text });
                 RefreshFolders(currentFolder!.Id);
             }
             RefreshNotes();
@@ -479,7 +479,7 @@ public sealed partial class MainPage
 
     private void DeleteFolder(FolderItem folder)
     {
-        offline!.Call(new { type = "delete_folder", id = folder.Id });
+        offline!.Call(new WireObject { ["type"] = "delete_folder", ["id"] = folder.Id });
         var wasSelected = currentFolder?.Id == folder.Id;
         if (wasSelected) GlobalSearch.Text = "";
         RefreshFolders(wasSelected ? (folder.IsSmartFolder ? "all" : "inbox") : currentFolder!.Id);
@@ -494,7 +494,7 @@ public sealed partial class MainPage
         if (offline is null || currentFolder is null || !TryCloseEditor()) return;
         var folder = !currentFolder.IsSmartFolder && currentFolder.Kind is "normal" or "inbox"
             ? currentFolder.Id : "inbox";
-        var id = offline.Call<string>(new { type = "create_note", folder });
+        var id = offline.Call<string>(new WireObject { ["type"] = "create_note", ["folder"] = folder });
         if (currentFolder.Kind == "trash") RefreshFolders("all");
         GlobalSearch.Text = "";
         SetCurrent(GetNote(id));
@@ -502,7 +502,7 @@ public sealed partial class MainPage
         FocusEditor();
     }
 
-    private NoteItem GetNote(string id) => offline!.Call<NoteItem>(new { type = "note", id });
+    private NoteItem GetNote(string id) => offline!.Call<NoteItem>(new WireObject { ["type"] = "note", ["id"] = id });
 
     private async Task MoveNote(NoteItem note)
     {
@@ -517,7 +517,7 @@ public sealed partial class MainPage
             };
             if (await Dialog("Di chuyển ghi chú", list, "Di chuyển").ShowAsync() != ContentDialogResult.Primary ||
                 list.SelectedItem is not FolderItem target) return;
-            offline.Call(new { type = "move_note", id = note.Id, folder = target.Id });
+            offline.Call(new WireObject { ["type"] = "move_note", ["id"] = note.Id, ["folder"] = target.Id });
             if (currentNote?.Id == note.Id)
             {
                 GlobalSearch.Text = "";
@@ -532,7 +532,7 @@ public sealed partial class MainPage
     private void ToggleNoteDeletion(NoteItem note)
     {
         if (offline is null || !TryCloseEditor()) return;
-        offline.Call(new { type = "set_deleted", id = note.Id, deleted = !note.Deleted });
+        offline.Call(new WireObject { ["type"] = "set_deleted", ["id"] = note.Id, ["deleted"] = !note.Deleted });
         if (currentNote?.Id == note.Id) SetCurrent(null);
         RefreshNotes();
     }
@@ -545,7 +545,7 @@ public sealed partial class MainPage
             ChecklistSort.IsChecked = !enabled;
             return;
         }
-        try { offline.Call(new { type = "set_checklist_sort", enabled }); }
+        try { offline.Call(new WireObject { ["type"] = "set_checklist_sort", ["enabled"] = enabled }); }
         catch
         {
             ChecklistSort.IsChecked = !enabled;
@@ -763,8 +763,8 @@ public sealed partial class MainPage
             {
                 var query = text.Text.Trim();
                 var notes = query.Length == 0
-                    ? session.Call<NoteItem[]>(new { type = "notes", folder = "all" })
-                    : session.Call<NoteItem[]>(new { type = "find", query });
+                    ? session.Call<NoteItem[]>(new WireObject { ["type"] = "notes", ["folder"] = "all" })
+                    : session.Call<NoteItem[]>(new WireObject { ["type"] = "find", ["query"] = query });
                 targets.ItemsSource = notes.Where(item => item.Id != note.Id).ToArray();
                 targets.SelectedIndex = targets.Items.Count > 0 ? 0 : -1;
                 dialog.IsPrimaryButtonEnabled = targets.SelectedIndex >= 0;
@@ -790,9 +790,9 @@ public sealed partial class MainPage
     {
         var id = Guid.NewGuid().ToString("N");
         var tail = Guid.NewGuid().ToString("N");
-        var operation = new { type = "insert_at", id = blockId, start, end,
-            tail_id = tail, block = new { id, kind = "note_link", note_id = target.Id,
-                label = string.IsNullOrWhiteSpace(label) ? null : label.Trim() } };
+        var operation = new WireObject { ["type"] = "insert_at", ["id"] = blockId, ["start"] = start, ["end"] = end,
+            ["tail_id"] = tail, ["block"] = new WireObject { ["id"] = id, ["kind"] = "note_link", ["note_id"] = target.Id,
+                ["label"] = string.IsNullOrWhiteSpace(label) ? null : label.Trim() } };
         ApplyLibraryCommand(operation, tail);
     }
 
@@ -826,20 +826,21 @@ public sealed partial class MainPage
             selection.Anchor.Cell is not null || blockData[point.Id].Content is null) return;
         var start = Math.Min(selection.Anchor.Offset, selection.Active.Offset);
         var end = Math.Max(selection.Anchor.Offset, selection.Active.Offset);
-        var table = new
+        var tableId = Guid.NewGuid().ToString("N");
+        var table = new WireObject
         {
-            id = Guid.NewGuid().ToString("N"),
-            kind = "table",
-            rows = new[]
+            ["id"] = tableId,
+            ["kind"] = "table",
+            ["rows"] = new[]
             {
-                new[] { new { text = "", marks = Array.Empty<object>() }, new { text = "", marks = Array.Empty<object>() } },
-                new[] { new { text = "", marks = Array.Empty<object>() }, new { text = "", marks = Array.Empty<object>() } },
+                new[] { new RichText("", []), new RichText("", []) },
+                new[] { new RichText("", []), new RichText("", []) },
             },
         };
         Run(() =>
         {
-            var operation = new { type = "insert_at", id = point.Id, start, end, block = table, tail_id = Guid.NewGuid().ToString("N") };
-            ApplyLibraryCommand(operation, table.id, new(0, 0));
+            var operation = new WireObject { ["type"] = "insert_at", ["id"] = point.Id, ["start"] = start, ["end"] = end, ["block"] = table, ["tail_id"] = Guid.NewGuid().ToString("N") };
+            ApplyLibraryCommand(operation, tableId, new(0, 0));
         });
     }
 
@@ -868,18 +869,18 @@ public sealed partial class MainPage
             !CanApplyTableOperation(code, rows, cell)) return;
         object operation = code switch
         {
-            "table_insert_row" => new { type = code, id = field.Id, after_row = (int?)cell.Row },
-            "table_remove_row" => new { type = code, id = field.Id, row = cell.Row },
-            "table_insert_column" => new { type = code, id = field.Id, after_column = (int?)cell.Column },
-            "table_remove_column" => new { type = code, id = field.Id, column = cell.Column },
+            "table_insert_row" => new WireObject { ["type"] = code, ["id"] = field.Id, ["after_row"] = (int?)cell.Row },
+            "table_remove_row" => new WireObject { ["type"] = code, ["id"] = field.Id, ["row"] = cell.Row },
+            "table_insert_column" => new WireObject { ["type"] = code, ["id"] = field.Id, ["after_column"] = (int?)cell.Column },
+            "table_remove_column" => new WireObject { ["type"] = code, ["id"] = field.Id, ["column"] = cell.Column },
             "table_move_row_up" =>
-                new { type = "table_move_row", id = field.Id, from = cell.Row, to = cell.Row - 1 },
+                new WireObject { ["type"] = "table_move_row", ["id"] = field.Id, ["from"] = cell.Row, ["to"] = cell.Row - 1 },
             "table_move_row_down" =>
-                new { type = "table_move_row", id = field.Id, from = cell.Row, to = cell.Row + 1 },
+                new WireObject { ["type"] = "table_move_row", ["id"] = field.Id, ["from"] = cell.Row, ["to"] = cell.Row + 1 },
             "table_move_column_left" =>
-                new { type = "table_move_column", id = field.Id, from = cell.Column, to = cell.Column - 1 },
+                new WireObject { ["type"] = "table_move_column", ["id"] = field.Id, ["from"] = cell.Column, ["to"] = cell.Column - 1 },
             "table_move_column_right" =>
-                new { type = "table_move_column", id = field.Id, from = cell.Column, to = cell.Column + 1 },
+                new WireObject { ["type"] = "table_move_column", ["id"] = field.Id, ["from"] = cell.Column, ["to"] = cell.Column + 1 },
             _ => throw new ArgumentOutOfRangeException(nameof(code)),
         };
         var next = code switch
@@ -919,14 +920,14 @@ public sealed partial class MainPage
             attachments.Click += (_, _) => enabled();
             dialog.IsPrimaryButtonEnabled = false;
             if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
-            var query = System.Text.Json.JsonSerializer.Serialize(new
+            var query = WireJson.Encode(new WireObject
             {
-                tag = tag.Text.Trim() is { Length: > 0 } value ? value : null,
-                has_checklist = checklist.IsChecked == true ? (bool?)true : null,
-                has_attachments = attachments.IsChecked == true ? (bool?)true : null,
-                folder = (string?)null,
+                ["tag"] = tag.Text.Trim() is { Length: > 0 } value ? value : null,
+                ["has_checklist"] = checklist.IsChecked == true ? (bool?)true : null,
+                ["has_attachments"] = attachments.IsChecked == true ? (bool?)true : null,
+                ["folder"] = (string?)null,
             });
-            var id = offline.Call<string>(new { type = "create_smart_folder", name = name.Text, query });
+            var id = offline.Call<string>(new WireObject { ["type"] = "create_smart_folder", ["name"] = name.Text, ["query"] = query });
             GlobalSearch.Text = "";
             RefreshFolders(id);
             SetCurrent(null);
@@ -936,19 +937,19 @@ public sealed partial class MainPage
         });
     }
 
-    private sealed record TagCountDto(string Tag, long Notes)
+    internal sealed record TagCountDto(string Tag, long Notes)
     {
         public override string ToString() => $"#{Tag} ({Notes})";
     }
 
-    private sealed record EditableTags(ulong Revision, string[] Tags);
+    internal sealed record EditableTags(ulong Revision, string[] Tags);
 
     private async Task EditNoteTags(NoteItem note)
     {
         if (offline is null || note.Locked || note.Deleted || !TryCloseEditor()) return;
         await RunDialog(async () =>
         {
-            var current = offline.Call<EditableTags>(new { type = "editable_note_tags", id = note.Id });
+            var current = offline.Call<EditableTags>(new WireObject { ["type"] = "editable_note_tags", ["id"] = note.Id });
             var input = new TextBox
             {
                 Header = "Tag cách nhau bằng dấu cách hoặc dấu phẩy",
@@ -962,9 +963,9 @@ public sealed partial class MainPage
             {
                 try
                 {
-                    update = offline.Call<EditorUpdate>(new
+                    update = offline.Call<EditorUpdate>(new WireObject
                     {
-                        type = "set_note_tags", id = note.Id, revision = current.Revision, text = input.Text,
+                        ["type"] = "set_note_tags", ["id"] = note.Id, ["revision"] = current.Revision, ["text"] = input.Text,
                     });
                 }
                 catch (InvalidOperationException error)
@@ -983,7 +984,7 @@ public sealed partial class MainPage
 
     private void RefreshTags(string query)
     {
-        var tags = offline!.Call<TagCountDto[]>(new { type = "tags_list" });
+        var tags = offline!.Call<TagCountDto[]>(new WireObject { ["type"] = "tags_list" });
         if (TagList.ItemsSource is not TagCountDto[] displayed || !displayed.SequenceEqual(tags))
             TagList.ItemsSource = tags;
         TagList.SelectedItem = TagList.Items.Cast<TagCountDto>().FirstOrDefault(tag => query == $"#{tag.Tag}");
@@ -1030,7 +1031,7 @@ public sealed partial class MainPage
             var dir = await PickFolderAsync();
             if (dir is null) return;
             var fmt = ((string)format.SelectedItem).ToLowerInvariant();
-            var path = offline.Call<string>(new { type = "export_note", id = note.Id, format = fmt, dir });
+            var path = offline.Call<string>(new WireObject { ["type"] = "export_note", ["id"] = note.Id, ["format"] = fmt, ["dir"] = dir });
             Report($"Đã xuất: {path}");
         });
     }
@@ -1052,7 +1053,7 @@ public sealed partial class MainPage
             var dir = await PickFolderAsync();
             if (dir is null) return;
             var fmt = ((string)format.SelectedItem).StartsWith("Markdown") ? "markdown" : "apple_html";
-            var count = offline.Call<string[]>(new { type = "import_folder", path = dir, parent = (string?)null, format = fmt });
+            var count = offline.Call<string[]>(new WireObject { ["type"] = "import_folder", ["path"] = dir, ["parent"] = (string?)null, ["format"] = fmt });
             GlobalSearch.Text = "";
             RefreshFolders("all");
             RefreshNotes();
@@ -1076,7 +1077,7 @@ public sealed partial class MainPage
         LockHint.Text = "";
         try
         {
-            if (offline!.Call<string?>(new { type = "lock_hint", id = note.Id }) is { Length: > 0 } hint)
+            if (offline!.Call<string?>(new WireObject { ["type"] = "lock_hint", ["id"] = note.Id }) is { Length: > 0 } hint)
             {
                 LockHint.Text = $"Gợi ý: {hint}";
                 LockHint.Visibility = Visibility.Visible;
@@ -1126,8 +1127,8 @@ public sealed partial class MainPage
                 dialog.IsPrimaryButtonEnabled = passphrase.Password.Length > 0;
             dialog.IsPrimaryButtonEnabled = false;
             if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
-            offline.Call(new { type = "lock_note", id = note.Id, passphrase = passphrase.Password,
-                hint = string.IsNullOrWhiteSpace(hint.Text) ? null : hint.Text.Trim() });
+            offline.Call(new WireObject { ["type"] = "lock_note", ["id"] = note.Id, ["passphrase"] = passphrase.Password,
+                ["hint"] = string.IsNullOrWhiteSpace(hint.Text) ? null : hint.Text.Trim() });
             try
             {
                 if (hello.IsChecked == true && await HelloUnlock.IsAvailableAsync())
@@ -1175,7 +1176,7 @@ public sealed partial class MainPage
         }
         try
         {
-            var snapshot = offline.Call<EditorSnapshot>(new { type = "unlock_note", id = note.Id, passphrase });
+            var snapshot = offline.Call<EditorSnapshot>(new WireObject { ["type"] = "unlock_note", ["id"] = note.Id, ["passphrase"] = passphrase });
             HideLockScreen();
             lockedSessionNoteId = note.Id;
             ShowSnapshot(snapshot);
@@ -1202,7 +1203,7 @@ public sealed partial class MainPage
     {
         if (offline is null || lockedSessionNoteId is null) return;
         var id = lockedSessionNoteId;
-        offline.Call(new { type = "relock_note", id });
+        offline.Call(new WireObject { ["type"] = "relock_note", ["id"] = id });
         lockedSessionNoteId = null;
         RefreshNotes();
         currentNote = null;

@@ -15,7 +15,7 @@ public sealed partial class MainPage
         try
         {
             Trace(root, "start");
-            var folder = offline!.Call<string>(new { type = "create_folder", name = "Công việc" });
+            var folder = offline!.Call<string>(new WireObject { ["type"] = "create_folder", ["name"] = "Công việc" });
             Trace(root, "folder-created");
             RefreshFolders(folder);
             CreateNote();
@@ -72,7 +72,7 @@ public sealed partial class MainPage
             OpenLinkedNote(target.Id);
             Require(currentNote?.Id == target.Id, "Open a link by stable note ID");
             await EnterAcceptanceText(TextField(blockOrder[0]), "Đích đã đổi tên");
-            offline.Call(new { type = "move_note", id = target.Id, folder = "inbox" });
+            offline.Call(new WireObject { ["type"] = "move_note", ["id"] = target.Id, ["folder"] = "inbox" });
             SetCurrent(GetNote(source.Id));
             RequireLinkLabels("Đích đã đổi tên", "Nhãn riêng");
             passed.Add("Link insertion, navigation, rename, move and both label modes");
@@ -86,8 +86,8 @@ public sealed partial class MainPage
             var firstChecklistField = TextField(firstId);
             Require(ReadText(firstChecklistField) == "", "Empty checklist has no editable spacer");
             await EnterAcceptanceText(TextField(firstId), "Mục đầu");
-            Apply(new { type = "split_checklist", id = firstId, offset = "Mục đầu".Length, new_id = "acceptance-tail" });
-            Apply(new { type = "indent", id = "acceptance-tail", delta = 1 });
+            Apply(new WireObject { ["type"] = "split_checklist", ["id"] = firstId, ["offset"] = "Mục đầu".Length, ["new_id"] = "acceptance-tail" });
+            Apply(new WireObject { ["type"] = "indent", ["id"] = "acceptance-tail", ["delta"] = 1 });
             await EnterAcceptanceText(TextField("acceptance-tail"), "Mục sau");
             Require(blockData["acceptance-tail"].Depth == 1, "Checklist indent preserved");
             ChecklistSort.IsChecked = true;
@@ -125,7 +125,7 @@ public sealed partial class MainPage
             SetCurrent(GetNote(checklist.Id));
             Require(blockData[firstId] is { Checked: false } &&
                 blockData["acceptance-tail"].Depth == 1 &&
-                offline.Call<bool>(new { type = "checklist_sort" }), "Reload persisted checklist items and setting");
+                offline.Call<bool>(new WireObject { ["type"] = "checklist_sort" }), "Reload persisted checklist items and setting");
             passed.Add("Bitmap DataPackage, PNG encoding, caret position, blob rendering and reopen");
             Trace(root, "step5-image");
 
@@ -163,7 +163,7 @@ public sealed partial class MainPage
         RefreshFolders("all");
         CreateNote();
         var activeId = currentNote!.Id;
-        var targetId = offline!.Call<string>(new { type = "create_note", folder = "inbox" });
+        var targetId = offline!.Call<string>(new WireObject { ["type"] = "create_note", ["folder"] = "inbox" });
         RefreshNotes();
         var target = NoteList.Items.Cast<NoteRow>().Single(row => row.Note.Id == targetId);
         NoteList.ScrollIntoView(target);
@@ -260,7 +260,7 @@ public sealed partial class MainPage
     }
 
     private static object Replace(TestField field, int start, int end, string text) =>
-        new { type = "replace", id = field.Id, cell = field.Cell, start, end, text };
+        new WireObject { ["type"] = "replace", ["id"] = field.Id, ["cell"] = field.Cell, ["start"] = start, ["end"] = end, ["text"] = text };
 
     private void ApplyExternal(TestField field, int offset) => Apply(Replace(field, offset, offset, "✓ "), external: true);
 

@@ -87,7 +87,10 @@ exit /b %errorlevel%
     $env:NotesNativeCanvasDll = Join-Path $nativeOutput 'NotesRichEditProbe.dll'
     Push-Location (Join-Path $root 'clients/windows/Notes')
     try {
-        if ($StandaloneOutput) {
+        if ($StandaloneOutput -and $Configuration -eq 'Release') {
+            dotnet publish -c Release -r "win-$architecture" -p:Platform=$platform -p:WindowsPackageType=None -p:WindowsAppSDKSelfContained=true -p:PublishAot=true --self-contained -o $StandaloneOutput
+        }
+        elseif ($StandaloneOutput) {
             dotnet build -c $Configuration -p:Platform=$platform -p:WindowsPackageType=None -p:WindowsAppSDKSelfContained=true --self-contained -o $StandaloneOutput
         }
         elseif ($PackageOutput) {

@@ -44,13 +44,15 @@ File cài là `target/macos-release/Notes-arm64.dmg`. Mở DMG và kéo `Notes.a
 
 ## Windows
 
-Để build bản Release standalone, chạy từ thư mục gốc dự án trong PowerShell.
+Để build bản Release standalone bằng Native AOT, chạy từ thư mục gốc dự án trong PowerShell.
 
 ```powershell
 .\scripts\release-windows.ps1
 ```
 
-Mở `target\windows-release\Notes.exe` để sử dụng. Khi chuyển sang máy khác cùng kiến trúc, sao chép cả thư mục `windows-release`.
+Mở `target\windows-release\Notes.exe` để sử dụng. Khi chuyển sang máy Windows khác cùng kiến trúc, sao chép cả thư mục `windows-release`. Máy chạy không cần cài .NET Runtime. WinUI và hai DLL native đi kèm ứng dụng.
+
+Đóng Notes trước khi build lại. Script publish trực tiếp vào `target/windows-release`, ghi đè các tệp của bản trước và kiểm tra đầu ra. Script không tạo bản sao lưu.
 
 Cần .NET SDK 11, Rust stable với target MSVC và công cụ C++ của Visual Studio Build Tools. Từ thư mục gốc của repo, build và mở Notes với kho thử riêng.
 

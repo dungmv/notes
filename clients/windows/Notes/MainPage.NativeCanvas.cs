@@ -214,7 +214,7 @@ public sealed partial class MainPage
                 }
                 else if (block.Kind == "image")
                 {
-                    var image = offline!.Call<ImageDataDto>(new { type = "image_data", id = block.AttachmentId });
+                    var image = offline!.Call<ImageDataDto>(new WireObject { ["type"] = "image_data", ["id"] = block.AttachmentId });
                     var bytes = Convert.FromBase64String(image.Data);
                     rtf.Append(@"{\pict\pngblip\picwgoal2400 ").Append(Convert.ToHexString(bytes)).Append('}');
                 }
@@ -467,7 +467,7 @@ public sealed partial class MainPage
                         selectedTables.Add(table.Key);
                 }
             }
-            foreach (var id in selectedTables) operations.Add(new { type = "remove_embed", id });
+            foreach (var id in selectedTables) operations.Add(new WireObject { ["type"] = "remove_embed", ["id"] = id });
 
             for (var index = 0; index < librarySegments.Length; index++)
             {
@@ -478,7 +478,7 @@ public sealed partial class MainPage
                 {
                     if ((from < to && from < span.End && to > span.Start) ||
                         (from == to && command == CanvasCommand.DeleteForward && from == span.Start))
-                        operations.Add(new { type = "remove_embed", id = segment.Id });
+                        operations.Add(new WireObject { ["type"] = "remove_embed", ["id"] = segment.Id });
                     continue;
                 }
                 var length = segment.Text!.Length;
@@ -509,10 +509,10 @@ public sealed partial class MainPage
                     var caret = new LibraryPoint(segment.Id, segment.Cell, editStart + replacement.Length);
                     after = new LibrarySelection(caret, caret);
                 }
-                operations.Add(new { type = "replace", id = segment.Id, cell = segment.Cell,
-                    start = editStart, end = editEnd, text = replacement });
+                operations.Add(new WireObject { ["type"] = "replace", ["id"] = segment.Id, ["cell"] = segment.Cell,
+                    ["start"] = editStart, ["end"] = editEnd, ["text"] = replacement });
                 if (checklistTrigger)
-                    operations.Add(new { type = "paragraph_style", id = segment.Id, style = (string?)null, checklist = true });
+                    operations.Add(new WireObject { ["type"] = "paragraph_style", ["id"] = segment.Id, ["style"] = (string?)null, ["checklist"] = true });
                 needsInsertion &= !insert;
             }
             if (first is { Cell: null } && last is { Cell: null } && first.Id != last.Id &&
@@ -525,7 +525,7 @@ public sealed partial class MainPage
                 {
                     var id = blockOrder[index];
                     if (blockData[id].Content is not null)
-                        operations.Add(new { type = "merge_previous", id });
+                        operations.Add(new WireObject { ["type"] = "merge_previous", ["id"] = id });
                 }
                 var caret = new LibraryPoint(first.Id, null, first.Offset + text.Length);
                 after = new LibrarySelection(caret, caret);
@@ -536,9 +536,9 @@ public sealed partial class MainPage
                 foreach (var paragraph in paragraphs.Skip(1))
                 {
                     var id = Guid.NewGuid().ToString("N");
-                    operations.Add(new { type = splitType, id = point.Id, offset = point.Offset, new_id = id });
+                    operations.Add(new WireObject { ["type"] = splitType, ["id"] = point.Id, ["offset"] = point.Offset, ["new_id"] = id });
                     if (paragraph.Length != 0)
-                        operations.Add(new { type = "replace", id, start = 0, end = 0, text = paragraph });
+                        operations.Add(new WireObject { ["type"] = "replace", ["id"] = id, ["start"] = 0, ["end"] = 0, ["text"] = paragraph });
                     point = new LibraryPoint(id, null, paragraph.Length);
                 }
                 after = new LibrarySelection(point, point);
@@ -549,12 +549,12 @@ public sealed partial class MainPage
                 if (enterPoint is { Cell: null } && blockData.TryGetValue(enterPoint.Id, out var block) && block.Content is { } content)
                 {
                     if (block.Kind == "checklist" && content.Text.Length == 0 && from == to)
-                        operations.Add(new { type = "paragraph_style", id = enterPoint.Id, style = (string?)null, checklist = false });
+                        operations.Add(new WireObject { ["type"] = "paragraph_style", ["id"] = enterPoint.Id, ["style"] = (string?)null, ["checklist"] = false });
                     else
                     {
                         var id = Guid.NewGuid().ToString("N");
-                        operations.Add(new { type = block.Kind == "checklist" ? "split_checklist" : "split_paragraph",
-                            id = enterPoint.Id, offset = enterPoint.Offset, new_id = id });
+                        operations.Add(new WireObject { ["type"] = block.Kind == "checklist" ? "split_checklist" : "split_paragraph",
+                            ["id"] = enterPoint.Id, ["offset"] = enterPoint.Offset, ["new_id"] = id });
                         var caret = new LibraryPoint(id, null, 0);
                         after = new LibrarySelection(caret, caret);
                     }
@@ -605,7 +605,7 @@ public sealed partial class MainPage
                     if (blockData[left.Id].Kind == "checklist" || blockData[right.Id].Kind == "checklist")
                         return false;
                     var join = new LibraryPoint(left.Id, null, left.Text!.Length);
-                    CommitLibraryOperations([new { type = "merge_previous", id = right.Id }],
+                    CommitLibraryOperations([new WireObject { ["type"] = "merge_previous", ["id"] = right.Id }],
                         before, new LibrarySelection(join, join));
                     return true;
                 }
@@ -634,7 +634,7 @@ public sealed partial class MainPage
         var segment = librarySegments[target];
         var caret = new LibraryPoint(segment.Id, segment.Cell, target == previous ? segment.Text?.Length ?? 0 : 0);
         var operations = librarySegments[start..next]
-            .Select(item => new { type = "remove_empty_paragraph", id = item.Id }).ToArray();
+            .Select(item => new WireObject { ["type"] = "remove_empty_paragraph", ["id"] = item.Id }).ToArray();
         CommitLibraryOperations(operations, before, new LibrarySelection(caret, caret));
         return true;
     }
@@ -768,30 +768,30 @@ public sealed partial class MainPage
             var firstText = "Trước bảng";
             const string firstCell = "A1 Tiếng Việt 😀xy";
             ApplyBatch([
-                new { type = "replace", id = first, start = 0, end = 0, text = firstText },
-                new
+                new WireObject { ["type"] = "replace", ["id"] = first, ["start"] = 0, ["end"] = 0, ["text"] = firstText },
+                new WireObject
                 {
-                    type = "insert_at", id = first, start = firstText.Length, end = firstText.Length,
-                    tail_id = "body-after",
-                    block = new { id = "body-table", kind = "table", rows = new[]
+                    ["type"] = "insert_at", ["id"] = first, ["start"] = firstText.Length, ["end"] = firstText.Length,
+                    ["tail_id"] = "body-after",
+                    ["block"] = new WireObject { ["id"] = "body-table", ["kind"] = "table", ["rows"] = new[]
                     {
                         new[] { new RichText(firstCell, [new Mark(0, 2, "bold")]), new RichText("A2", []) },
                         new[] { new RichText("B1", []), new RichText("B2", []) },
                     } },
                 },
-                new { type = "replace", id = "body-after", start = 0, end = 0, text = "Sau bảng" },
+                new WireObject { ["type"] = "replace", ["id"] = "body-after", ["start"] = 0, ["end"] = 0, ["text"] = "Sau bảng" },
             ]);
             var tail = blockOrder[^1];
-            Apply(new
+            Apply(new WireObject
             {
-                type = "insert_at", id = tail, start = "Sau bảng".Length, end = "Sau bảng".Length,
-                tail_id = "link-tail",
-                block = new { id = "body-link", kind = "note_link", note_id = currentNote!.Id, label = "Thẻ liên kết" },
+                ["type"] = "insert_at", ["id"] = tail, ["start"] = "Sau bảng".Length, ["end"] = "Sau bảng".Length,
+                ["tail_id"] = "link-tail",
+                ["block"] = new WireObject { ["id"] = "body-link", ["kind"] = "note_link", ["note_id"] = currentNote!.Id, ["label"] = "Thẻ liên kết" },
             });
             var png = Convert.ToBase64String(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "M1", "pixel.png")));
             var beforeImage = revision;
-            Commit(() => offline!.Call<EditorUpdate>(new
-                { type = "paste_image", revision = beforeImage, id = "link-tail", start = 0, end = 0, png }));
+            Commit(() => offline!.Call<EditorUpdate>(new WireObject
+                { ["type"] = "paste_image", ["revision"] = beforeImage, ["id"] = "link-tail", ["start"] = 0, ["end"] = 0, ["png"] = png }));
             RequireCanvas(libraryCanvas != 0 && librarySegments.Count(span => span.Cell is not null) == 4 &&
                 librarySegments.Count(span => span.Embed) == 2, "Mixed snapshot did not mount in the main editor.");
             result.Add("Mixed note projected from the main editor snapshot");
@@ -907,7 +907,7 @@ public sealed partial class MainPage
 
             var id = currentNote!.Id;
             SetCurrent(null);
-            var note = offline!.Call<NoteItem[]>(new { type = "find", query = firstText }).Single(item => item.Id == id);
+            var note = offline!.Call<NoteItem[]>(new WireObject { ["type"] = "find", ["query"] = firstText }).Single(item => item.Id == id);
             SetCurrent(note);
             RequireCanvas(libraryCanvas != 0 && librarySegments.Count(span => span.Embed) == 2 &&
                 blockData["body-table"].Rows![0][0].Text == firstCell, "Reopening the main note lost data.");
@@ -1030,7 +1030,7 @@ public sealed partial class MainPage
             RequireCanvas(blockData["body-table"].ColumnWidthsTwips?[0] == expectedWidth,
                 "Reopening the note should keep the resized column width.");
             result.Add("Native divider drag previews, applies one persistent resize, and supports cancel, undo and redo");
-            offline.Apply(revision, [new { type = "replace", id = "link-tail", start = 0, end = 0, text = "Đồng bộ" }], external: true);
+            offline.Apply(revision, [new WireObject { ["type"] = "replace", ["id"] = "link-tail", ["start"] = 0, ["end"] = 0, ["text"] = "Đồng bộ" }], external: true);
             ReloadCurrentNotePreservingSelection();
             RequireCanvas(CurrentLibrarySelection() == bookmark && blockData["link-tail"].Content!.Text == "Đồng bộ",
                 "Reload after an external patch lost the directed native selection.");
@@ -1073,14 +1073,14 @@ public sealed partial class MainPage
             const string layoutTitleText = "Tiêu đề";
             var wrappedText = string.Concat(Enumerable.Repeat("Dòng văn bản tự xuống hàng. ", 35));
             ApplyBatch([
-                new { type = "replace", id = layoutTitle, start = 0, end = 0, text = layoutTitleText },
-                new { type = "paragraph_style", id = layoutTitle, style = "title", checklist = false },
-                new { type = "split_paragraph", id = layoutTitle, offset = layoutTitleText.Length, new_id = "layout-title-blank" },
-                new { type = "split_paragraph", id = "layout-title-blank", offset = 0, new_id = "layout-body" },
-                new { type = "replace", id = "layout-body", start = 0, end = 0, text = wrappedText },
-                new { type = "split_paragraph", id = "layout-body", offset = wrappedText.Length, new_id = "layout-blank" },
-                new { type = "split_paragraph", id = "layout-blank", offset = 0, new_id = "layout-tail" },
-                new { type = "replace", id = "layout-tail", start = 0, end = 0, text = "Dòng cuối" },
+                new WireObject { ["type"] = "replace", ["id"] = layoutTitle, ["start"] = 0, ["end"] = 0, ["text"] = layoutTitleText },
+                new WireObject { ["type"] = "paragraph_style", ["id"] = layoutTitle, ["style"] = "title", ["checklist"] = false },
+                new WireObject { ["type"] = "split_paragraph", ["id"] = layoutTitle, ["offset"] = layoutTitleText.Length, ["new_id"] = "layout-title-blank" },
+                new WireObject { ["type"] = "split_paragraph", ["id"] = "layout-title-blank", ["offset"] = 0, ["new_id"] = "layout-body" },
+                new WireObject { ["type"] = "replace", ["id"] = "layout-body", ["start"] = 0, ["end"] = 0, ["text"] = wrappedText },
+                new WireObject { ["type"] = "split_paragraph", ["id"] = "layout-body", ["offset"] = wrappedText.Length, ["new_id"] = "layout-blank" },
+                new WireObject { ["type"] = "split_paragraph", ["id"] = "layout-blank", ["offset"] = 0, ["new_id"] = "layout-tail" },
+                new WireObject { ["type"] = "replace", ["id"] = "layout-tail", ["start"] = 0, ["end"] = 0, ["text"] = "Dòng cuối" },
             ]);
             NativePoint At(int cp) => GetLibraryCanvasPoint(libraryCanvas, cp, out var point) ? point :
                 throw new InvalidOperationException("Could not measure the Rich Edit line position.");
@@ -1134,15 +1134,15 @@ public sealed partial class MainPage
             var listNote = currentNote!;
             var bullet = blockOrder[0];
             ApplyBatch([
-                new { type = "paragraph_style", id = bullet, style = "bullet", checklist = false },
-                new { type = "replace", id = bullet, start = 0, end = 0, text = "Một" },
-                new { type = "split_paragraph", id = bullet, offset = 3, new_id = "empty1" },
-                new { type = "split_paragraph", id = "empty1", offset = 0, new_id = "empty2" },
-                new { type = "split_paragraph", id = "empty2", offset = 0, new_id = "empty3" },
-                new { type = "split_paragraph", id = "empty3", offset = 0, new_id = "done" },
-                new { type = "paragraph_style", id = "done", style = (string?)null, checklist = true },
-                new { type = "replace", id = "done", start = 0, end = 0, text = "Xong" },
-                new { type = "toggle", id = "done" },
+                new WireObject { ["type"] = "paragraph_style", ["id"] = bullet, ["style"] = "bullet", ["checklist"] = false },
+                new WireObject { ["type"] = "replace", ["id"] = bullet, ["start"] = 0, ["end"] = 0, ["text"] = "Một" },
+                new WireObject { ["type"] = "split_paragraph", ["id"] = bullet, ["offset"] = 3, ["new_id"] = "empty1" },
+                new WireObject { ["type"] = "split_paragraph", ["id"] = "empty1", ["offset"] = 0, ["new_id"] = "empty2" },
+                new WireObject { ["type"] = "split_paragraph", ["id"] = "empty2", ["offset"] = 0, ["new_id"] = "empty3" },
+                new WireObject { ["type"] = "split_paragraph", ["id"] = "empty3", ["offset"] = 0, ["new_id"] = "done" },
+                new WireObject { ["type"] = "paragraph_style", ["id"] = "done", ["style"] = (string?)null, ["checklist"] = true },
+                new WireObject { ["type"] = "replace", ["id"] = "done", ["start"] = 0, ["end"] = 0, ["text"] = "Xong" },
+                new WireObject { ["type"] = "toggle", ["id"] = "done" },
             ]);
             RestoreLibraryCaret("done");
             SendLibraryMessage(libraryEditor, 0x0102, 8, 0);
@@ -1195,7 +1195,7 @@ public sealed partial class MainPage
                 var ids = blockOrder.ToArray();
                 var leftId = ids[^2];
                 var rightId = ids[^1];
-                ApplyBatch([new { type = "format", id = rightId, start = 0, end = 3, style = "italic" }]);
+                ApplyBatch([new WireObject { ["type"] = "format", ["id"] = rightId, ["start"] = 0, ["end"] = 3, ["style"] = "italic" }]);
                 RestoreLibraryCaret(backwards ? rightId : leftId, offset: backwards ? 0 : prefix.Length);
                 if (backwards) SendLibraryMessage(libraryEditor, 0x0102, 8, 0);
                 else SendLibraryMessage(libraryEditor, 0x0100, 0x2E, 0);
@@ -1244,7 +1244,7 @@ public sealed partial class MainPage
         const string phrase = "Đề xuất cho dự án tiếng Việt và thử nghiệm 😀\n";
         var phraseBytes = Encoding.UTF8.GetByteCount(phrase);
         var text = string.Concat(Enumerable.Repeat(phrase, bytes / phraseBytes)) + new string('x', bytes % phraseBytes);
-        Apply(new { type = "replace", id = block, start = 0, end = 0, text });
+        Apply(new WireObject { ["type"] = "replace", ["id"] = block, ["start"] = 0, ["end"] = 0, ["text"] = text });
         var elapsed = new List<double>();
         var acks = new List<double>();
         acceptanceAcks = acks;

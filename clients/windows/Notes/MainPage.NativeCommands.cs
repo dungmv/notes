@@ -61,7 +61,7 @@ public sealed partial class MainPage
             var start = ClampCaret(text, Math.Max(0, range.From - librarySpans[index].Start));
             var end = ClampCaret(text, Math.Max(0, range.To - librarySpans[index].Start));
             if (start < end)
-                operations.Add(new { type = "format", id = segment.Id, cell = segment.Cell, start, end, style });
+                operations.Add(new WireObject { ["type"] = "format", ["id"] = segment.Id, ["cell"] = segment.Cell, ["start"] = start, ["end"] = end, ["style"] = style });
         }
         if (operations.Count == 0) Report("Bôi đen văn bản để định dạng.");
         else CommitLibraryOperations([.. operations], range.Selection, range.Selection);
@@ -81,8 +81,8 @@ public sealed partial class MainPage
         if (blocks.Length != 0)
         {
             var checklist = style == "checklist" && blocks.Any(block => block.Kind != "checklist");
-            CommitLibraryOperations(blocks.Select(block => (object)new { type = "paragraph_style",
-                id = block.Id, style = style is "body" or "checklist" ? null : style, checklist }).ToArray(),
+            CommitLibraryOperations(blocks.Select(block => (object)new WireObject { ["type"] = "paragraph_style",
+                ["id"] = block.Id, ["style"] = style is "body" or "checklist" ? null : style, ["checklist"] = checklist }).ToArray(),
                 range.Selection, range.Selection);
         }
         NativeRichEditHost.SetFocus(libraryEditor);
@@ -122,8 +122,8 @@ public sealed partial class MainPage
         var point = new LibraryPoint(id, null, before?.Active.Id == id ? before.Active.Offset : 0);
         var after = new LibrarySelection(point, point);
         var operation = blockData[id].Kind == "checklist"
-            ? (object)new { type = "toggle", id }
-            : new { type = "paragraph_style", id, style = (string?)null, checklist = true };
+            ? (object)new WireObject { ["type"] = "toggle", ["id"] = id }
+            : new WireObject { ["type"] = "paragraph_style", ["id"] = id, ["style"] = (string?)null, ["checklist"] = true };
         CommitLibraryOperations([operation], before, after);
     }
 
@@ -143,8 +143,8 @@ public sealed partial class MainPage
             return true;
         }
         if (ReadOnlyNote || blockData[point.Id].Kind != "checklist") return false;
-        Run(() => CommitLibraryOperations([new { type = "indent", id = point.Id,
-            delta = backward ? -1 : 1 }], selection, selection));
+        Run(() => CommitLibraryOperations([new WireObject { ["type"] = "indent", ["id"] = point.Id,
+            ["delta"] = backward ? -1 : 1 }], selection, selection));
         return true;
     }
 
@@ -152,7 +152,7 @@ public sealed partial class MainPage
     {
         if (libraryCanvas == 0) return false;
         var matches = librarySegments.Where(segment => !segment.Embed)
-            .SelectMany(segment => offline!.Call<TextMatch[]>(new { type = "find_in_text", text = segment.Text, query })
+            .SelectMany(segment => offline!.Call<TextMatch[]>(new WireObject { ["type"] = "find_in_text", ["text"] = segment.Text, ["query"] = query })
                 .Select(match => (segment.Id, segment.Cell, Match: match))).ToArray();
         if (matches.Length == 0)
         {

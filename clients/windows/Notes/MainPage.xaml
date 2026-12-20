@@ -120,8 +120,8 @@
                 <ListView.GroupStyle>
                     <GroupStyle>
                         <GroupStyle.HeaderTemplate>
-                            <DataTemplate>
-                                <TextBlock Text="{Binding Key}" Margin="8,8,0,4"
+                            <DataTemplate x:DataType="local:NoteRowGroup">
+                                <TextBlock Text="{x:Bind Key}" Margin="8,8,0,4"
                                            Style="{StaticResource CaptionTextBlockStyle}"
                                            AutomationProperties.HeadingLevel="Level2" />
                             </DataTemplate>

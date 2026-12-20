@@ -71,12 +71,12 @@ internal sealed class QuickNoteWindow : Window
             {
                 await Task.Run(() =>
                 {
-                    var id = session.Call<string>(new { type = "create_note", folder = "inbox" });
-                    var snapshot = session.Call<EditorSnapshot>(new { type = "open_note", id });
+                    var id = session.Call<string>(new WireObject { ["type"] = "create_note", ["folder"] = "inbox" });
+                    var snapshot = session.Call<EditorSnapshot>(new WireObject { ["type"] = "open_note", ["id"] = id });
                     var block = snapshot.Blocks[0].Id;
                     session.Apply(snapshot.Revision,
-                        [new { type = "replace", id = block, cell = (object?)null,
-                            start = 0, end = 0, text = content }],
+                        [new WireObject { ["type"] = "replace", ["id"] = block, ["cell"] = (object?)null,
+                            ["start"] = 0, ["end"] = 0, ["text"] = content }],
                         false);
                 });
             }

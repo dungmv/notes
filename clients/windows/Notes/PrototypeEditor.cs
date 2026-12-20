@@ -7,10 +7,6 @@ namespace Notes;
 internal sealed class PrototypeEditor : SafeHandleZeroOrMinusOneIsInvalid
 {
     private const string Library = "notes_ffi.dll";
-    private static readonly JsonSerializerOptions Json = new()
-    {
-        PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
-    };
 
     private PrototypeEditor() : base(ownsHandle: true) { }
 
@@ -24,17 +20,17 @@ internal sealed class PrototypeEditor : SafeHandleZeroOrMinusOneIsInvalid
 
     internal string SnapshotJson() => ReadReply(notes_m0_editor_snapshot(this));
 
-    internal EditorSnapshot Snapshot() => JsonSerializer.Deserialize<EditorSnapshot>(SnapshotJson(), Json)!;
+    internal EditorSnapshot Snapshot() => JsonSerializer.Deserialize(SnapshotJson(), WireJson.Default.EditorSnapshot)!;
 
     internal EditorUpdate Apply(ulong revision, object[] operations, bool external) =>
-        ApplyJson(JsonSerializer.Serialize(new { revision, operations, external }, Json));
+        ApplyJson(WireJson.Encode(new WireObject { ["revision"] = revision, ["operations"] = operations, ["external"] = external }));
 
     internal EditorUpdate ApplyJson(string request) =>
-        JsonSerializer.Deserialize<EditorUpdate>(ReadReply(notes_m0_editor_apply(this, request)), Json)!;
+        JsonSerializer.Deserialize(ReadReply(notes_m0_editor_apply(this, request)), WireJson.Default.EditorUpdate)!;
 
     internal EditorUpdate History(ulong revision, bool redo) =>
-        JsonSerializer.Deserialize<EditorUpdate>(
-            ReadReply(notes_m0_editor_history(this, revision, redo ? (byte)1 : (byte)0)), Json)!;
+        JsonSerializer.Deserialize(
+            ReadReply(notes_m0_editor_history(this, revision, redo ? (byte)1 : (byte)0)), WireJson.Default.EditorUpdate)!;
 
     private static string ReadReply(IntPtr buffer)
     {

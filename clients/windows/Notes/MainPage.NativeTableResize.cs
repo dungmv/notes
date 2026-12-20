@@ -42,7 +42,7 @@ public sealed partial class MainPage
                     var bookmark = CurrentLibrarySelection();
                     var point = drag.Target.Point;
                     Run(() => CommitLibraryOperations([
-                        new { type = "table_resize_column", id = point.Id, column = point.Cell!.Column, width_twips = width },
+                        new WireObject { ["type"] = "table_resize_column", ["id"] = point.Id, ["column"] = point.Cell!.Column, ["width_twips"] = width },
                     ], bookmark, bookmark));
                 }
             }

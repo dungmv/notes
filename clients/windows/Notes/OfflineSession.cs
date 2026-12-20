@@ -11,10 +11,6 @@ namespace Notes;
 internal sealed partial class OfflineSession : SafeHandleZeroOrMinusOneIsInvalid
 {
     private const string Library = "notes_ffi.dll";
-    private static readonly JsonSerializerOptions Json = new()
-    {
-        PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
-    };
 
     private OfflineSession(IntPtr native) : base(ownsHandle: true) => SetHandle(native);
 
@@ -24,16 +20,16 @@ internal sealed partial class OfflineSession : SafeHandleZeroOrMinusOneIsInvalid
         return new OfflineSession(native);
     }
 
-    internal T Call<T>(object request) =>
-        ReadReply(notes_offline_call(this, JsonSerializer.Serialize(request, Json))).Deserialize<T>(Json)!;
+    internal T Call<T>(WireObject request) =>
+        WireJson.Decode<T>(ReadReply(notes_offline_call(this, WireJson.Encode(request))));
 
-    internal void Call(object request) => Call<JsonElement>(request);
+    internal void Call(WireObject request) => Call<JsonElement>(request);
 
     internal EditorUpdate Apply(ulong revision, object[] operations, bool external) =>
-        Call<EditorUpdate>(new { type = "apply", batch = new { revision, operations, external } });
+        Call<EditorUpdate>(new WireObject { ["type"] = "apply", ["batch"] = new WireObject { ["revision"] = revision, ["operations"] = operations, ["external"] = external } });
 
     internal EditorUpdate History(ulong revision, bool redo) =>
-        Call<EditorUpdate>(new { type = "history", revision, redo });
+        Call<EditorUpdate>(new WireObject { ["type"] = "history", ["revision"] = revision, ["redo"] = redo });
 
     private static JsonElement ReadReply(IntPtr buffer)
     {
@@ -181,6 +177,11 @@ public sealed record NoteItem(string Id, string FolderId, string Title, string S
 }
 
 internal sealed record TextMatch(int Start, int End);
+
+public sealed class NoteRowGroup(IGrouping<string, NoteRow> rows) : List<NoteRow>(rows)
+{
+    public string Key { get; } = rows.Key;
+}
 
 public sealed class NoteRow(NoteItem note) : INotifyPropertyChanged
 {

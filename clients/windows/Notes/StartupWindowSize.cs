@@ -15,7 +15,7 @@ internal readonly record struct StartupWindowSize(int Width, int Height)
         {
             var path = Path.Combine(App.GetDataDirectory(), FileName);
             if (!File.Exists(path)) return Default;
-            var size = JsonSerializer.Deserialize<StartupWindowSize>(File.ReadAllText(path));
+            var size = JsonSerializer.Deserialize(File.ReadAllText(path), SettingsJson.Default.StartupWindowSize);
             return size.IsValid ? size : Default;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or ArgumentException)
@@ -32,7 +32,7 @@ internal readonly record struct StartupWindowSize(int Width, int Height)
         var temporaryPath = Path.Combine(directory, $"{FileName}.{Guid.NewGuid():N}.tmp");
         try
         {
-            File.WriteAllText(temporaryPath, JsonSerializer.Serialize(this));
+            File.WriteAllText(temporaryPath, JsonSerializer.Serialize(this, SettingsJson.Default.StartupWindowSize));
             File.Move(temporaryPath, path, overwrite: true);
         }
         finally

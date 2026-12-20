@@ -29,16 +29,16 @@ public sealed partial class MainPage
             var secrets = await SecureKeyStore.LoadAsync(root);
             if (secrets is not null)
             {
-                syncStatus = await CallSyncAsync<SyncStatusDto>(new
+                syncStatus = await CallSyncAsync<SyncStatusDto>(new WireObject
                 {
-                    type = "sync_unlock",
-                    amk_b64 = secrets.AmkB64,
-                    refresh_token = secrets.RefreshToken
+                    ["type"] = "sync_unlock",
+                    ["amk_b64"] = secrets.AmkB64,
+                    ["refresh_token"] = secrets.RefreshToken
                 });
             }
             else
             {
-                syncStatus = await CallSyncAsync<SyncStatusDto>(new { type = "sync_status" });
+                syncStatus = await CallSyncAsync<SyncStatusDto>(new WireObject { ["type"] = "sync_status" });
             }
         }
         catch (Exception ex)
@@ -165,7 +165,7 @@ public sealed partial class MainPage
     private void RefreshSyncOutbox()
     {
         if (offline is null || syncStatus is not { Enabled: true }) return;
-        var pendingCount = offline.Call<SyncStatusDto>(new { type = "sync_status" }).PendingOutboxCount;
+        var pendingCount = offline.Call<SyncStatusDto>(new WireObject { ["type"] = "sync_status" }).PendingOutboxCount;
         if (syncStatus.PendingOutboxCount == pendingCount) return;
         syncStatus = syncStatus with { PendingOutboxCount = pendingCount };
         UpdateSyncUi();
@@ -221,7 +221,7 @@ public sealed partial class MainPage
         }
     }
 
-    private async Task<T> CallSyncAsync<T>(object request)
+    private async Task<T> CallSyncAsync<T>(WireObject request)
     {
         var worker = syncWorker ?? throw new InvalidOperationException("Sync worker chưa sẵn sàng.");
         await syncGate.WaitAsync();
@@ -235,7 +235,7 @@ public sealed partial class MainPage
         }
     }
 
-    private async Task CallSyncAsync(object request)
+    private async Task CallSyncAsync(WireObject request)
     {
         var worker = syncWorker ?? throw new InvalidOperationException("Sync worker chưa sẵn sàng.");
         await syncGate.WaitAsync();
@@ -269,7 +269,7 @@ public sealed partial class MainPage
         UpdateSyncUi();
         try
         {
-            var result = await CallSyncAsync<SyncRunResultDto>(new { type = "sync_now" });
+            var result = await CallSyncAsync<SyncRunResultDto>(new WireObject { ["type"] = "sync_now" });
             syncStatus = result.Status;
             syncFailure = null;
             ApplySyncResultToUi(result);
@@ -279,7 +279,7 @@ public sealed partial class MainPage
         {
             if (dataRoot is not null) SecureKeyStore.Delete(dataRoot);
             if (syncWorker is not null)
-                syncStatus = await CallSyncAsync<SyncStatusDto>(new { type = "sync_clear" });
+                syncStatus = await CallSyncAsync<SyncStatusDto>(new WireObject { ["type"] = "sync_clear" });
             UpdatePollTimer();
             Report("Phiên đồng bộ đã hết hạn hoặc thiết bị bị thu hồi. Hãy đăng nhập lại.");
         }
@@ -327,7 +327,7 @@ public sealed partial class MainPage
     {
         if (offline is null || currentNote is null) return;
         pendingSyncReload = false;
-        var updatedNote = offline.Call<NoteItem>(new { type = "note", id = currentNote.Id });
+        var updatedNote = offline.Call<NoteItem>(new WireObject { ["type"] = "note", ["id"] = currentNote.Id });
         if (updatedNote.Deleted != currentNote.Deleted)
         {
             currentNote = null;
@@ -337,7 +337,7 @@ public sealed partial class MainPage
 
         var nativeBookmark = CurrentLibrarySelection();
 
-        var snapshot = offline.Call<EditorSnapshot>(new { type = "open_note", id = updatedNote.Id });
+        var snapshot = offline.Call<EditorSnapshot>(new WireObject { ["type"] = "open_note", ["id"] = updatedNote.Id });
         currentNote = updatedNote;
         ShowSnapshot(snapshot);
         if (nativeBookmark is { } bookmark && !RestoreLibrarySelection(bookmark, focus: false))
@@ -355,7 +355,7 @@ public sealed partial class MainPage
         SettingsFlyout.Hide();
         await RunDialog(async () =>
         {
-            syncStatus = await CallSyncAsync<SyncStatusDto>(new { type = "sync_status" });
+            syncStatus = await CallSyncAsync<SyncStatusDto>(new WireObject { ["type"] = "sync_status" });
             if (syncStatus is { Enabled: true, Unlocked: true })
                 await ShowAccountManagementDialog();
             else
@@ -410,33 +410,33 @@ public sealed partial class MainPage
                 var deviceName = Environment.MachineName;
                 AuthSuccessDto auth = modeBox.SelectedIndex switch
                 {
-                    1 => await CallSyncAsync<AuthSuccessDto>(new
+                    1 => await CallSyncAsync<AuthSuccessDto>(new WireObject
                     {
-                        type = "sync_register",
-                        server_url = server,
-                        email,
-                        passphrase = pass,
-                        device_name = deviceName,
-                        platform = "windows"
+                        ["type"] = "sync_register",
+                        ["server_url"] = server,
+                        ["email"] = email,
+                        ["passphrase"] = pass,
+                        ["device_name"] = deviceName,
+                        ["platform"] = "windows"
                     }),
-                    2 => await CallSyncAsync<AuthSuccessDto>(new
+                    2 => await CallSyncAsync<AuthSuccessDto>(new WireObject
                     {
-                        type = "sync_recover",
-                        server_url = server,
-                        email,
-                        recovery_key = recoveryBox.Text.Trim(),
-                        new_passphrase = pass,
-                        device_name = deviceName,
-                        platform = "windows"
+                        ["type"] = "sync_recover",
+                        ["server_url"] = server,
+                        ["email"] = email,
+                        ["recovery_key"] = recoveryBox.Text.Trim(),
+                        ["new_passphrase"] = pass,
+                        ["device_name"] = deviceName,
+                        ["platform"] = "windows"
                     }),
-                    _ => await CallSyncAsync<AuthSuccessDto>(new
+                    _ => await CallSyncAsync<AuthSuccessDto>(new WireObject
                     {
-                        type = "sync_login",
-                        server_url = server,
-                        email,
-                        passphrase = pass,
-                        device_name = deviceName,
-                        platform = "windows"
+                        ["type"] = "sync_login",
+                        ["server_url"] = server,
+                        ["email"] = email,
+                        ["passphrase"] = pass,
+                        ["device_name"] = deviceName,
+                        ["platform"] = "windows"
                     }),
                 };
 
@@ -528,7 +528,7 @@ public sealed partial class MainPage
         else if (nextAction == "logout")
         {
             SecureKeyStore.Delete(dataRoot!);
-            syncStatus = await CallSyncAsync<SyncStatusDto>(new { type = "sync_clear" });
+            syncStatus = await CallSyncAsync<SyncStatusDto>(new WireObject { ["type"] = "sync_clear" });
             syncFailure = null;
             UpdateSyncUi();
             UpdatePollTimer();
@@ -547,11 +547,11 @@ public sealed partial class MainPage
             var deferral = args.GetDeferral();
             try
             {
-                await CallSyncAsync(new
+                await CallSyncAsync(new WireObject
                 {
-                    type = "sync_change_password",
-                    current_passphrase = curPass.Password,
-                    new_passphrase = newPass.Password
+                    ["type"] = "sync_change_password",
+                    ["current_passphrase"] = curPass.Password,
+                    ["new_passphrase"] = newPass.Password
                 });
                 Report("Đã đổi mật khẩu đồng bộ.");
             }
@@ -567,7 +567,7 @@ public sealed partial class MainPage
 
     private async Task ShowDevicesDialog()
     {
-        var devices = await CallSyncAsync<DeviceInfoDto[]>(new { type = "sync_list_devices" });
+        var devices = await CallSyncAsync<DeviceInfoDto[]>(new WireObject { ["type"] = "sync_list_devices" });
         var list = new ListView { MaxHeight = 260 };
         list.ItemsSource = devices.Select(d =>
             $"{d.DeviceName} ({d.Platform}) {(d.IsCurrent ? "[Thiết bị này]" : "")} {(d.RevokedAt is not null ? "[Đã thu hồi]" : "")}"
@@ -585,7 +585,7 @@ public sealed partial class MainPage
         {
             var idx = list.SelectedIndex;
             if (idx < 0) return;
-            await CallSyncAsync(new { type = "sync_revoke_device", target_device_id = devices[idx].Id });
+            await CallSyncAsync(new WireObject { ["type"] = "sync_revoke_device", ["target_device_id"] = devices[idx].Id });
             dialog.Hide();
             Report($"Đã thu hồi thiết bị {devices[idx].DeviceName}.");
         };
@@ -724,15 +724,15 @@ public sealed partial class MainPage
                             {
                                 respObj = new
                                 {
-                                    devices = devicesMap.Select(kv => new
+                                    devices = devicesMap.Select(kv => new WireObject
                                     {
-                                        id = kv.Key,
-                                        device_name = kv.Value.Name,
-                                        platform = kv.Value.Platform,
-                                        last_seen_at = 1L,
-                                        revoked_at = kv.Value.RevokedAt,
-                                        created_at = 1L,
-                                        is_current = kv.Key == ctx.Request.Headers["X-Device-Id"]
+                                        ["id"] = kv.Key,
+                                        ["device_name"] = kv.Value.Name,
+                                        ["platform"] = kv.Value.Platform,
+                                        ["last_seen_at"] = 1L,
+                                        ["revoked_at"] = kv.Value.RevokedAt,
+                                        ["created_at"] = 1L,
+                                        ["is_current"] = kv.Key == ctx.Request.Headers["X-Device-Id"]
                                     }).ToArray()
                                 };
                             }
@@ -792,20 +792,20 @@ public sealed partial class MainPage
             }
 
             // 1. Create offline note on WinUI before enabling sync
-            var noteId = offline!.Call<string>(new { type = "create_note", folder = "inbox" });
+            var noteId = offline!.Call<string>(new WireObject { ["type"] = "create_note", ["folder"] = "inbox" });
             RefreshNotes();
             var noteItem = NoteList.Items.Cast<NoteRow>().Select(row => row.Note).First(n => n.Id == noteId);
             SetCurrent(noteItem);
             var firstBlockId = blockOrder[0];
             const string title = "Ghi chú WinUI M3";
-            Apply(new { type = "replace", id = firstBlockId, start = 0, end = 0, text = title });
+            Apply(new WireObject { ["type"] = "replace", ["id"] = firstBlockId, ["start"] = 0, ["end"] = 0, ["text"] = title });
             LibrarySelection? nativeBookmark = null;
             if (libraryCanvas != 0)
             {
-                Apply(new { type = "insert_at", id = firstBlockId, start = title.Length, end = title.Length,
-                    tail_id = "m3-native-tail", block = new { id = "m3-native-table", kind = "table",
-                        rows = new[] { new[] { new RichText("Ô bảng", []) } } } });
-                Apply(new { type = "replace", id = "m3-native-tail", start = 0, end = 0, text = "Sau bảng" });
+                Apply(new WireObject { ["type"] = "insert_at", ["id"] = firstBlockId, ["start"] = title.Length, ["end"] = title.Length,
+                    ["tail_id"] = "m3-native-tail", ["block"] = new WireObject { ["id"] = "m3-native-table", ["kind"] = "table",
+                        ["rows"] = new[] { new[] { new RichText("Ô bảng", []) } } } });
+                Apply(new WireObject { ["type"] = "replace", ["id"] = "m3-native-tail", ["start"] = 0, ["end"] = 0, ["text"] = "Sau bảng" });
                 nativeBookmark = new LibrarySelection(new LibraryPoint("m3-native-tail", null, 3),
                     new LibraryPoint("m3-native-table", new Cell(0, 0), 2));
                 Require(RestoreLibrarySelection(nativeBookmark), "Set a directed native selection through the table");
@@ -813,14 +813,14 @@ public sealed partial class MainPage
 
             // 2. Register & DPAPI round-trip
             var email = $"winui-{Guid.NewGuid():N}@example.com";
-            var reg = await CallSyncAsync<AuthSuccessDto>(new
+            var reg = await CallSyncAsync<AuthSuccessDto>(new WireObject
             {
-                type = "sync_register",
-                server_url = baseUrl,
-                email,
-                passphrase = "m3-password",
-                device_name = "WinUI-Host",
-                platform = "windows"
+                ["type"] = "sync_register",
+                ["server_url"] = baseUrl,
+                ["email"] = email,
+                ["passphrase"] = "m3-password",
+                ["device_name"] = "WinUI-Host",
+                ["platform"] = "windows"
             });
             if (string.IsNullOrEmpty(reg.RecoveryKey))
                 throw new InvalidOperationException("Không nhận được Recovery Key.");
@@ -828,11 +828,11 @@ public sealed partial class MainPage
             var loaded = await SecureKeyStore.LoadAsync(root);
             if (loaded is null || loaded.AmkB64 != reg.AmkB64 || loaded.RefreshToken != reg.RefreshToken)
                 throw new InvalidOperationException("DPAPI SecureKeyStore không khớp.");
-            syncStatus = await CallSyncAsync<SyncStatusDto>(new
+            syncStatus = await CallSyncAsync<SyncStatusDto>(new WireObject
             {
-                type = "sync_unlock",
-                amk_b64 = loaded.AmkB64,
-                refresh_token = loaded.RefreshToken
+                ["type"] = "sync_unlock",
+                ["amk_b64"] = loaded.AmkB64,
+                ["refresh_token"] = loaded.RefreshToken
             });
             UpdateSyncUi();
             passed.Add("E2EE registration, Recovery Key, and Windows DPAPI unlock verified");
@@ -875,32 +875,32 @@ public sealed partial class MainPage
             using (var dev2 = await Task.Run(async () =>
                 OfflineSession.Open(secondDir, await LocalDbKeyStore.LoadOrCreateAsync(secondDir))))
             {
-                dev2.Call<AuthSuccessDto>(new
+                dev2.Call<AuthSuccessDto>(new WireObject
                 {
-                    type = "sync_login",
-                    server_url = baseUrl,
-                    email,
-                    passphrase = "m3-password",
-                    device_name = "Device-2",
-                    platform = "windows"
+                    ["type"] = "sync_login",
+                    ["server_url"] = baseUrl,
+                    ["email"] = email,
+                    ["passphrase"] = "m3-password",
+                    ["device_name"] = "Device-2",
+                    ["platform"] = "windows"
                 });
-                dev2.Call<SyncRunResultDto>(new { type = "sync_now" });
-                var snap2 = dev2.Call<EditorSnapshot>(new { type = "open_note", id = noteId });
+                dev2.Call<SyncRunResultDto>(new WireObject { ["type"] = "sync_now" });
+                var snap2 = dev2.Call<EditorSnapshot>(new WireObject { ["type"] = "open_note", ["id"] = noteId });
                 var blk2 = snap2.Blocks[0].Id;
-                dev2.Call<EditorUpdate>(new
+                dev2.Call<EditorUpdate>(new WireObject
                 {
-                    type = "apply",
-                    batch = new
+                    ["type"] = "apply",
+                    ["batch"] = new WireObject
                     {
-                        revision = snap2.Revision,
-                        operations = new object[]
+                        ["revision"] = snap2.Revision,
+                        ["operations"] = new object[]
                         {
-                            new { type = "replace", id = blk2, start = 0, end = 0, text = "[Remote] " }
+                            new WireObject { ["type"] = "replace", ["id"] = blk2, ["start"] = 0, ["end"] = 0, ["text"] = "[Remote] " }
                         },
-                        external = false
+                        ["external"] = false
                     }
                 });
-                dev2.Call<SyncRunResultDto>(new { type = "sync_now" });
+                dev2.Call<SyncRunResultDto>(new WireObject { ["type"] = "sync_now" });
 
                 if (nativeBookmark is not null)
                 {
@@ -922,40 +922,40 @@ public sealed partial class MainPage
                     throw new InvalidOperationException($"Live merge không cập nhật vùng soạn thảo: '{renderedText}'");
                 passed.Add("Two-device HTTP E2EE native projection deferred during simulated composition and restored selection");
 
-                var parent = offline.Call<string>(new { type = "create_folder", name = "M3 parent" });
-                var removed = offline.Call<string>(new { type = "create_folder", name = "M3 removed", parent });
-                var child = offline.Call<string>(new { type = "create_folder", name = "M3 child", parent = removed });
-                offline.Call(new { type = "move_note", id = noteId, folder = removed });
+                var parent = offline.Call<string>(new WireObject { ["type"] = "create_folder", ["name"] = "M3 parent" });
+                var removed = offline.Call<string>(new WireObject { ["type"] = "create_folder", ["name"] = "M3 removed", ["parent"] = parent });
+                var child = offline.Call<string>(new WireObject { ["type"] = "create_folder", ["name"] = "M3 child", ["parent"] = removed });
+                offline.Call(new WireObject { ["type"] = "move_note", ["id"] = noteId, ["folder"] = removed });
                 currentNote = GetNote(noteId);
                 RefreshFolders(removed);
                 RefreshNotes();
                 await TriggerSyncAsync();
-                dev2.Call<SyncRunResultDto>(new { type = "sync_now" });
-                Require(dev2.Call<FolderItem[]>(new { type = "folders" }).Single(folder => folder.Id == child).ParentId == removed,
+                dev2.Call<SyncRunResultDto>(new WireObject { ["type"] = "sync_now" });
+                Require(dev2.Call<FolderItem[]>(new WireObject { ["type"] = "folders" }).Single(folder => folder.Id == child).ParentId == removed,
                     "HTTP sync transfers folder hierarchy");
-                dev2.Call(new { type = "delete_folder", id = removed });
-                dev2.Call<SyncRunResultDto>(new { type = "sync_now" });
-                var lateNote = offline.Call<string>(new { type = "create_note", folder = removed });
+                dev2.Call(new WireObject { ["type"] = "delete_folder", ["id"] = removed });
+                dev2.Call<SyncRunResultDto>(new WireObject { ["type"] = "sync_now" });
+                var lateNote = offline.Call<string>(new WireObject { ["type"] = "create_note", ["folder"] = removed });
                 await TriggerSyncAsync();
-                dev2.Call<SyncRunResultDto>(new { type = "sync_now" });
+                dev2.Call<SyncRunResultDto>(new WireObject { ["type"] = "sync_now" });
                 Require(folders.All(folder => folder.Id != removed) && currentFolder?.Id == "all" &&
                     folders.Single(folder => folder.Id == child).ParentId == parent &&
                     currentNote?.FolderId == "inbox" && GetNote(lateNote).FolderId == "inbox" &&
-                    dev2.Call<NoteItem>(new { type = "note", id = lateNote }).FolderId == "inbox",
+                    dev2.Call<NoteItem>(new WireObject { ["type"] = "note", ["id"] = lateNote }).FolderId == "inbox",
                     "Folder tombstone refreshes WinUI and both HTTP devices keep the late note");
                 passed.Add("Two-device HTTP folder deletion, promotion, and offline note verified");
             }
 
             // 5. Change password & list/revoke device
-            await CallSyncAsync(new
+            await CallSyncAsync(new WireObject
             {
-                type = "sync_change_password",
-                current_passphrase = "m3-password",
-                new_passphrase = "m3-password-2"
+                ["type"] = "sync_change_password",
+                ["current_passphrase"] = "m3-password",
+                ["new_passphrase"] = "m3-password-2"
             });
-            var devs = await CallSyncAsync<DeviceInfoDto[]>(new { type = "sync_list_devices" });
+            var devs = await CallSyncAsync<DeviceInfoDto[]>(new WireObject { ["type"] = "sync_list_devices" });
             var otherDev = devs.First(d => !d.IsCurrent);
-            await CallSyncAsync(new { type = "sync_revoke_device", target_device_id = otherDev.Id });
+            await CallSyncAsync(new WireObject { ["type"] = "sync_revoke_device", ["target_device_id"] = otherDev.Id });
             passed.Add("Password change and device revocation verified over HTTP");
         }
         catch (Exception ex)

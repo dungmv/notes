@@ -28,4 +28,4 @@ Tùy chọn `-VerifyM1` mở bản WinUI Debug, chạy qua các control và adap
 | Liên kết | Tạo ghi chú đích và nguồn. Gõ `>>`, lọc và chọn đích bằng mũi tên và Enter. Dùng Ctrl+K tạo thêm một link có nhãn riêng. Đổi tên, di chuyển, xóa và khôi phục ghi chú đích. Mở lại nguồn để kiểm tra nhãn và điều hướng. |
 | Lưu và khôi phục | Chờ **Đã lưu**, dừng tiến trình, mở lại cùng thư mục dữ liệu. Kiểm tra nội dung và ảnh. Dùng trigger SQLite trong test Rust để kiểm tra rollback và retry theo revision. |
 
-[Task và kết quả nghiệm thu M1 Windows](../../docs/tasks/m1-windows-offline.md)
+[Task và kết quả nghiệm thu M1 Windows](../../docs/specs/004-offline-saving-and-recovery/task-004-m1-windows-offline.md)

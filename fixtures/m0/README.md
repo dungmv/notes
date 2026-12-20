@@ -27,4 +27,4 @@
 | Bảng | Sửa ô hàng 2 cột 2 rồi nhấn F8 khi vẫn đang ở ô đó. Cùng hàng, ô bên cạnh nhận marker. Kiểm tra ô đang sửa giữ nội dung và caret, hàng/cột còn lại giữ nguyên. |
 | Đo adapter | Ghi số mẫu, p50 và p95 hiển thị sau khi lặp ca. Đo từ callback bắt đầu sửa native đến khi áp xong cập nhật trong UI thread. Khi WinUI kết thúc composition, đồng hồ bắt đầu ở callback `TextCompositionEnded`. Thời gian patch bắt đầu sau khi giải mã phản hồi FFI và kết thúc khi adapter đã ghi vào control hiện có. Ghi riêng mẫu replay, mẫu bàn phím và cấu hình máy. Các mốc này dừng trước frame được hệ điều hành trình bày. |
 
-[Kế hoạch M0](../../docs/plans/20261127174136-m0-editor-ffi-prototype.md) · [Kết quả nghiệm thu](../../docs/m0-editor-prototype-results.md)
+[Kế hoạch M0](../../docs/specs/002-note-editing/plan.md#m0--prototype-editor-và-ffi) · [Kết quả nghiệm thu](../../docs/specs/002-note-editing/m0-editor-prototype-results.md)

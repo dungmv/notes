@@ -273,7 +273,7 @@ impl Store {
     }
 
     /// Tạo Smart Folder: lưu JSON DSL vào `smart_query_json`, loại thư mục
-    /// thường được đánh giá theo [02 §1.1](../specs/02-data-model-and-storage.md).
+    /// thường được đánh giá theo [02 §1.1](../../../docs/architecture/storage.md#11-folder).
     pub fn create_smart_folder(&mut self, name: &str, query: &str) -> Result<String, OfflineError> {
         let parsed: SmartQuery = serde_json::from_str(query).map_err(|_| OfflineError::InvalidQuery)?;
         if parsed.tag.is_none()

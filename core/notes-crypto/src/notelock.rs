@@ -1,6 +1,6 @@
 //! Locked Notes mật mã cục bộ: khóa ghi chú bằng mật khẩu riêng (NLK) độc lập
-//! với Account Master Key của đồng bộ. Theo [spec lưu trữ](../../docs/specs/02-data-model-and-storage.md)
-//! §3.4 và [spec E2EE](../../docs/specs/07-e2ee-cryptography.md) §7.1:
+//! với Account Master Key của đồng bộ. Theo [spec lưu trữ](../../../docs/architecture/storage.md#34-chính-sách-lưu-trữ-locked-notes)
+//! §3.4 và [spec E2EE](../../../docs/architecture/security.md#71-mã-hóa-cơ-sở-dữ-liệu-cục-bộ) §7.1:
 //! - NLK sinh ngẫu nhiên 32 byte, được wrap bằng KEK dẫn xuất từ mật khẩu khóa
 //!   (Argon2id + salt riêng cho từng ghi chú).
 //! - `crdt_state`, manifest attachment và các blob ảnh của ghi chú khóa đều ở

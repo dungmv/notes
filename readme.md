@@ -1,13 +1,6 @@
 # Notes
 
-Monorepo cho ứng dụng ghi chú. Xem kiến trúc và lộ trình trong [đặc tả dự án](docs/specs/README.md).
-
-| Thành phần | Thư mục | Công nghệ |
-| --- | --- | --- |
-| Ứng dụng macOS | `clients/macos/` | SwiftUI, Xcode, Apple Silicon, macOS 14+ |
-| Ứng dụng Windows | `clients/windows/Notes/` | WinUI 3, .NET 11, Windows App SDK |
-| Core dùng chung | `core/` | Rust, Cargo workspace, UniFFI |
-| Backend | `backend/` | Java 21, Spring Boot 4.1.3, Maven Wrapper |
+Ứng dụng ghi chú đa nền tảng. Xem [kiến trúc hệ thống](docs/architecture/README.md), [đặc tả chức năng](docs/specs/README.md) và [lộ trình](docs/roadmap.md).
 
 ## macOS
 
@@ -40,7 +33,7 @@ target/macos-release/xcode/Build/Products/Release/Notes.app/Contents/MacOS/Notes
 
 File cài là `target/macos-release/Notes-arm64.dmg`. Mở DMG và kéo `Notes.app` vào `Applications`. Bản build mặc định ký ad hoc để chạy thử trên máy build. Bản phân phối dùng `NOTES_MACOS_SIGN_IDENTITY` (Developer ID Application), `NOTES_MACOS_NOTARY_PROFILE` và `NOTES_MACOS_ENTITLEMENTS` nếu có tệp entitlement cho chứng chỉ phát hành.
 
-[Kế hoạch và tiến độ macOS](docs/plans/20261130084855-macos-desktop.md)
+[Kế hoạch và tiến độ macOS](docs/specs/007-installation-and-updates/plan.md#notes-desktop-trên-macos)
 
 ## Windows
 
@@ -109,4 +102,4 @@ Phản hồi phải có trường `"status":"UP"`. Backend khởi động độc
 2. Mở Zest và chọn thư mục [`api/`](api/) của repo làm workspace.
 3. Chọn môi trường `Local` và gửi request **Health Check**. Nếu backend chạy ở địa chỉ khác, cập nhật `base_url` trước khi gửi.
 
-Xem [hướng dẫn dùng workspace](docs/tasks/zest-backend-api-workspace.md#cách-dùng) để điền token và dữ liệu cho các request cần xác thực.
+Xem [hướng dẫn dùng workspace](api/README.md) để điền token và dữ liệu cho các request cần xác thực.

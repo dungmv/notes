@@ -14,6 +14,10 @@ Follow these architectural and coding rules for all work in `backend/` (Java 21+
 
 ---
 
+## API documentation
+
+For every endpoint added, changed or removed, follow the [Zest skill](../zest/SKILL.md) in the same change. Match each example to the controller mapping, DTO, validation rules and access policy. Check [collection coverage](../../../api/collections/) and update the [usage guide](../../../api/README.md) for new prerequisites or request sequences. Include verification in the feature task.
+
 ## 1. Feature-Based Package Organization (NestJS-Style)
 
 Organize code by **business feature**, never by global technical layers (`controllers/`, `services/`, `repositories/`).

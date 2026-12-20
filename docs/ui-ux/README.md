@@ -3,12 +3,12 @@
 Tài liệu này tổng hợp bộ mockup giao diện chuẩn và quy ước thiết kế trực quan cho hai nền tảng đang phát triển: **macOS (SwiftUI + AppKit / TextKit 2)** và **Windows (WinUI 3 / Fluent Design 2)**.
 
 > **Tham chiếu đặc tả:**
-> - [03. Đặc tả Tính năng & Rich Text Editor](../specs/03-features-and-editor.md)
-> - [05. Đặc tả Client Đa nền tảng & Lộ trình](../specs/05-platform-clients-and-roadmap.md)
-> - [Kế hoạch cải thiện UI/UX desktop](../plans/20261201140657-desktop-ui-ux.md)
-> - [Task UX.1 · Khảo sát và thiết kế desktop](../tasks/desktop-ux-1-baseline-and-design.md)
-> - [Task chỉnh giao diện Windows theo phản hồi](../tasks/windows-notes-ui-polish.md)
-> - [Task cập nhật mockup thanh tiêu đề và màu chọn trên macOS](../tasks/macos-mockup-titlebar-selection.md)
+> - [03. Đặc tả Tính năng & Rich Text Editor](../specs/002-note-editing/spec.md#hành-vi-soạn-thảo)
+> - [05. Đặc tả Client Đa nền tảng & Lộ trình](../specs/007-installation-and-updates/spec.md#yêu-cầu-ứng-dụng-và-nghiệm-thu-bản-phát-hành)
+> - [Kế hoạch cải thiện UI/UX desktop](../specs/001-note-library-and-search/plan.md#cải-thiện-thanh-công-cụ-và-canvas-trên-desktop)
+> - [Task UX.1 · Khảo sát và thiết kế desktop](../specs/001-note-library-and-search/task-021-baseline-and-design.md)
+> - [Task chỉnh giao diện Windows theo phản hồi](../specs/001-note-library-and-search/task-023-windows-notes-ui-polish.md)
+> - [Task cập nhật mockup thanh tiêu đề và màu chọn trên macOS](../specs/001-note-library-and-search/task-016-macos-mockup-titlebar-selection.md)
 
 ---
 
@@ -70,7 +70,7 @@ Cả hai client dùng chung mô hình tài liệu, hành vi chỉnh sửa CRDT v
 **Điểm cần bám sát khi dựng UI:**
 - **Sidebar Mica tối giản**: Xóa các nút `+ Thư mục`, `+ Smart Folder` và `Đổi tên` ở đầu cột. Nhãn **Thư mục** dùng chung kiểu chữ và căn lề (`BodyStrongTextBlockStyle`) với **Tags** để đồng nhất thị giác và tăng diện tích hiển thị danh sách. Toàn bộ thao tác thư mục (*Thư mục mới*, *Thư mục con mới*, *Smart Folder mới*, *Đổi tên*, *Xóa thư mục*) mở qua **menu chuột phải** (`MenuFlyout`). Mục **Tags** nằm ngay dưới thư mục trong cùng `ScrollViewer` và ẩn khi chưa có tag.
 - **Note List**: Ô tìm kiếm và **nút icon Thêm ghi chú** nằm gọn trên **cùng 1 hàng** ở đầu cột (bỏ nút xóa `✕` bên ngoài và bỏ hàng `+ Ghi chú` riêng; xóa truy vấn dùng nút clear tích hợp bên trong ô nhập khi có văn bản). Mỗi hàng hiển thị tiêu đề 1 dòng, biểu tượng ghim/khóa và **đúng 1 dòng preview** cắt bằng `TextTrimming="CharacterEllipsis"`.
-- Chuột phải hoặc **Shift+F10** trên một hàng ghi chú mở các lệnh **Ghim/Bỏ ghim**, **Sửa tag**, **Khóa/Mở khóa/Khóa lại**, **Di chuyển**, **Xuất ghi chú** và **Xóa/Khôi phục** tùy trạng thái của hàng. [Task menu ghi chú Windows](../tasks/windows-note-context-menu.md)
+- Chuột phải hoặc **Shift+F10** trên một hàng ghi chú mở các lệnh **Ghim/Bỏ ghim**, **Sửa tag**, **Khóa/Mở khóa/Khóa lại**, **Di chuyển**, **Xuất ghi chú** và **Xóa/Khôi phục** tùy trạng thái của hàng. [Task menu ghi chú Windows](../specs/001-note-library-and-search/task-009-windows-note-context-menu.md)
 - Thanh công cụ soạn thảo có một hàng icon `32×32` với chú giải và nhãn trợ năng cho kiểu đoạn, danh sách, checklist, bảng, định dạng chữ, liên kết và hoàn tác/làm lại. **Cài đặt** nằm ở góc phải. Canvas dùng hết vùng nội dung của editor.
 - Rê chuột vào ô bảng để hiện nút `…` mở các lệnh **Thêm hàng sau**, **Thêm cột sau**, **Xóa hàng** và **Xóa cột**. Các lệnh áp dụng cho ô đang trỏ. Nhấn `Esc` để đóng menu và trở về vị trí soạn thảo. Người dùng bàn phím có thể mở menu **Bảng** trên thanh công cụ theo ô đang chọn.
 - Kéo đường phân cách dọc để đổi chiều rộng cột bên trái, hoặc kéo mép phải để đổi chiều rộng toàn bảng. Đường màu nhấn theo vị trí kéo. Thả chuột để lưu, `Esc` để hủy.

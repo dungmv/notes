@@ -1,6 +1,6 @@
 //! Locked Notes cục bộ: khóa/mở ghi chú bằng mật khẩu riêng (NLK) trên kho
 //! SQLite đã mã hóa SQLCipher. Chính sách dữ liệu dẫn xuất theo
-//! [02-data-model-and-storage.md](../../../docs/specs/02-data-model-and-storage.md) §3.4:
+//! [Mô hình Dữ liệu & Lưu trữ](../../../../docs/architecture/storage.md#34-chính-sách-lưu-trữ-locked-notes) §3.4:
 //! - Khi khóa: `crdt_state` được thay bằng ciphertext, FTS/tag/snippet/cache
 //!   văn bản, cờ suy ra và metadata attachment dạng rõ bị xóa trong cùng
 //!   transaction; blob ảnh được mã hóa bằng khóa riêng và manifest chứa

@@ -4,6 +4,8 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
+sha2 = "0.10.9"
+url = "2"
 base64 = "0.22.1"
 notes-crypto = { path = "../notes-crypto" }
 serde = { version = "1", features = ["derive"] }

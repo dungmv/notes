@@ -10,7 +10,7 @@ Số đo M2 chưa đại diện cho editor hiện tại. Đo lại trên hai cli
 
 | Task | AC | Trạng thái | Bằng chứng hoặc vướng mắc | Bước tiếp theo |
 | --- | --- | --- | --- | --- |
-| P1 · [002/43 · Phản hồi khi gõ và lưu](task-043-incremental-editor.md) | [AC-43](spec.md#ac-43--phản-hồi-khi-gõ-và-lưu) | Đang thực hiện | WinUI x64 và 21 test Rust đạt | Đo IME, frame thật và macOS |
+| P1 · [002/43 · Phản hồi khi gõ và lưu](task-043-incremental-editor.md) | [AC-43](spec.md#ac-43--phản-hồi-khi-gõ-và-lưu) | Đang thực hiện | WinUI p95 16,900 ms ở 130 KB, vượt 16 ms | Đo IME, frame thật và macOS |
 | P2 · [002/44 · Giảm dữ liệu qua FFI](task-044-ffi-patches.md) | [AC-44](spec.md#ac-44--giảm-dữ-liệu-qua-ffi) | Chưa bắt đầu | Chưa chạy | Chạy lại bộ AC-43 qua C ABI và UniFFI, kể cả emoji, dấu tổ hợp và revision cũ |
 
 Nhập văn bản, định dạng, chọn nội dung, sửa bảng, checklist và danh sách trong một vùng soạn thảo. Kiểm tra thao tác nhập, vùng chọn và hoàn tác trên cùng bộ dữ liệu.

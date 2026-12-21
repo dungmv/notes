@@ -16,6 +16,8 @@ Phụ thuộc [006/13 · Đồng bộ phần thay đổi](../006-device-sync/tas
 
 ## Bằng chứng
 
+**Nghiệm thu lại 21/12/2026 sau P0.** WinUI `--verify-typing-only`, 100 mẫu mỗi cấu hình. p95 edit→projection đồng bộ và nền lần lượt 10,325 và 6,706 ms cho 1.024 byte, 31,804 và 16,900 ms cho 130.000 byte. ACK nền p95 7,887 và 31,513 ms. Rust Release p95 mở 223 và 579 µs, ACK 1.306 và 8.106 µs. M1 đạt 8/8, M3 loopback 7/7, backend thật 6/6. Chưa đạt mục tiêu 16 ms cho mẫu dài. Không đo frame thật.
+
 **21/12/2026 · Windows x64 · Rust Release**
 
 WinUI Debug x64 `--verify-m1` đạt 8/8 sau khi cập nhật harness chờ ACK và kiểm tra revision chưa đổi khi đang lưu. Có thử lỗi giả lập, chặn chuyển ghi chú, retry, checklist, bảng, ảnh và undo/redo. `--verify-m3` đạt 7/7 trên HTTP loopback, gồm hoãn merge khi mô phỏng composition và khôi phục vùng chọn.

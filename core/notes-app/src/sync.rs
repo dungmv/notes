@@ -571,11 +571,30 @@ impl SyncClient {
             return Err(SyncError::WrongStore);
         }
 
+        let head = self.with_token(&transport, device_id, |token| {
+            transport.sync_status(token, device_id)
+        })?;
+        let epoch = head.sync_epoch.to_string();
+        let saved: Option<String> = store.db().query_row(
+            "SELECT epoch FROM sync_owner WHERE id=1", [], |r| r.get(0),
+        ).map_err(OfflineError::from)?;
+        let recovery = saved.as_ref().is_some_and(|old| old != &epoch)
+            || head.last_sync_seq < status.last_server_cursor
+            // A crash can leave receipts from the first push before the
+            // first pull commits its cursor and epoch.
+            || (saved.is_none() && (status.last_server_cursor != 0 || store.db().query_row(
+                "SELECT EXISTS(SELECT 1 FROM sync_outbox WHERE acked=1)", [], |r| r.get::<_,bool>(0),
+            ).map_err(OfflineError::from)?));
+        if recovery {
+            self.restore_history(store, &transport, &amk, user_id, device_id,
+                status.last_server_cursor, head.last_sync_seq)?;
+        }
+
         // 1. Push pending outbox items
         let pushed = self.push_outbox(store, &transport, &amk, user_id, device_id, status.key_version)?;
 
         // 2. Pull paginated deltas
-        let mut cursor = status.last_server_cursor;
+        let mut cursor = if recovery { 0 } else { status.last_server_cursor };
         let mut pulled = 0usize;
         let mut changed_note_ids = HashSet::new();
         let mut folders_changed = false;
@@ -587,17 +606,25 @@ impl SyncClient {
         ).map_err(OfflineError::from)?;
 
         loop {
-            let page = self.with_token(&transport, device_id, |token| {
-                transport.pull(token, device_id, cursor, 100)
-            })?;
+            let page = self.read_page(&transport, device_id, cursor, recovery)?;
             if page.deltas.is_empty() {
+                if cursor < head.last_sync_seq {
+                    return Err(SyncError::InvalidData("Thiếu lịch sử đồng bộ".into()));
+                }
+                if saved.as_ref() != Some(&epoch) {
+                    let tx = store.db_mut().transaction_with_behavior(TransactionBehavior::Immediate)
+                        .map_err(OfflineError::from)?;
+                    tx.execute("UPDATE sync_owner SET epoch=?1", [&epoch]).map_err(OfflineError::from)?;
+                    tx.execute("UPDATE sync_config SET last_server_cursor=?1", [cursor]).map_err(OfflineError::from)?;
+                    tx.commit().map_err(OfflineError::from)?;
+                }
                 break;
             }
             let page_len = page.deltas.len();
             let mut decrypted_batch = Vec::with_capacity(page_len);
             for d in &page.deltas {
                 // A v7 client already applied the note history. Only replay folder metadata.
-                if d.server_seq <= folder_replay_until && d.entity_type != "folder" {
+                if !recovery && d.server_seq <= folder_replay_until && d.entity_type != "folder" {
                     continue;
                 }
                 let env = B64
@@ -627,6 +654,20 @@ impl SyncClient {
                 .db_mut()
                 .transaction_with_behavior(TransactionBehavior::Immediate)
                 .map_err(OfflineError::from)?;
+            for d in &page.deltas {
+                let op = d.client_op_id.to_string();
+                let local = tx.execute(
+                    "UPDATE sync_outbox SET server_seq=?1 WHERE client_op_id=?2 AND acked=1 AND encrypted_payload IS NOT NULL",
+                    params![d.server_seq, op],
+                ).map_err(OfflineError::from)?;
+                let remote = if local == 0 {
+                    Some(serde_json::to_vec(d).map_err(|e| SyncError::InvalidData(e.to_string()))?)
+                } else { None };
+                tx.execute("INSERT INTO sync_history(op,server_seq,remote) VALUES(?1,?2,?3)
+                    ON CONFLICT(op) DO UPDATE SET server_seq=excluded.server_seq, remote=excluded.remote",
+                    params![op, d.server_seq, remote]).map_err(OfflineError::from)?;
+            }
+            tx.execute("UPDATE sync_owner SET epoch=?1", [&epoch]).map_err(OfflineError::from)?;
             for (_, client_op_id, payload) in decrypted_batch {
                 apply_pulled_payload(
                     &tx,
@@ -679,6 +720,107 @@ impl SyncClient {
             notes_list_changed,
             status: updated_status,
         })
+    }
+
+    // During restore stage the complete contiguous generation before the SQLite commit.
+    fn read_page(&mut self, transport: &Arc<dyn SyncTransport>, device: Uuid,
+        mut cursor: i64, all: bool) -> Result<notes_sync::PullSyncResponse, SyncError> {
+        let mut rows = Vec::new();
+        loop {
+            let mut page = self.with_token(transport, device, |token| transport.pull(token, device, cursor, 100))?;
+            for row in &page.deltas {
+                if cursor.checked_add(1) != Some(row.server_seq) {
+                    return Err(SyncError::InvalidData("Khoảng trống trong lịch sử đồng bộ".into()));
+                }
+                cursor = row.server_seq;
+            }
+            if page.next_cursor != cursor || (page.has_more && page.deltas.is_empty()) {
+                return Err(SyncError::InvalidData("Cursor không hợp lệ".into()));
+            }
+            rows.append(&mut page.deltas);
+            if !all || !page.has_more {
+                page.deltas = rows;
+                return Ok(page);
+            }
+        }
+    }
+
+    fn restore_history(&mut self, store: &Store, transport: &Arc<dyn SyncTransport>,
+        amk: &AccountMasterKey, user: Uuid, device: Uuid, previous: i64, head: i64,
+    ) -> Result<(), SyncError> {
+        let page = self.read_page(transport, device, 0, true)?;
+        if page.next_cursor < head {
+            return Err(SyncError::InvalidData("Thiếu dữ liệu sau phục hồi".into()));
+        }
+        let mut known = std::collections::HashMap::new();
+        let mut attachments = std::collections::HashMap::new();
+        let mut inspect = |delta: &PushDeltaDto| -> Result<(), SyncError> {
+            let bytes = B64.decode(&delta.encrypted_payload_b64)
+                .map_err(|e| SyncError::InvalidData(e.to_string()))?;
+            let plain = decrypt_envelope(amk.as_bytes(), &bytes, &AadContext {
+                context: "notes-sync-delta-v1", key_version: delta.key_version,
+                user_id: user, entity_type: &delta.entity_type, entity_id: delta.entity_id,
+                client_op_id: delta.client_op_id,
+            })?;
+            if let SyncPayload::NoteCrdtUpdate { attachments: refs, .. } =
+                serde_json::from_slice(&plain).map_err(|e| SyncError::InvalidData(e.to_string()))? {
+                for att in refs { attachments.insert(att.plaintext_hash.clone(), att); }
+            }
+            Ok(())
+        };
+        for row in page.deltas {
+            let delta = PushDeltaDto::from(row);
+            inspect(&delta)?;
+            known.insert(delta.client_op_id, delta.encrypted_payload_b64);
+        }
+        // A local receipt retains its envelope in the outbox. Remote updates
+        // are archived with the cursor, including tombstones and folder moves.
+        let mut stmt = store.db().prepare(
+            "SELECT server_seq,remote,NULL,NULL,NULL,NULL,NULL,NULL FROM sync_history WHERE remote IS NOT NULL
+             UNION ALL SELECT server_seq,NULL,client_op_id,entity_type,entity_id,crypto_version,key_version,encrypted_payload
+             FROM sync_outbox WHERE acked=1 ORDER BY 1"
+        ).map_err(OfflineError::from)?;
+        let rows = stmt.query_map([], |r| Ok((r.get::<_,i64>(0)?, r.get::<_,Option<Vec<u8>>>(1)?,
+            r.get::<_,Option<String>>(2)?, r.get::<_,Option<String>>(3)?, r.get::<_,Option<String>>(4)?,
+            r.get::<_,Option<u8>>(5)?, r.get::<_,Option<u32>>(6)?, r.get::<_,Option<Vec<u8>>>(7)?)))
+            .map_err(OfflineError::from)?;
+        let missing = || SyncError::InvalidData("Thiếu nguồn phục hồi, cần đồng bộ thiết bị khác".into());
+        let mut replay = Vec::new();
+        let mut covered = HashSet::new();
+        for row in rows {
+            let (seq, remote, op, kind, id, crypto, key, bytes) = row.map_err(OfflineError::from)?;
+            let delta = if let Some(json) = remote {
+                PushDeltaDto::from(serde_json::from_slice::<notes_sync::PulledDeltaDto>(&json)
+                    .map_err(|_| missing())?)
+            } else {
+                PushDeltaDto {
+                    client_op_id: Uuid::parse_str(&op.ok_or_else(missing)?).map_err(|_| missing())?,
+                    entity_type: kind.ok_or_else(missing)?, entity_id: to_entity_uuid(&id.ok_or_else(missing)?),
+                    crypto_version: crypto.ok_or_else(missing)?, key_version: key.ok_or_else(missing)?,
+                    encrypted_payload_b64: B64.encode(bytes.ok_or_else(missing)?),
+                }
+            };
+            covered.insert(seq);
+            match known.get(&delta.client_op_id) {
+                Some(env) if env != &delta.encrypted_payload_b64 => return Err(missing()),
+                Some(_) => (),
+                None => { inspect(&delta)?; replay.push(delta); }
+            }
+        }
+        if head < previous && (head+1..=previous).any(|seq| !covered.contains(&seq)) {
+            return Err(missing());
+        }
+        store.db().execute("UPDATE sync_blobs SET uploaded=0", []).map_err(OfflineError::from)?;
+        for (hash, att) in attachments {
+            self.ensure_blob_downloaded(store, transport, amk, device, &att)?;
+            self.ensure_blob_uploaded(store, transport, amk, device, &hash)?;
+        }
+        for batch in replay.chunks(100) {
+            let response = self.with_token(transport, device, |token| transport.push(token, device, batch))?;
+            let receipts: HashSet<_> = response.receipts.iter().map(|r| r.client_op_id).collect();
+            if batch.iter().any(|d| !receipts.contains(&d.client_op_id)) { return Err(missing()); }
+        }
+        Ok(())
     }
 
     fn push_outbox(
@@ -866,6 +1008,9 @@ impl SyncClient {
 
         let plain_bytes = store.read_blob_bytes(plaintext_hash)?;
         let hash_bytes = Sha256::digest(&plain_bytes);
+        if hex_encode(&hash_bytes) != plaintext_hash {
+            return Err(SyncError::InvalidData("Blob cục bộ không khớp".into()));
+        }
         let bik = amk.derive_blob_index_key()?;
         let blob_id = hex_encode(&derive_blob_id_from_hash(&bik, hash_bytes.as_slice()));
         let bek = derive_blob_key(amk, hash_bytes.as_slice())?;

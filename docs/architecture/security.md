@@ -4,7 +4,7 @@
 
 ## Phạm vi phiên thiết bị
 
-**P0 dự kiến.** Ràng buộc khóa cục bộ, phiên đăng nhập và worker với [kho tài khoản](storage.md#kho-theo-tài-khoản). Khi đổi kho, giải phóng khóa phiên và xóa preview trong bộ nhớ. Không ghi email, nội dung hoặc khóa vào log đo hiệu năng. [Epoch](backend.md#thế-hệ-dữ-liệu) phát hiện phục hồi vận hành, không chứng minh server cung cấp đủ lịch sử. Giữ Locked Notes cục bộ theo [TD-003](../technical-debt.md) cho tới khi xử lý lịch sử trước khóa.
+**P0 đã triển khai, đang nghiệm thu trên desktop.** Ràng buộc khóa cục bộ, phiên đăng nhập và worker với [kho tài khoản](storage.md#kho-theo-tài-khoản). Khi đổi kho, giải phóng khóa phiên và xóa preview trong bộ nhớ. Không ghi email, nội dung hoặc khóa vào log đo hiệu năng. [Epoch](backend.md#thế-hệ-dữ-liệu) phát hiện phục hồi vận hành, không chứng minh server cung cấp đủ lịch sử. Giữ Locked Notes cục bộ theo [TD-003](../technical-debt.md) cho tới khi xử lý lịch sử trước khóa.
 
 Tài liệu này đặc tả chi tiết kiến trúc mật mã, mô hình đe dọa, phân cấp khóa, định dạng gói tin mã hóa, xác thực Zero-Knowledge và quy trình quản lý vòng đời khóa cho `notes-crypto` và toàn bộ hệ thống đồng bộ.
 

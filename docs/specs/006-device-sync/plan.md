@@ -4,11 +4,11 @@
 
 ## Thứ tự triển khai
 
-**P1 ngày 21/12/2026 · 3/3 task đã triển khai một phần, 0/3 đủ điều kiện đóng.** Chạy theo thứ tự 006/13 → 002/43 → 006/14. Hồi quy `cargo test --offline --locked --release --workspace --features notes-ffi/c-editor` đạt 52 test, 6 test bỏ qua mặc định. Đã chạy riêng ba benchmark P1. WinUI Debug x64 đạt 8/8 ca offline và 7/7 ca HTTP loopback. Còn P0, client cũ thực tế, server thật và nghiệm thu hai nền tảng.
+**21/12/2026 · Đã triển khai 3/3 P0 theo thứ tự và kiểm tra lại 3/3 P1.** Cả sáu task còn tiêu chí mở. `cargo test --offline --locked --release --workspace --features notes-ffi/c-editor` đạt 55 test, 7 bỏ qua mặc định. Đã chạy riêng ba benchmark P1, live_backend và live_restore_drill. Maven test đạt. WinUI Debug x64 đạt 8/8 offline, 7/7 HTTP loopback và 6/6 backend thật.
 
-Theo yêu cầu triển khai P1 trước khi P0 hoàn tất, kiểm tra riêng từng phần bằng kho tạm và transport giả. Giữ các phụ thuộc P0 cho nghiệm thu liên phiên bản, phục hồi thật và phát hành. Không xóa nguồn phát lại cuối cùng.
+Còn kiểm tra chuyển kho và phục hồi trên hai desktop, bản client cũ, IME và frame thật. Không xóa nguồn phát lại cuối cùng.
 
-Ngày 21/12/2026 · **Đang thực hiện** · 0/11 task mới. [Kiến trúc](../../architecture/README.md#các-quyết-định-sau-rà-soát) · [Editor](../002-note-editing/plan.md#kế-hoạch-bổ-sung) · [Tìm kiếm](../001-note-library-and-search/plan.md#kế-hoạch-bổ-sung).
+Ngày 21/12/2026 · **Đang thực hiện** · 0/11 task mới đã đóng. [Kiến trúc](../../architecture/README.md#các-quyết-định-sau-rà-soát) · [Editor](../002-note-editing/plan.md#kế-hoạch-bổ-sung) · [Tìm kiếm](../001-note-library-and-search/plan.md#kế-hoạch-bổ-sung).
 
 Thực hiện theo thứ tự bên dưới. Phụ thuộc bắt buộc ghi trong từng task. AC-11 có thể thử với kho ảnh hợp lệ trước AC-12. Chỉ đóng P0 sau khi chạy lại ca phục hồi với cả ba thay đổi. Các mốc lịch sử giữ nguyên bằng chứng cũ.
 
@@ -26,17 +26,17 @@ Thực hiện theo thứ tự bên dưới. Phụ thuộc bắt buộc ghi trong
 
 ## Kế hoạch bổ sung
 
-Ngày 21/12/2026 · **Đang thực hiện** · 0/8 task mới của nhóm. [Tiêu chí bổ sung](spec.md#tiêu-chí-bổ-sung) · [Thứ tự chung](#thứ-tự-triển-khai).
+Ngày 21/12/2026 · **Đang thực hiện** · 0/8 task mới đã đóng của nhóm. [Tiêu chí bổ sung](spec.md#tiêu-chí-bổ-sung) · [Thứ tự chung](#thứ-tự-triển-khai).
 
 Hiện còn rủi ro đổi chủ kho, phục hồi lùi mốc và xác nhận blob theo kích thước. Chuẩn bị hai client, hai tài khoản và bản sao dịch vụ có thể phục hồi. Đo trên log lớn trước khi quyết định mở rộng. Ghi phiên bản, thiết bị, dữ liệu, lệnh, kết quả trước và sau trong từng task.
 
 | Task | AC | Trạng thái | Bằng chứng hoặc vướng mắc | Bước tiếp theo |
 | --- | --- | --- | --- | --- |
-| P0 · [006/10 · Tách kho khi đổi tài khoản](task-010-account-stores.md) | [AC-10](spec.md#ac-10--tách-kho-khi-đổi-tài-khoản) | Chưa bắt đầu | Chưa chạy | Tạo A và B cùng email trên hai máy chủ, thêm B khác trên cùng máy chủ |
-| P0 · [006/11 · Đối soát sau phục hồi](task-011-restore-reconcile.md) | [AC-11](spec.md#ac-11--đối-soát-sau-phục-hồi) | Chưa bắt đầu | Chưa chạy | Backup ở 800, đồng bộ tới 1000 rồi restore |
-| P0 · [006/12 · Xác nhận đúng tệp đính kèm](task-012-blob-integrity.md) | [AC-12](spec.md#ac-12--xác-nhận-đúng-tệp-đính-kèm) | Chưa bắt đầu | Chưa chạy | Thử tệp đúng, sai một byte, thay object tạm giữa kiểm tra và công bố, hai yêu cầu hoàn tất đồng thời và mất phản hồi |
-| P1 · [006/13 · Đồng bộ phần thay đổi](task-013-incremental-updates.md) | [AC-13](spec.md#ac-13--đồng-bộ-phần-thay-đổi) | Đang thực hiện | 21 test đạt, payload giảm 49,9% | Xác minh client cũ và AC-11, AC-12 |
-| P1 · [006/14 · Dọn dữ liệu đã gửi](task-014-outbox-retention.md) | [AC-14](spec.md#ac-14--dọn-dữ-liệu-đã-gửi) | Đang thực hiện | 1.000 lượt sửa, retry và ảnh sau undo/redo đạt | Diễn tập AC-11 sau dọn trên hai desktop |
+| P0 · [006/10 · Tách kho khi đổi tài khoản](task-010-account-stores.md) | [AC-10](spec.md#ac-10--tách-kho-khi-đổi-tài-khoản) | Đang thực hiện | 6 sync, 8 offline và 7 HTTP đạt | Thử chuyển kho trên macOS và WinUI |
+| P0 · [006/11 · Đối soát sau phục hồi](task-011-restore-reconcile.md) | [AC-11](spec.md#ac-11--đối-soát-sau-phục-hồi) | Đang thực hiện | 8 test sync, restore PostgreSQL và RustFS đạt | Đã lặp với AC-12, còn hai desktop |
+| P0 · [006/12 · Xác nhận đúng tệp đính kèm](task-012-blob-integrity.md) | [AC-12](spec.md#ac-12--xác-nhận-đúng-tệp-đính-kèm) | Đang thực hiện | 7 test sync, Java và HTTP RustFS đạt | Nghiệm thu macOS và WinUI |
+| P1 · [006/13 · Đồng bộ phần thay đổi](task-013-incremental-updates.md) | [AC-13](spec.md#ac-13--đồng-bộ-phần-thay-đổi) | Đang thực hiện | Backend thật đạt, payload giảm 49,9% | Xác minh client cũ và hai desktop |
+| P1 · [006/14 · Dọn dữ liệu đã gửi](task-014-outbox-retention.md) | [AC-14](spec.md#ac-14--dọn-dữ-liệu-đã-gửi) | Đang thực hiện | 1.000 lượt sửa và restore sau dọn đạt | Diễn tập AC-11 sau dọn trên hai desktop |
 | P2 · [006/15 · Giảm lượt kiểm tra khi nhàn rỗi](task-015-adaptive-polling.md) | [AC-15](spec.md#ac-15--giảm-lượt-kiểm-tra-khi-nhàn-rỗi) | Chưa bắt đầu | Chưa chạy | Dùng đồng hồ giả chạy 15 phút nhàn rỗi, so số request với lịch cũ |
 | P2 · [006/16 · Giới hạn dung lượng mỗi lượt truyền](task-016-bounded-sync.md) | [AC-16](spec.md#ac-16--giới-hạn-dung-lượng-mỗi-lượt-truyền) | Chưa bắt đầu | Chưa chạy | Thử giới hạn trừ một, bằng và cộng một byte, hai push đồng thời, ID trùng khác dữ liệu và lịch sử lớn |
 | P3 · [006/17 · Đánh giá nhu cầu mở rộng](task-017-scale-decision.md) | [AC-17](spec.md#ac-17--đánh-giá-nhu-cầu-mở-rộng) | Chưa bắt đầu | Chưa chạy | Chốt tải, ngân sách request, độ trễ, thời gian bootstrap, RTO và RPO trước khi đo |

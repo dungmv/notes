@@ -2,6 +2,8 @@ name: Rotate Key
 method: PUT
 url: '{{base_url}}/v1/keys/rotate'
 headers:
+  - name: X-Device-Id
+    value: '{{device_id}}'
   - name: Content-Type
     value: application/json
 body:

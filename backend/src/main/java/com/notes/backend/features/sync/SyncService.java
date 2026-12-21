@@ -1,5 +1,8 @@
 package com.notes.backend.features.sync;
 
+import com.notes.backend.common.security.SyncEpoch;
+import com.notes.backend.features.sync.dto.SyncStatusResponse;
+
 import com.notes.backend.common.exception.DomainException;
 import com.notes.backend.features.sync.dto.PullSyncResponse;
 import com.notes.backend.features.sync.dto.PushSyncRequest;
@@ -20,12 +23,21 @@ import org.springframework.transaction.annotation.Transactional;
 public class SyncService {
     private final SyncRepository syncRepository;
 
-    public SyncService(SyncRepository syncRepository) {
+    private final SyncEpoch epoch;
+
+    public SyncService(SyncRepository syncRepository, SyncEpoch epoch) {
+        this.epoch = epoch;
         this.syncRepository = syncRepository;
     }
 
     @Transactional
+    public SyncStatusResponse status(UUID userId) {
+        return new SyncStatusResponse(epoch.read(), syncRepository.currentSequence(userId));
+    }
+
+    @Transactional
     public PushSyncResponse push(UUID userId, UUID deviceId, PushSyncRequest request) {
+        epoch.check();
         Set<UUID> seenOpIds = new HashSet<>();
         for (var item : request.deltas()) {
             if (!seenOpIds.add(item.clientOpId())) {
@@ -84,7 +96,9 @@ public class SyncService {
         return new PushSyncResponse(receipts);
     }
 
+    @Transactional
     public PullSyncResponse pull(UUID userId, long sinceSeq, int limit) {
+        epoch.check();
         int clamped = Math.max(1, Math.min(limit, 500));
         var rows = syncRepository.pullSince(userId, sinceSeq, clamped + 1);
         boolean hasMore = rows.size() > clamped;

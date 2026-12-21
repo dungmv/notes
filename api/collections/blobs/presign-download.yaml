@@ -1,6 +1,11 @@
 name: Presign Download
 method: GET
 url: '{{base_url}}/v1/blobs/presign-download'
+headers:
+  - name: X-Device-Id
+    value: '{{device_id}}'
+  - name: X-Sync-Epoch
+    value: '{{sync_epoch}}'
 params:
   - name: hash
     value: '{{content_hash}}'

@@ -4,17 +4,17 @@
 
 ## Phục hồi đồng bộ
 
-**Hiện tại.** Client push trước rồi pull. Trang rỗng không cho biết server đã bị phục hồi lùi mốc.
+**Đã triển khai 21/12/2026.** Mỗi lượt đọc status trước push. SQLite lưu `sync_owner.epoch` và cursor trong cùng giao dịch với trang. `sync_history` lưu thứ tự và ID, tham chiếu outbox cho thao tác cục bộ và giữ envelope cho thao tác từ xa. Lịch sử trước nâng cấp có thể thiếu nguồn để phục hồi nếu server đã mất dữ liệu.
 
-**P0 dự kiến.** Lưu cặp thế hệ và cursor theo kho. Kiểm tra [thế hệ server](backend.md#thế-hệ-dữ-liệu) trước push, kể cả upload blob. Nếu khác thế hệ, thiếu thế hệ ở kho cũ hoặc server lùi mốc, dừng gửi bình thường. Cho phép tiếp tục lưu ngoại tuyến. Giữ hàng đợi và bản sao cục bộ trong suốt đối soát.
+Nếu [thế hệ server](backend.md#thế-hệ-dữ-liệu) đổi, kho cũ có cursor chưa gắn thế hệ hoặc server lùi mốc, dừng gửi bình thường. Giữ hàng đợi và bản sao cục bộ trong suốt đối soát.
 
 1. Đọc lịch sử thế hệ mới từ đầu vào vùng tạm, kiểm tra từng trang, so sánh ID thao tác đã nhận, metadata, dấu xóa và blob thực có. Không dùng riêng số thứ tự để suy ra dữ liệu trùng.
-2. Hợp nhất bằng quy tắc CRDT và metadata hiện hành. Khôi phục blob thiếu trước khi phát lại thao tác thiếu có bằng chứng, kể cả thao tác đã ACK ở thế hệ cũ. Dùng ID cũ cho retry nguyên bản. Nếu cần phát hành trạng thái dựng lại, dùng ID mới ổn định đã lưu và kiểm tra hội tụ với thiết bị khác.
-3. Kéo tới mốc xác nhận của lượt phục hồi, kiểm tra tham chiếu rồi commit thế hệ và cursor cùng dữ liệu. Gián đoạn thì tiếp tục từ vùng tạm. Nếu thế hệ đổi lần nữa, đối soát lại. Báo thiếu dữ liệu khi phát hiện khoảng trống chưa bù được. Không thể tái tạo thay đổi không còn trên bất kỳ thiết bị hay bản sao nào.
+2. Kiểm tra ảnh, bù object thiếu trước khi phát lại thao tác thiếu theo thứ tự cũ. Dùng đúng ID và envelope gốc, kể cả thao tác đã ACK. Gửi tiếp các mục đang chờ.
+3. Kéo lại toàn bộ vào RAM, kiểm tra tham chiếu, hợp nhất và commit thế hệ cùng cursor và dữ liệu. Gián đoạn thì đọc lại từ đầu, server khử trùng theo ID. Nếu thiếu nguồn hoặc sai thế hệ, không công bố cursor mới. Không thể tái tạo thay đổi không còn trên bất kỳ thiết bị hay bản sao nào.
 
 ## Tương thích update
 
-**Hiện tại, 21/12/2026.** Giữ `note_crdt_update` với `crdt_state_b64` là update yrs v1. Có `base_vector_b64` khi chỉ gửi chênh lệch, thiếu trường này ở snapshot cũ. Client mới kiểm tra đủ các clock cơ sở và từ chối commit trang nếu còn phụ thuộc chưa giải quyết. Khi hai bên sửa văn bản, dựng nội dung theo Y.Text của ID khối trong layout thắng. Chưa xử lý toàn bộ xung đột cấu trúc. Đã thử reader theo cấu trúc v1, chưa nghiệm thu bản phát hành cũ. Transport và HTTP giữ nguyên.
+**Hiện tại, 21/12/2026.** Giữ `note_crdt_update` với `crdt_state_b64` là update yrs v1. Có `base_vector_b64` khi chỉ gửi chênh lệch, thiếu trường này ở snapshot cũ. Client mới kiểm tra đủ các clock cơ sở và từ chối commit trang nếu còn phụ thuộc chưa giải quyết. Khi hai bên sửa văn bản, dựng nội dung theo Y.Text của ID khối trong layout thắng. Chưa xử lý toàn bộ xung đột cấu trúc. Đã thử reader theo cấu trúc v1, chưa nghiệm thu bản phát hành cũ. Giao thức HTTP yêu cầu [epoch](backend.md#thế-hệ-dữ-liệu) ngay cả khi đọc payload v1.
 
 **P1 dự kiến.** Phiên bản payload mới phân biệt snapshot và update gia tăng. Đọc được lịch sử cũ, kiểm tra khả năng đọc của mọi thiết bị còn hiệu lực trước khi bật ghi mới theo tài khoản. Khi còn client cũ, tiếp tục ghi dạng cũ. Sau chuyển đổi, chặn client không tương thích trước khi tiến cursor. Update thiếu cơ sở phải tải lại cơ sở hoặc dừng trang. Giữ ID thao tác qua retry và kiểm tra áp dụng lặp, đảo thứ tự, hội tụ sau offline.
 

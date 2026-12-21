@@ -1,4 +1,5 @@
 name: Sync
 order:
+  - get-sync-status
   - push-deltas
   - pull-deltas

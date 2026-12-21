@@ -1,3 +1,6 @@
 name: Revoke Device
 method: DELETE
 url: '{{base_url}}/v1/devices/{{target_device_id}}'
+headers:
+  - name: X-Device-Id
+    value: '{{device_id}}'

@@ -10,6 +10,11 @@ import org.springframework.stereotype.Repository;
 public class SyncRepository {
     private final JdbcClient jdbc;
 
+    public long currentSequence(UUID userId) {
+        return jdbc.sql("SELECT last_sync_seq FROM users WHERE id=:userId")
+            .param("userId", userId).query(Long.class).single();
+    }
+
     public SyncRepository(JdbcClient jdbc) {
         this.jdbc = jdbc;
     }

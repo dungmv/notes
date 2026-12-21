@@ -13,6 +13,13 @@ public class BlobRepository {
         this.jdbc = jdbc;
     }
 
+    // Serialize promotion only for this user's blob, including the first insert.
+    public void lockBlob(UUID userId, String contentHash) {
+        jdbc.sql("SELECT pg_advisory_xact_lock(hashtextextended(:identity, 0))")
+            .param("identity", userId + "/" + contentHash)
+            .query((rs, i) -> true).single();
+    }
+
     public Optional<UserBlobRow> findUserBlob(UUID userId, String contentHash) {
         return jdbc.sql("""
             SELECT byte_size, storage_key, ciphertext_sha256
@@ -40,7 +47,9 @@ public class BlobRepository {
         jdbc.sql("""
             INSERT INTO user_blobs (user_id, content_hash, byte_size, storage_key, ciphertext_sha256, ref_count, created_at)
             VALUES (:userId, :contentHash, :byteSize, :storageKey, :ciphertextSha256, 1, :now)
-            ON CONFLICT (user_id, content_hash) DO NOTHING
+            ON CONFLICT (user_id, content_hash) DO UPDATE SET storage_key = EXCLUDED.storage_key
+            WHERE user_blobs.byte_size = EXCLUDED.byte_size
+              AND user_blobs.ciphertext_sha256 = EXCLUDED.ciphertext_sha256
             """)
             .param("userId", userId)
             .param("contentHash", contentHash)
@@ -85,7 +94,7 @@ public class BlobRepository {
         return jdbc.sql("""
             SELECT content_hash, byte_size, ciphertext_sha256, staging_key, final_key, expires_at, completed_at
             FROM blob_upload_tokens
-            WHERE token = :token AND user_id = :userId
+            WHERE token = :token AND user_id = :userId FOR UPDATE
             """)
             .param("token", token)
             .param("userId", userId)

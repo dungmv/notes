@@ -19,10 +19,12 @@ Phụ thuộc [006/11 · Đối soát sau phục hồi](task-011-restore-reconci
 
 ## Bằng chứng
 
+**Nghiệm thu lại 21/12/2026 sau P0.** Backend thật đạt live_backend và WinUI M3 6/6. Sau restore, thiết bị mới đọc được ảnh và nội dung. 100 lần sửa vẫn gửi 23.434.036 byte Base64, một snapshot ban đầu, replay 666,9 ms. Chưa chứng minh replay nhanh hơn. Reader v1 chỉ kiểm tra payload. Client cũ thiếu header epoch nhận 428 ở cấu hình mặc định.
+
 **21/12/2026 · Windows x64 · Rust Release**
 
 Hồi quy cuối đạt 5/5 test sync mặc định. Test reader v1 bỏ qua vector mới và áp update lên Doc. WinUI Debug x64 `--verify-m3` đạt 7/7 với HTTP loopback sau khi sửa kỳ vọng bootstrap từ ít nhất hai bản ghi thành đúng một cho một ghi chú không ảnh. Có thử mất mạng, lỗi HTTP, hai thiết bị và hoãn merge lúc mô phỏng composition. Benchmark cuối giữ mức 23.434.036 byte và replay 488,4 ms.
 
-- `cargo test --offline --locked --release -p notes-app --test sync --test editor --test offline` đạt 3 sync, 9 editor, 9 offline. Mock kiểm tra trang thiếu cơ sở, thứ tự sai, phát lặp, hai sửa độc lập, ảnh và recovery. Chưa kiểm chứng client cũ thực tế hoặc server thật. Không sửa endpoint hay Java.
+- `cargo test --offline --locked --release -p notes-app --test sync --test editor --test offline` đạt 3 sync, 9 editor, 9 offline. Mock kiểm tra trang thiếu cơ sở, thứ tự sai, phát lặp, hai sửa độc lập, ảnh và recovery. Ở lượt đầu chưa kiểm chứng client cũ thực tế hoặc server thật. Không sửa endpoint hay Java.
 - `cargo test --offline --locked --release -p notes-app --test sync measure_sync_edits -- --ignored --nocapture` dùng 100 lần chèn vào 130.000 byte, kho tạm và hai Rust client. Trước và sau lần lượt 46.767.564 và 23.434.036 byte Base64 của envelope, trung bình 467.675 và 234.340 byte/lần, không tính HTTP. Bootstrap ban đầu giảm từ hai bản ghi chứa snapshot xuống một. Pull toàn bộ vào kho mới 476,0 → 514,3 ms trong một lượt, chưa chứng minh giảm độ trễ.
-- Chưa đóng AC-13. Cần kiểm tra tương thích hai phiên bản thật, P0, hai desktop và xử lý layout còn chứa văn bản. Phần triển khai ở notes-app do notes-sync chỉ chuyển envelope.
+- Chưa đóng AC-13. Cần kiểm tra tương thích hai phiên bản thật, hai desktop và xử lý layout còn chứa văn bản. Phần triển khai ở notes-app do notes-sync chỉ chuyển envelope.

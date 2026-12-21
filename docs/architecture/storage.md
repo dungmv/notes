@@ -4,15 +4,13 @@
 
 ## Kho theo tài khoản
 
-**Hiện tại.** [Phiên sync](../../core/notes-app/src/sync.rs) giữ một cấu hình trong kho. Đăng xuất tắt sync nhưng giữ cursor và outbox.
+**Đã triển khai 21/12/2026.** [Phiên sync](../../core/notes-app/src/sync.rs) ràng buộc địa chỉ chuẩn hóa, user_id và device_id trong `sync_owner`. Hai client dùng gợi ý từ máy chủ và email để tìm thư mục. Quyền gắn phiên do core kiểm tra lại với kết quả xác thực. Giữ nguyên kho đầu tiên, kho khác có DB, FTS, blob, khóa OS và worker riêng dưới `profiles`. Đổi con trỏ active bằng thay file nguyên tử sau khi xác thực kho đích.
 
-**P0 dự kiến.** Mỗi cặp địa chỉ dịch vụ chuẩn hóa (giữ cổng và đường dẫn gốc) và `user_id` bất biến ánh xạ tới một ID kho cục bộ. Tách DB, WAL, blob, FTS, cache, cursor, outbox và mục khóa hệ điều hành theo ID. Sau xác thực, kiểm tra chủ kho trước khi gắn phiên hoặc đưa dữ liệu vào outbox. Dừng worker cũ, flush, đóng handle và bỏ callback trễ của phiên cũ. Nếu lưu lỗi, giữ bản nháp và hoãn chuyển. Đăng xuất giữ dữ liệu và hàng đợi trong kho cũ.
-
-Kho cũ có chủ xác định được chuyển một lần, kiểm tra số ghi chú, blob và hàng đợi trước khi chuyển con trỏ kho. Có thể tiếp tục sau gián đoạn. Kho chưa từng sync chỉ nhập vào tài khoản khi người dùng chọn bật sync cho kho đó. Nếu thông tin chủ mâu thuẫn, giữ riêng dữ liệu cục bộ và dừng gửi. Giữ giới hạn Locked Notes theo TD-003.
+Kho cũ nâng cấp tại chỗ trong giao dịch, không di chuyển DB và blob. Nếu thông tin chủ mâu thuẫn, giữ dữ liệu cục bộ và dừng gửi. Đăng xuất ngừng kết nối, giữ cursor, tiếp tục xếp hàng sửa đổi trong kho đã liên kết. Kho cũ đã đăng xuất trước nâng cấp cần nạp trạng thái một lần khi chủ cũ quay lại. Giữ giới hạn Locked Notes theo TD-003.
 
 ## Lưu thay đổi gia tăng
 
-**Hiện tại, 21/12/2026.** [Đường lưu](../../core/notes-app/src/offline.rs) giữ snapshot đầy đủ tại SQLite. [Outbox](../../core/notes-app/src/sync.rs) chứa phần chênh lệch yrs v1 so với trạng thái trước commit, vector cơ sở và metadata ảnh mới. Bootstrap đầu tiên gửi một snapshot và gửi riêng manifest nếu có ảnh. Khi đăng nhập lại kho đã sync, vẫn phát đầy đủ để thiết bị khác nhận thay đổi lúc đăng xuất. Layout v1 chứa cả văn bản nên update vẫn tăng theo độ dài ghi chú.
+**Hiện tại, 21/12/2026.** [Đường lưu](../../core/notes-app/src/offline.rs) giữ snapshot đầy đủ tại SQLite. [Outbox](../../core/notes-app/src/sync.rs) chứa phần chênh lệch yrs v1 so với trạng thái trước commit, vector cơ sở và metadata ảnh mới. Bootstrap đầu tiên gửi một snapshot và gửi riêng manifest nếu có ảnh. Kho đã gắn chủ tiếp tục xếp thay đổi lúc đăng xuất vào outbox và gửi khi đăng nhập lại đúng chủ. Layout v1 chứa cả văn bản nên update vẫn tăng theo độ dài ghi chú.
 
 Sau pull thành công, mỗi lượt xét tối đa 16 update đã ACK tới cursor hiện tại. Core đối chiếu nội dung giải mã từ envelope với JSON từng byte trước khi thay JSON bằng `{}`. Giữ nguyên envelope, ID, phiên bản, biên nhận, tham chiếu blob và toàn bộ mục chờ. Khi thiếu bằng chứng hoặc sai khóa, bỏ qua mục đó. Giao dịch so lại dữ liệu trước khi ghi. Mở lại sau gián đoạn có thể xét lại từ đầu. Cơ chế này giảm dữ liệu trùng trong DB, chưa dọn log server hoặc envelope.
 

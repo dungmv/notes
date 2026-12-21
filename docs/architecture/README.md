@@ -4,7 +4,7 @@ Giao diện native xử lý thao tác nhập và hiển thị trên macOS và Wi
 
 ## Các quyết định sau rà soát
 
-Định hướng ngày 20/12/2026, chưa nghiệm thu. [Thứ tự triển khai P0–P3](../specs/006-device-sync/plan.md#thứ-tự-triển-khai) bao gồm cả editor và tìm kiếm.
+Ngày 21/12/2026 đã triển khai P0 và kiểm tra lại P1. Còn nghiệm thu trên hai desktop. [Thứ tự triển khai P0–P3](../specs/006-device-sync/plan.md#thứ-tự-triển-khai) bao gồm cả editor và tìm kiếm.
 
 | Ưu tiên | Quyết định dự kiến |
 | --- | --- |

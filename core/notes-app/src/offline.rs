@@ -1315,7 +1315,10 @@ fn migrate(db: &mut Connection) -> Result<(), OfflineError> {
     )?;
     // Upgrade in place. An unbound store with sync history must not be adopted.
     tx.execute_batch(
-        "CREATE TABLE IF NOT EXISTS sync_owner(
+        "CREATE TABLE IF NOT EXISTS sync_history(
+            op TEXT PRIMARY KEY, server_seq INTEGER NOT NULL, remote BLOB
+         );
+         CREATE TABLE IF NOT EXISTS sync_owner(
             id INTEGER PRIMARY KEY CHECK(id=1), server TEXT NOT NULL, user_id TEXT NOT NULL,
             device_id TEXT NOT NULL, needs_seed INTEGER NOT NULL, epoch TEXT
          );

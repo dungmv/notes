@@ -1,3 +1,6 @@
 name: Get Key Bundle
 method: GET
 url: '{{base_url}}/v1/keys/bundle'
+headers:
+  - name: X-Device-Id
+    value: '{{device_id}}'

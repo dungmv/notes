@@ -23,6 +23,6 @@
 ## Trạng thái thực thi (2026-11-28)
 
 - Hoàn thành: pg_dump custom-format 40KB; restore drill vào DB test khớp users=3/sync_deltas=13/devices=7; backup MinIO (volume data 8 object metadata bucket notes-blobs); runbook ghi vào [06 §5](../../architecture/backend.md#5-vận-hành-bảo-mật--mở-rộng); số đo TD-002 và quyết định hoãn compaction có bằng chứng.
-- Còn lại: khôi phục trên môi trường sạch hoàn toàn (dựng compose mới từ backup — còn phụ thuộc hạ tầng demo) và ca client đồng bộ tiếp sau phục hồi.
+- Ngày 21/12/2026 đã dựng PostgreSQL và RustFS sạch, chạy tiếp đồng bộ sau restore trong [AC-11](task-011-restore-reconcile.md#bằng-chứng) và [AC-12](task-012-blob-integrity.md#bằng-chứng).
 
 [Đặc tả · AC-09](spec.md#tiêu-chí-nghiệm-thu) · [Kế hoạch](plan.md)

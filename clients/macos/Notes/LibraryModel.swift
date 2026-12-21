@@ -1,4 +1,5 @@
 import AppKit
+import CryptoKit
 import LocalAuthentication
 import NotesCore
 import SwiftUI
@@ -112,8 +113,9 @@ final class LibraryModel: ObservableObject {
     @Published var linkQuery: String?
     @Published var activeField: Field?
 
-    let root: URL
-    private let keychain: LibraryKeychain
+    private let baseRoot: URL
+    private(set) var root: URL
+    private var keychain: LibraryKeychain
     private var session: DesktopSession?
     private(set) var revision: UInt64 = 0
     private var pendingSave: (@MainActor () throws -> Void)?
@@ -148,8 +150,15 @@ final class LibraryModel: ObservableObject {
     }
 
     init(root: URL, session: DesktopSession? = nil) {
-        self.root = root
-        keychain = LibraryKeychain(root: root)
+        baseRoot = root
+        let profiles = root.appendingPathComponent("profiles")
+        let active = try? String(contentsOf: profiles.appendingPathComponent("active"), encoding: .utf8)
+        let selected: URL
+        if session == nil, let active, active.count == 64, active.allSatisfy({ $0.isHexDigit }) {
+            selected = profiles.appendingPathComponent(active)
+        } else { selected = root }
+        self.root = selected
+        keychain = LibraryKeychain(root: selected)
         self.session = session
     }
 
@@ -639,28 +648,79 @@ final class LibraryModel: ObservableObject {
     func authenticate(_ operation: String, server: String, email: String, passphrase: String, recovery: String) {
         let server = server.trimmingCharacters(in: .whitespacesAndNewlines)
         let email = email.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let info = syncInfo, !info.user_id.isEmpty,
-           (info.email.caseInsensitiveCompare(email) != .orderedSame
-             || info.server_url.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-                != server.trimmingCharacters(in: CharacterSet(charactersIn: "/"))) {
-            message = "Kho này đã liên kết với một tài khoản và máy chủ. Hãy mở kho riêng để dùng tài khoản khác."
-            return
-        }
-        if let locked: LockInfo = try? call("lock_status"), !locked.locked_note_ids.isEmpty {
-            message = "Kho còn ghi chú khóa. Bỏ bảo vệ các ghi chú trước khi bật đồng bộ."
-            return
-        }
+        guard !busy, !pending, !isUnlocked, activeCanvas?.hasMarkedText() != true else { return }
         var fields = ["server_url": server, "email": email, "device_name": Host.current().localizedName ?? "Mac",
                       "platform": "macos"]
         if operation == "sync_recover" {
             fields["recovery_key"] = recovery
             fields["new_passphrase"] = passphrase
         } else { fields["passphrase"] = passphrase }
+        if let info = syncInfo, !info.user_id.isEmpty {
+            let old = profileHint(info.server_url, info.email)
+            let next = profileHint(server, email)
+            if old != next {
+                switchProfile(old: old, next: next, operation: operation, fields: fields)
+                return
+            }
+        }
+        if let locked: LockInfo = try? call("lock_status"), !locked.locked_note_ids.isEmpty {
+            message = "Kho còn ghi chú khóa. Bỏ bảo vệ các ghi chú trước khi bật đồng bộ."
+            return
+        }
         syncAction(operation, fields: fields, persist: false) { (auth: SyncAuth) in
             self.credentials = SyncCredentials(amk_b64: auth.amk_b64, refresh_token: auth.refresh_token)
             self.recoveryKey = auth.recovery_key
             try self.persistSyncToken(force: true)
             self.scheduleSync(after: 0.5)
+        }
+    }
+
+    private func profileHint(_ server: String, _ email: String) -> String {
+        let hint = server.trimmingCharacters(in: CharacterSet(charactersIn: "/")) + "\n" + email.lowercased()
+        return SHA256.hash(data: Data(hint.utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+
+    private func switchProfile(old: String, next: String, operation: String, fields: [String: String]) {
+        busy = true
+        syncScheduled?.cancel()
+        Task {
+            defer { busy = false }
+            do {
+                let profiles = baseRoot.appendingPathComponent("profiles")
+                try FileManager.default.createDirectory(at: profiles, withIntermediateDirectories: true)
+                let original = profiles.appendingPathComponent("original")
+                if root == baseRoot { try old.write(to: original, atomically: true, encoding: .utf8) }
+                let first = try String(contentsOf: original, encoding: .utf8)
+                let target = first == next ? baseRoot : profiles.appendingPathComponent(next)
+                let keys = LibraryKeychain(root: target)
+                let candidate = try DesktopSession.open(path: target.path, key: keys.databaseKey())
+                let auth: SyncAuth = try await Task.detached {
+                    try request(candidate, operation, fields) as SyncAuth
+                }.value
+                let saved = SyncCredentials(amk_b64: auth.amk_b64, refresh_token: auth.refresh_token)
+                try keys.save(JSONEncoder().encode(saved), as: "sync")
+                try (first == next ? "original" : next).write(to: profiles.appendingPathComponent("active"),
+                                                               atomically: true, encoding: .utf8)
+                editorEpoch = UUID()
+                activeCanvas = nil
+                imageCache.removeAll()
+                undoSelections.removeAll()
+                redoSelections.removeAll()
+                note = nil; blocks = []; notes = []; folders = []; tags = []; devices = []
+                revision = 0; selectedTags = []; folderID = "all"; query = ""
+                activeField = nil; focus = nil; restoredSelection = nil; linkQuery = nil
+                lockHint = nil; syncError = nil; syncInfo = nil
+                root = target
+                keychain = keys
+                session = candidate
+                credentials = saved
+                recoveryKey = auth.recovery_key
+                busy = false
+                syncInfo = try call("sync_status")
+                checklistSort = try call("checklist_sort")
+                try refresh()
+                scheduleSync(after: 0.5)
+            } catch { message = error.localizedDescription }
         }
     }
 

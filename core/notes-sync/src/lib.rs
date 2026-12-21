@@ -98,6 +98,19 @@ pub struct PulledDeltaDto {
     pub created_at: i64,
 }
 
+impl From<PulledDeltaDto> for PushDeltaDto {
+    fn from(row: PulledDeltaDto) -> Self {
+        Self {
+            client_op_id: row.client_op_id,
+            entity_type: row.entity_type,
+            entity_id: row.entity_id,
+            crypto_version: row.crypto_version,
+            key_version: row.key_version,
+            encrypted_payload_b64: row.encrypted_payload_b64,
+        }
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct PullSyncResponse {
     pub deltas: Vec<PulledDeltaDto>,
@@ -162,7 +175,14 @@ pub struct RecoverPayload {
     pub platform: String,
 }
 
+#[derive(Debug, Deserialize)]
+pub struct ServerStatus {
+    pub sync_epoch: Uuid,
+    pub last_sync_seq: i64,
+}
+
 pub trait SyncTransport: Send + Sync {
+    fn sync_status(&self, token: &str, device: Uuid) -> Result<ServerStatus, SyncTransportError>;
     fn health(&self) -> Result<(), SyncTransportError>;
     fn get_salt(&self, email: &str) -> Result<SaltResponse, SyncTransportError>;
     fn register(&self, payload: &RegisterPayload) -> Result<AuthResponse, SyncTransportError>;
@@ -227,6 +247,7 @@ pub trait SyncTransport: Send + Sync {
 pub struct HttpSyncTransport {
     base_url: String,
     agent: ureq::Agent,
+    epoch: std::sync::OnceLock<String>,
 }
 
 impl HttpSyncTransport {
@@ -238,7 +259,20 @@ impl HttpSyncTransport {
         Self {
             base_url: base_url.trim_end_matches('/').to_string(),
             agent,
+            epoch: Default::default(),
         }
+    }
+
+    fn generation(&self) -> Result<&str, SyncTransportError> {
+        self.epoch.get().map(String::as_str)
+            .ok_or_else(|| SyncTransportError::InvalidResponse("Missing sync epoch".into()))
+    }
+
+    fn verify_epoch(&self, resp: &ureq::Response) -> Result<(), SyncTransportError> {
+        if resp.header("X-Sync-Epoch") != Some(self.generation()?) {
+            return Err(SyncTransportError::Conflict("sync_epoch_mismatch".into()));
+        }
+        Ok(())
     }
 
     fn url(&self, path: &str) -> String {
@@ -380,6 +414,21 @@ impl SyncTransport for HttpSyncTransport {
         Ok(())
     }
 
+    fn sync_status(&self, token: &str, device: Uuid) -> Result<ServerStatus, SyncTransportError> {
+        let resp = self.agent.get(&self.url("/v1/sync/status"))
+            .set("Authorization", &format!("Bearer {token}"))
+            .set("X-Device-Id", &device.to_string())
+            .call().map_err(Self::map_err)?;
+        let header = resp.header("X-Sync-Epoch").map(str::to_owned);
+        let status: ServerStatus = Self::read_json(resp)?;
+        let epoch = status.sync_epoch.to_string();
+        if status.last_sync_seq < 0 || header.as_ref() != Some(&epoch)
+            || self.epoch.get_or_init(|| epoch.clone()) != &epoch {
+            return Err(SyncTransportError::Conflict("sync_epoch_mismatch".into()));
+        }
+        Ok(status)
+    }
+
     fn push(
         &self,
         access_token: &str,
@@ -390,9 +439,11 @@ impl SyncTransport for HttpSyncTransport {
             .agent
             .post(&self.url("/v1/sync/push"))
             .set("Authorization", &format!("Bearer {access_token}"))
+            .set("X-Sync-Epoch", self.generation()?)
             .set("X-Device-Id", &device_id.to_string())
             .send_json(serde_json::json!({ "deltas": deltas }))
             .map_err(Self::map_err)?;
+        self.verify_epoch(&resp)?;
         Self::read_json(resp)
     }
 
@@ -407,11 +458,13 @@ impl SyncTransport for HttpSyncTransport {
             .agent
             .get(&self.url("/v1/sync/pull"))
             .set("Authorization", &format!("Bearer {access_token}"))
+            .set("X-Sync-Epoch", self.generation()?)
             .set("X-Device-Id", &device_id.to_string())
             .query("since_seq", &since_seq.to_string())
             .query("limit", &limit.to_string())
             .call()
             .map_err(Self::map_err)?;
+        self.verify_epoch(&resp)?;
         Self::read_json(resp)
     }
 
@@ -427,6 +480,7 @@ impl SyncTransport for HttpSyncTransport {
             .agent
             .post(&self.url("/v1/blobs/presign-upload"))
             .set("Authorization", &format!("Bearer {access_token}"))
+            .set("X-Sync-Epoch", self.generation()?)
             .set("X-Device-Id", &device_id.to_string())
             .send_json(serde_json::json!({
                 "content_hash": content_hash,
@@ -434,12 +488,21 @@ impl SyncTransport for HttpSyncTransport {
                 "ciphertext_sha256": ciphertext_sha256,
             }))
             .map_err(Self::map_err)?;
+        self.verify_epoch(&resp)?;
         Self::read_json(resp)
     }
 
     fn upload_presigned(&self, upload_url: &str, bytes: &[u8]) -> Result<(), SyncTransportError> {
-        self.agent
-            .put(upload_url)
+        use base64::{Engine as _, engine::general_purpose::STANDARD};
+        use sha2::{Digest, Sha256};
+        let url = url::Url::parse(upload_url)
+            .map_err(|e| SyncTransportError::InvalidResponse(e.to_string()))?;
+        let mut put = self.agent.put(upload_url);
+        if url.query_pairs().any(|(k, v)| k.eq_ignore_ascii_case("X-Amz-SignedHeaders")
+            && v.split(';').any(|header| header.eq_ignore_ascii_case("x-amz-checksum-sha256"))) {
+            put = put.set("x-amz-checksum-sha256", &STANDARD.encode(Sha256::digest(bytes)));
+        }
+        put
             .send_bytes(bytes)
             .map_err(Self::map_err)?;
         Ok(())
@@ -451,13 +514,14 @@ impl SyncTransport for HttpSyncTransport {
         device_id: Uuid,
         upload_token: &str,
     ) -> Result<(), SyncTransportError> {
-        self.agent
+        let resp = self.agent
             .post(&self.url("/v1/blobs/complete-upload"))
             .set("Authorization", &format!("Bearer {access_token}"))
+            .set("X-Sync-Epoch", self.generation()?)
             .set("X-Device-Id", &device_id.to_string())
             .send_json(serde_json::json!({ "upload_token": upload_token }))
             .map_err(Self::map_err)?;
-        Ok(())
+        self.verify_epoch(&resp)
     }
 
     fn presign_download(
@@ -470,10 +534,12 @@ impl SyncTransport for HttpSyncTransport {
             .agent
             .get(&self.url("/v1/blobs/presign-download"))
             .set("Authorization", &format!("Bearer {access_token}"))
+            .set("X-Sync-Epoch", self.generation()?)
             .set("X-Device-Id", &device_id.to_string())
             .query("hash", content_hash)
             .call()
             .map_err(Self::map_err)?;
+        self.verify_epoch(&resp)?;
         Self::read_json(resp)
     }
 

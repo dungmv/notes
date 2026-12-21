@@ -400,6 +400,7 @@ public sealed partial class MainPage
         var panel = new StackPanel { Spacing = 8, Children = { modeBox, serverBox, emailBox, passBox, recoveryBox, errorText } };
         var dialog = Dialog("Đồng bộ E2EE", panel, "Tiếp tục");
         string? pendingRecoveryKey = null;
+        string? switchRoot = null;
         dialog.Closing += async (_, args) =>
         {
             if (args.Result != ContentDialogResult.Primary) return;
@@ -413,10 +414,22 @@ public sealed partial class MainPage
                 if (string.IsNullOrEmpty(server) || string.IsNullOrEmpty(email) || string.IsNullOrEmpty(pass))
                     throw new InvalidOperationException("Vui lòng nhập đầy đủ máy chủ, email và mật khẩu.");
 
+                if (!TryCloseEditor() || syncInFlight)
+                    throw new InvalidOperationException("Hãy lưu và đợi đồng bộ hoàn tất.");
+                var target = AccountStores.Select(syncStatus, server, email);
+                var changing = target != dataRoot;
+                if (changing && ((App)Application.Current).QuickNoteOpen)
+                    throw new InvalidOperationException("Hãy đóng Ghi chú nhanh trước khi đổi kho.");
+                using var candidate = changing
+                    ? await Task.Run(async () => OfflineSession.Open(target, await LocalDbKeyStore.LoadOrCreateAsync(target)))
+                    : null;
+                Task<AuthSuccessDto> Authenticate(WireObject request) => candidate is null
+                    ? CallSyncAsync<AuthSuccessDto>(request)
+                    : Task.Run(() => candidate.Call<AuthSuccessDto>(request));
                 var deviceName = Environment.MachineName;
                 AuthSuccessDto auth = modeBox.SelectedIndex switch
                 {
-                    1 => await CallSyncAsync<AuthSuccessDto>(new WireObject
+                    1 => await Authenticate(new WireObject
                     {
                         ["type"] = "sync_register",
                         ["server_url"] = server,
@@ -425,7 +438,7 @@ public sealed partial class MainPage
                         ["device_name"] = deviceName,
                         ["platform"] = "windows"
                     }),
-                    2 => await CallSyncAsync<AuthSuccessDto>(new WireObject
+                    2 => await Authenticate(new WireObject
                     {
                         ["type"] = "sync_recover",
                         ["server_url"] = server,
@@ -435,7 +448,7 @@ public sealed partial class MainPage
                         ["device_name"] = deviceName,
                         ["platform"] = "windows"
                     }),
-                    _ => await CallSyncAsync<AuthSuccessDto>(new WireObject
+                    _ => await Authenticate(new WireObject
                     {
                         ["type"] = "sync_login",
                         ["server_url"] = server,
@@ -446,7 +459,13 @@ public sealed partial class MainPage
                     }),
                 };
 
-                await SecureKeyStore.SaveAsync(dataRoot!, auth.AmkB64, auth.RefreshToken);
+                await SecureKeyStore.SaveAsync(target, auth.AmkB64, auth.RefreshToken);
+                if (changing)
+                {
+                    pendingRecoveryKey = auth.RecoveryKey;
+                    switchRoot = target;
+                    return;
+                }
                 syncStatus = auth.Status;
                 syncFailure = null;
                 pendingRecoveryKey = auth.RecoveryKey;
@@ -468,6 +487,16 @@ public sealed partial class MainPage
         {
             if (!string.IsNullOrEmpty(pendingRecoveryKey))
                 await ShowRecoveryKeyDialog(pendingRecoveryKey);
+            if (switchRoot is not null)
+            {
+                if (!IsLoaded || offline is null || !TryCloseEditor()) return;
+                var frame = Frame;
+                AccountStores.Activate(switchRoot);
+                DataRootStatic = null;
+                frame.Navigate(typeof(MainPage));
+                frame.BackStack.Clear();
+                return;
+            }
             _ = TriggerSyncAsync();
         }
     }
@@ -749,6 +778,10 @@ public sealed partial class MainPage
                                     devicesMap[target] = (d.Name, d.Platform, 999L);
                                 status = 204;
                             }
+                            else if (path == "/v1/sync/status")
+                            {
+                                respObj = new { sync_epoch = Guid.Empty, last_sync_seq = deltas.Count };
+                            }
                             else if (path == "/v1/sync/push")
                             {
                                 var devId = ctx.Request.Headers["X-Device-Id"]!;
@@ -784,6 +817,7 @@ public sealed partial class MainPage
                             }
 
                             ctx.Response.StatusCode = status;
+                            ctx.Response.Headers["X-Sync-Epoch"] = Guid.Empty.ToString();
                             if (respObj is not null)
                             {
                                 var jsonBytes = System.Text.Encoding.UTF8.GetBytes(System.Text.Json.JsonSerializer.Serialize(respObj));

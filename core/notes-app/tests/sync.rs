@@ -13,6 +13,188 @@ use tempfile::tempdir;
 use uuid::Uuid;
 
 #[test]
+fn restore_after_first_ack_before_first_cursor() {
+    let server = Arc::new(MockTransport::new());
+    let dir = tempdir().unwrap();
+    let mut store = Store::open(dir.path()).unwrap();
+    let mut client = SyncClient::with_transport(server.clone());
+    client.register(&mut store, "https://mock.local", "ack@example.com", "pass-123", "A", "windows").unwrap();
+    store.create_note("inbox").unwrap();
+    server.state.lock().unwrap().tamper_next_pull = true;
+    assert!(client.sync_now(&mut store).is_err());
+    assert_eq!(client.status(&store).unwrap().last_server_cursor, 0);
+    let op = {
+        let mut state = server.state.lock().unwrap();
+        state.epoch = Uuid::now_v7();
+        state.deltas.pop().unwrap().client_op_id
+    };
+    drop(store);
+    let mut store = Store::open(dir.path()).unwrap();
+    client.sync_now(&mut store).unwrap();
+    assert_eq!(client.status(&store).unwrap().last_server_cursor, 1);
+    assert_eq!(server.state.lock().unwrap().deltas[0].client_op_id, op);
+}
+
+#[test]
+fn restored_generation_replays_archived_ops_before_pending_writes() {
+    let server = Arc::new(MockTransport::new());
+    let a = tempdir().unwrap();
+    let b = tempdir().unwrap();
+    let mut first = Store::open(a.path()).unwrap();
+    let mut peer = Store::open(b.path()).unwrap();
+    let mut writer = SyncClient::with_transport(server.clone());
+    let mut reader = SyncClient::with_transport(server.clone());
+    let url = "https://mock.local";
+    writer.register(&mut first, url, "restore@example.com", "pass-123", "A", "windows").unwrap();
+    reader.login(&mut peer, url, "restore@example.com", "pass-123", "B", "macos").unwrap();
+    let id = first.create_note("inbox").unwrap();
+    for i in 0..799 { first.set_pinned(&id, i % 2 == 0).unwrap(); }
+    writer.sync_now(&mut first).unwrap();
+    let backup = server.state.lock().unwrap().deltas.clone();
+    assert_eq!(backup.len(), 800);
+    let mut note = first.open_note(&id).unwrap();
+    insert_text(&mut first, &mut note, "at 801".into());
+    for i in 0..199 { first.set_pinned(&id, i % 2 != 0).unwrap(); }
+    writer.sync_now(&mut first).unwrap();
+    reader.sync_now(&mut peer).unwrap();
+    assert_eq!(reader.status(&peer).unwrap().last_server_cursor, 1000);
+    let mut edit = peer.open_note(&id).unwrap();
+    insert_text(&mut peer, &mut edit, "offline ".into());
+    {
+        let mut db = server.state.lock().unwrap();
+        db.deltas = backup.clone();
+        db.epoch = Uuid::now_v7();
+        db.tamper_next_pull = true;
+    }
+    assert!(reader.sync_now(&mut peer).is_err());
+    assert_eq!(reader.status(&peer).unwrap().last_server_cursor, 1000);
+    assert_eq!(server.state.lock().unwrap().deltas.len(), 800);
+    drop(peer);
+    let mut peer = Store::open(b.path()).unwrap();
+    reader.sync_now(&mut peer).unwrap();
+    assert_eq!(reader.status(&peer).unwrap().last_server_cursor, 1001);
+    writer.sync_now(&mut first).unwrap();
+    assert_eq!(first.open_note(&id).unwrap().snapshot(), edit.snapshot());
+    // A replacement generation reuses all seq numbers with unrelated operations.
+    for i in 0..202 { first.set_pinned(&id, i % 2 == 0).unwrap(); }
+    writer.sync_now(&mut first).unwrap();
+    let mut replacement = backup;
+    for mut row in server.state.lock().unwrap().deltas[1001..].iter().cloned() {
+        row.server_seq = replacement.len() as i64 + 1;
+        replacement.push(row);
+    }
+    {
+        let mut db = server.state.lock().unwrap();
+        db.epoch = Uuid::now_v7();
+        db.deltas = replacement;
+    }
+    reader.sync_now(&mut peer).unwrap();
+    assert_eq!(server.state.lock().unwrap().deltas.len(), 1203);
+    assert_eq!(reader.sync_now(&mut peer).unwrap().pulled, 0);
+}
+
+#[test]
+#[ignore = "requires an isolated backend and external restore coordinator"]
+fn live_restore_drill() {
+    let signal = std::path::PathBuf::from(std::env::var("NOTES_DRILL_DIR").unwrap());
+    let url = "http://127.0.0.1:28080";
+    let wait = |step: &str| {
+        std::fs::write(signal.join(step), b"ready").unwrap();
+        for _ in 0..600 {
+            if signal.join(format!("{step}.done")).exists() { return; }
+            std::thread::sleep(std::time::Duration::from_millis(500));
+        }
+        panic!("coordinator timeout {step}");
+    };
+    let a = tempdir().unwrap();
+    let b = tempdir().unwrap();
+    let mut first = Store::open(a.path()).unwrap();
+    let mut peer = Store::open(b.path()).unwrap();
+    let mut writer = SyncClient::new();
+    let mut reader = SyncClient::new();
+    let email = format!("drill-{}@example.com", Uuid::now_v7());
+    writer.register(&mut first, url, &email, "pass-123", "A", "windows").unwrap();
+    reader.login(&mut peer, url, &email, "pass-123", "B", "windows").unwrap();
+    let id = first.create_note("inbox").unwrap();
+    writer.sync_now(&mut first).unwrap();
+    reader.sync_now(&mut peer).unwrap();
+    let mut note = first.open_note(&id).unwrap();
+    insert_text(&mut first, &mut note, "before backup".into());
+    let block = note.snapshot().blocks[0].id.clone();
+    let rev = note.snapshot().revision;
+    first.paste_image(&mut note, rev, block, 0, 0, TINY_PNG).unwrap();
+    writer.sync_now(&mut first).unwrap();
+    reader.sync_now(&mut peer).unwrap();
+    wait("backup");
+    insert_text(&mut first, &mut note, "after backup".into());
+    first.set_pinned(&id, true).unwrap();
+    let deleted = first.create_note("inbox").unwrap();
+    first.set_deleted(&deleted, true).unwrap();
+    writer.sync_now(&mut first).unwrap();
+    writer.compact_acked_updates(&mut first).unwrap();
+    reader.sync_now(&mut peer).unwrap();
+    let expected = reader.status(&peer).unwrap().last_server_cursor;
+    wait("restore");
+    drop(peer);
+    let mut peer = Store::open(b.path()).unwrap();
+    reader.sync_now(&mut peer).unwrap();
+    assert_eq!(reader.status(&peer).unwrap().last_server_cursor, expected);
+    writer.sync_now(&mut first).unwrap();
+    let c = tempdir().unwrap();
+    let mut fresh = Store::open(c.path()).unwrap();
+    let mut newcomer = SyncClient::new();
+    newcomer.login(&mut fresh, url, &email, "pass-123", "C", "windows").unwrap();
+    newcomer.sync_now(&mut fresh).unwrap();
+    let restored = fresh.open_note(&id).unwrap();
+    assert_eq!(restored.snapshot(), note.snapshot());
+    assert_eq!(serde_json::to_value(fresh.note(&id).unwrap()).unwrap()["pinned"], true);
+    assert_eq!(serde_json::to_value(fresh.note(&deleted).unwrap()).unwrap()["deleted"], true);
+    let image = restored.snapshot().blocks.iter().find_map(|b| match &b.kind {
+        notes_app::editor::BlockKind::Image { attachment_id } => Some(attachment_id),
+        _ => None,
+    }).unwrap();
+    assert_eq!(std::fs::read(fresh.image_path(&restored, image).unwrap()).unwrap(), TINY_PNG);
+    assert_eq!(newcomer.sync_now(&mut fresh).unwrap().pulled, 0);
+}
+
+
+#[test]
+fn profile_binding_survives_logout_migration_and_late_workers() {
+    let transport = Arc::new(MockTransport::new());
+    let a = tempdir().unwrap();
+    let b = tempdir().unwrap();
+    let mut first = Store::open(a.path()).unwrap();
+    let mut second = Store::open(b.path()).unwrap();
+    let mut client = SyncClient::with_transport(transport.clone());
+    let mut other = SyncClient::with_transport(transport.clone());
+    let server = "https://mock.local/accounts";
+    let email = "a@example.com";
+    let id = first.create_note("inbox").unwrap();
+    client.register(&mut first, server, email, "pass-123", "A", "windows").unwrap();
+    client.sync_now(&mut first).unwrap();
+    let mut note = first.open_note(&id).unwrap();
+    insert_text(&mut first, &mut note, "private A".into());
+    client.clear_session(&mut first).unwrap();
+    insert_text(&mut first, &mut note, "offline ".into());
+    assert!(matches!(client.login(&mut first, server, "b@example.com", "pass-123", "B", "windows"), Err(SyncError::WrongStore)));
+    assert!(matches!(client.login(&mut first, "https://mock.local/other", email, "pass-123", "B", "windows"), Err(SyncError::WrongStore)));
+    other.register(&mut second, server, "b@example.com", "pass-123", "B", "windows").unwrap();
+    assert!(second.note(&id).is_err());
+    assert_eq!(other.status(&second).unwrap().pending_outbox_count, 0);
+    drop(first);
+    let mut first = Store::open(a.path()).unwrap();
+    client.login(&mut first, "https://MOCK.local:443/accounts/", email, "pass-123", "A", "windows").unwrap();
+    assert_eq!(client.status(&first).unwrap().pending_outbox_count, 2);
+    assert!(matches!(other.sync_now(&mut first), Err(SyncError::WrongStore)));
+    assert_eq!(client.sync_now(&mut first).unwrap().pushed, 2);
+    assert_eq!(client.sync_now(&mut first).unwrap().pushed, 0);
+    let db = rusqlite::Connection::open(a.path().join("notes.sqlite3")).unwrap();
+    db.execute("UPDATE sync_config SET user_id=?1", [Uuid::now_v7().to_string()]).unwrap();
+    assert!(matches!(client.sync_now(&mut first), Err(SyncError::WrongStore)));
+}
+
+
+#[test]
 fn attachment_bootstrap_and_undo_survive_outbox_cleanup() {
     let server = Arc::new(MockTransport::new());
     let a = tempdir().unwrap();
@@ -28,9 +210,13 @@ fn attachment_bootstrap_and_undo_survive_outbox_cleanup() {
     }).unwrap();
     let mut writer = SyncClient::with_transport(server.clone());
     writer.register(&mut store, "https://mock.local", "image@example.com", "pass-123", "A", "windows").unwrap();
+    server.state.lock().unwrap().reject_upload = true;
+    assert!(writer.sync_now(&mut store).is_err());
+    assert!(server.state.lock().unwrap().deltas.is_empty());
+    assert_eq!(writer.status(&store).unwrap().pending_outbox_count, 2);
     writer.sync_now(&mut store).unwrap();
     let mut peer = Store::open(b.path()).unwrap();
-    let mut reader = SyncClient::with_transport(server);
+    let mut reader = SyncClient::with_transport(server.clone());
     reader.login(&mut peer, "https://mock.local", "image@example.com", "pass-123", "B", "macos").unwrap();
     reader.sync_now(&mut peer).unwrap();
     let copy = peer.open_note(&id).unwrap();
@@ -43,6 +229,19 @@ fn attachment_bootstrap_and_undo_survive_outbox_cleanup() {
     reader.sync_now(&mut peer).unwrap();
     assert_eq!(peer.open_note(&id).unwrap().snapshot(), note.snapshot());
     assert_eq!(std::fs::read(store.image_path(&note, &image).unwrap()).unwrap(), TINY_PNG);
+    let cursor = writer.status(&store).unwrap().last_server_cursor;
+    let path = store.image_path(&note, &image).unwrap();
+    std::fs::remove_file(&path).unwrap();
+    {
+        let mut state = server.state.lock().unwrap();
+        state.epoch = Uuid::now_v7();
+        state.blobs.clear();
+    }
+    assert!(writer.sync_now(&mut store).is_err());
+    assert_eq!(writer.status(&store).unwrap().last_server_cursor, cursor);
+    reader.sync_now(&mut peer).unwrap();
+    writer.sync_now(&mut store).unwrap();
+    assert_eq!(std::fs::read(path).unwrap(), TINY_PNG);
 }
 
 #[test]
@@ -237,6 +436,8 @@ fn measure_sync_edits() {
 
 #[derive(Default)]
 struct ServerState {
+    epoch: Uuid,
+    reject_upload: bool,
     users: HashMap<String, MockUser>,
     devices: HashMap<Uuid, DeviceInfoDto>,
     deltas: Vec<PulledDeltaDto>,
@@ -277,6 +478,15 @@ impl MockTransport {
 }
 
 impl SyncTransport for MockTransport {
+    fn sync_status(&self, _: &str, device: Uuid) -> Result<notes_sync::ServerStatus, SyncTransportError> {
+        let state = self.state.lock().unwrap();
+        Self::require_active_device(&state, device)?;
+        Ok(notes_sync::ServerStatus {
+            sync_epoch: state.epoch,
+            last_sync_seq: state.deltas.len() as i64,
+        })
+    }
+
     fn health(&self) -> Result<(), SyncTransportError> {
         Ok(())
     }
@@ -613,6 +823,12 @@ impl SyncTransport for MockTransport {
         let mut s = self.state.lock().unwrap();
         Self::require_active_device(&s, device_id)?;
         let bytes = s.staging.remove(upload_token).unwrap();
+        if std::mem::take(&mut s.reject_upload) {
+            return Err(SyncTransportError::Http {
+                status: 422,
+                message: "blob_checksum_mismatch".into(),
+            });
+        }
         s.blobs.insert(upload_token.to_string(), bytes);
         Ok(())
     }

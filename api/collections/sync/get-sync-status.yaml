@@ -1,0 +1,6 @@
+name: Get Sync Status
+method: GET
+url: '{{base_url}}/v1/sync/status'
+headers:
+  - name: X-Device-Id
+    value: '{{device_id}}'

@@ -1,6 +1,6 @@
 # 006 · Task 010 · Tách kho khi đổi tài khoản
 
-**P0 · Chưa bắt đầu** · [AC-10](./spec.md#ac-10--tách-kho-khi-đổi-tài-khoản) · [Kế hoạch](./plan.md#kế-hoạch-bổ-sung) · [Thiết kế](../../architecture/storage.md#kho-theo-tài-khoản)
+**P0 · Đang thực hiện** · [AC-10](./spec.md#ac-10--tách-kho-khi-đổi-tài-khoản) · [Kế hoạch](./plan.md#kế-hoạch-bổ-sung) · [Thiết kế](../../architecture/storage.md#kho-theo-tài-khoản)
 
 ## Phạm vi và phụ thuộc
 
@@ -16,4 +16,8 @@ Bắt đầu từ kho cũ có dữ liệu và bản sao lưu riêng cho kiểm t
 
 ## Bằng chứng
 
-AC-10 chưa chạy. Ghi ngày, phiên bản, môi trường, dữ liệu, kết quả mong đợi và thực tế cùng liên kết báo cáo tại đây.
+**21/12/2026 · Windows x64 · Rust Release**
+
+- `cargo test --offline --locked --release -p notes-app --test sync` đạt 6 ca. Ca profile_binding kiểm tra đăng xuất khi còn mục chờ, sửa offline, đổi email, đổi đường dẫn máy chủ, mở lại kho, callback từ client khác, retry và metadata mâu thuẫn. A trở lại chỉ gửi hai thay đổi chưa ACK.
+- Windows x64 Debug build sạch, `--verify-m1` đạt 8/8 và `--verify-m3` loopback đạt 7/7. Cần thử chuyển kho thật và lỗi lúc chuyển trên hai desktop. Chưa có môi trường chạy macOS.
+- Di chuyển tại chỗ trong giao dịch mở kho, giữ nguyên đường dẫn kho đầu tiên. Kho khác có DB, blob và khóa riêng. Email chỉ tra thư mục, user_id và endpoint mới quyết định quyền gắn phiên.

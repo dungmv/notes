@@ -2,6 +2,10 @@ name: Push Deltas
 method: POST
 url: '{{base_url}}/v1/sync/push'
 headers:
+  - name: X-Device-Id
+    value: '{{device_id}}'
+  - name: X-Sync-Epoch
+    value: '{{sync_epoch}}'
   - name: Content-Type
     value: application/json
 body:

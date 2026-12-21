@@ -1,3 +1,6 @@
 name: List Devices
 method: GET
 url: '{{base_url}}/v1/devices'
+headers:
+  - name: X-Device-Id
+    value: '{{device_id}}'

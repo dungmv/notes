@@ -2,6 +2,10 @@ name: Complete Upload
 method: POST
 url: '{{base_url}}/v1/blobs/complete-upload'
 headers:
+  - name: X-Device-Id
+    value: '{{device_id}}'
+  - name: X-Sync-Epoch
+    value: '{{sync_epoch}}'
   - name: Content-Type
     value: application/json
 body:

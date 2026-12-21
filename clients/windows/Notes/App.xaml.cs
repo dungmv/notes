@@ -34,7 +34,10 @@ public partial class App : Application
         InitializeComponent();
     }
 
-    internal static string GetDataDirectory()
+    internal static string GetDataDirectory() => AccountStores.Active();
+    internal bool QuickNoteOpen => _quickNote is not null;
+
+    internal static string BaseDirectoryForNotes()
     {
         var args = Environment.GetCommandLineArgs();
         var index = Array.IndexOf(args, "--data-dir");

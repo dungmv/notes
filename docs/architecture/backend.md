@@ -4,13 +4,13 @@
 
 ## Thế hệ dữ liệu
 
-**P0 dự kiến.** Thêm `GET /v1/sync/status` có xác thực trả `sync_epoch` và `last_sync_seq` của tài khoản. Khi restore, ngừng nhận ghi, khôi phục DB và object, kiểm tra liên kết, sinh epoch mới dùng chung trên mọi replica kể cả khi số thứ tự không giảm, vô hiệu token upload cũ rồi mới mở dịch vụ.
+**Đã triển khai 21/12/2026.** `GET /v1/sync/status` yêu cầu Bearer và `X-Device-Id`, trả `sync_epoch` dùng chung cùng `last_sync_seq` của tài khoản. [Flyway V2](../../backend/src/main/resources/db/migration/V2__sync_epoch.sql) mặc định bắt buộc epoch. Cài client và server cùng đợt hoặc tạm đặt `require_header=false` khi nâng cấp trước lần phục hồi đầu. Client mới cần status. Client cũ thiếu header sẽ không đồng bộ được sau khi bắt buộc.
 
 Client gửi `X-Sync-Epoch` với push, pull, presign và complete. Kiểm tra trước xử lý, giữ cùng thế hệ tới commit. Trả 409 `sync_epoch_mismatch` khi lệch, 428 khi thiếu sau khi bật bắt buộc. Trả epoch để client loại phản hồi trễ. Triển khai status trước, nâng cấp client và đối chiếu mốc ban đầu trước khi bắt buộc header. Chặn client cũ sau restore. [Quy trình client](sync.md#phục-hồi-đồng-bộ).
 
 ## Kiểm tra blob
 
-**Hiện tại.** [BlobService](../../backend/src/main/java/com/notes/backend/features/blob/BlobService.java) chỉ so kích thước object. **P0 dự kiến theo §4.4.** Ký checksum nếu storage hỗ trợ. Kiểm tra SHA-256 của đúng phiên bản công bố bằng checksum do storage xác thực hoặc đọc stream từ bản sao riêng bất biến. Không dựa vào ETag hay metadata tự khai. Chỉ ghi nhận khi khớp cả kích thước và checksum. Nếu sai, loại bản tạm, trả 422 `blob_checksum_mismatch` và cho phép xin URL mới. Retry đồng thời chỉ công nhận một object hợp lệ. Kiểm tra object thực trước khi trả `exists` sau restore.
+**Đã triển khai 21/12/2026.** [BlobService](../../backend/src/main/java/com/notes/backend/features/blob/BlobService.java) nhận SHA-256 dạng hex thường, mặc định ký checksum. Client gửi digest Base64 theo signed headers. Với dịch vụ không hỗ trợ có thể đặt `S3_SIGN_CHECKSUM=false`. Trong cả hai chế độ, khóa token và cặp tài khoản–blob, sao chép object tạm tới khóa riêng, đọc stream chính bản sao đó để xác nhận độ dài và SHA-256 trước khi công bố qua PostgreSQL. Lỗi checksum trả 422 `blob_checksum_mismatch` nếu storage chưa từ chối ở PUT. Retry đồng thời chỉ công nhận một object hợp lệ. Kiểm tra object thực trước khi trả `exists` để có thể bù object mất sau restore.
 
 ## Giới hạn giao dịch
 
@@ -186,5 +186,6 @@ Phase 3 giữ log append-only. Trước khi hỗ trợ compaction, đặc tả c
 - **Sao lưu và khôi phục** (runbook kiểm chứng 2026-11-28 theo M4-W.7):
   - PostgreSQL: `docker exec backend-postgres-1 sh -c "pg_dump -U notes -d notes -Fc -f /tmp/notes.dump"` rồi `docker cp` ra ngoài. Khôi phục kiểm chứng: `createdb` một DB thử + `pg_restore` + đối chiếu số dòng `users`/`sync_deltas`/`devices` với DB gốc trước khi thay DB chính. Khôi phục môi trường sạch: dựng container PostgreSQL mới với volume trống, chạy restore trước khi khởi động backend.
   - Object storage: chép toàn bộ volume data (`docker cp backend-minio-1:/data ./backup/minio-data` với rustfs/MinIO). Khôi phục: dựng container với volume trống, chép ngược dữ liệu trước khi backend khởi động (complete-upload yêu cầu bucket đã tồn tại).
-  - Chỉ bật backend khi PostgreSQL và object storage đều sẵn sàng. Diễn tập cũ chưa kiểm chứng client kết nối lại. Nếu backup lùi mốc, giữ dịch vụ cách ly đến khi đối soát được dữ liệu. Xem [quy trình dự kiến](#thế-hệ-dữ-liệu).
+  - Dừng ghi trên mọi replica khi chụp bản sao. Khi phục hồi, cách ly dịch vụ, phục hồi PostgreSQL và volume object, kiểm tra quyền đọc ghi của UID/GID chạy RustFS (10001/10001 trong lần thử). Áp dụng migration V2 nếu bản sao cũ hơn. Chạy `psql -v ON_ERROR_STOP=1 -d notes -f backend/ops/after-restore.sql` bằng tài khoản vận hành trên DB đã phục hồi. [Script](../../backend/ops/after-restore.sql) đổi epoch và hủy mọi token upload cũ kể cả khi số thứ tự không giảm. Đối chiếu epoch qua status rồi mới mở lại. Cho thiết bị còn bản sao đồng bộ trước, sau đó kiểm tra thiết bị mới, ID thao tác, dấu xóa và ảnh. Nếu thiếu nguồn, giữ bản sao cục bộ để bổ sung.
+  - [Diễn tập 21/12/2026](../specs/006-device-sync/task-011-restore-reconcile.md#bằng-chứng) đã dùng PostgreSQL 16 và RustFS mới, gồm [ca bucket trống](../specs/006-device-sync/task-012-blob-integrity.md#bằng-chứng).
   - Drill đã chạy: dump 40KB; sau restore khớp users=3, sync_deltas=13, devices=7; bucket `notes-blobs` còn nguyên 8 object metadata.

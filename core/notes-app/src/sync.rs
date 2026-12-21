@@ -22,10 +22,12 @@ use std::io::Cursor;
 use std::sync::Arc;
 use uuid::Uuid;
 use yrs::updates::decoder::Decode;
-use yrs::{Doc, Transact, Update};
+use yrs::{ReadTxn, StateVector, Transact, Update};
 
 #[derive(Debug, thiserror::Error)]
 pub enum SyncError {
+    #[error("Kho này thuộc tài khoản hoặc máy chủ khác. Hãy mở kho riêng.")]
+    WrongStore,
     #[error(transparent)]
     Offline(#[from] OfflineError),
     #[error(transparent)]
@@ -65,6 +67,8 @@ pub enum SyncPayload {
     NoteCrdtUpdate {
         id: String,
         crdt_state_b64: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        base_vector_b64: Option<String>,
         updated_at: i64,
         #[serde(default)]
         attachments: Vec<SyncAttachmentMeta>,
@@ -142,6 +146,8 @@ pub struct SyncClient {
     refresh_token: Option<String>,
     last_error: Option<String>,
     transport_override: Option<Arc<dyn SyncTransport>>,
+    owner: Option<(String, Uuid, Uuid)>,
+    cleanup_after: i64,
 }
 
 impl Default for SyncClient {
@@ -158,6 +164,8 @@ impl SyncClient {
             refresh_token: None,
             last_error: None,
             transport_override: None,
+            owner: None,
+            cleanup_after: 0,
         }
     }
 
@@ -168,6 +176,8 @@ impl SyncClient {
             refresh_token: None,
             last_error: None,
             transport_override: Some(transport),
+            owner: None,
+            cleanup_after: 0,
         }
     }
 
@@ -240,10 +250,15 @@ impl SyncClient {
         amk_b64: &str,
         refresh_token: &str,
     ) -> Result<SyncStatus, SyncError> {
+        let status = self.status(store)?;
+        let owner = checked_owner(store.db(), &status.server_url, &status.email)?
+            .ok_or(SyncError::WrongStore)?;
+        if !status.enabled { return Err(SyncError::NotAuthenticated); }
         let amk_bytes = B64
             .decode(amk_b64)
             .map_err(|e| SyncError::InvalidData(e.to_string()))?;
         let amk = AccountMasterKey::from_slice(&amk_bytes)?;
+        self.owner = Some(owner);
         self.amk = Some(amk);
         self.refresh_token = Some(refresh_token.to_string());
         self.access_token = None;
@@ -256,6 +271,7 @@ impl SyncClient {
     }
 
     pub fn clear_session(&mut self, store: &mut Store) -> Result<SyncStatus, SyncError> {
+        self.owner = None;
         self.amk = None;
         self.access_token = None;
         self.refresh_token = None;
@@ -276,6 +292,9 @@ impl SyncClient {
         device_name: &str,
         platform: &str,
     ) -> Result<AuthSuccess, SyncError> {
+        if checked_owner(store.db(), server_url, email)?.is_some() {
+            return Err(SyncError::WrongStore);
+        }
         let transport = self.transport(server_url)?;
         let device_id = read_device_id(store)?;
         let kdf_salt = random_salt32();
@@ -340,6 +359,7 @@ impl SyncClient {
         device_name: &str,
         platform: &str,
     ) -> Result<AuthSuccess, SyncError> {
+        checked_owner(store.db(), server_url, email)?;
         let transport = self.transport(server_url)?;
         let device_id = read_device_id(store)?;
         let salt_resp = transport.get_salt(email.trim())?;
@@ -443,6 +463,7 @@ impl SyncClient {
         device_name: &str,
         platform: &str,
     ) -> Result<AuthSuccess, SyncError> {
+        checked_owner(store.db(), server_url, email)?;
         let transport = self.transport(server_url)?;
         let device_id = read_device_id(store)?;
         let rk = decode_recovery_key(recovery_key_str)?;
@@ -546,6 +567,10 @@ impl SyncClient {
             .map_err(|e| SyncError::InvalidData(e.to_string()))?;
         let transport = self.transport(&status.server_url)?;
 
+        if self.owner != checked_owner(store.db(), &status.server_url, &status.email)? || self.owner.is_none() {
+            return Err(SyncError::WrongStore);
+        }
+
         // 1. Push pending outbox items
         let pushed = self.push_outbox(store, &transport, &amk, user_id, device_id, status.key_version)?;
 
@@ -638,7 +663,12 @@ impl SyncClient {
                 .map_err(OfflineError::from)?;
         }
 
+        // One bounded maintenance batch per successful sync, including idle syncs.
+        // Cleanup must not suppress already committed editor notifications.
         let updated_status = self.status(store)?;
+        if let Err(err) = self.compact_updates(store, 1) {
+            self.last_error = Some(err.to_string());
+        }
         Ok(SyncRunResult {
             pushed,
             pulled,
@@ -717,13 +747,20 @@ impl SyncClient {
                 transport.push(token, device_id, &deltas)
             })?;
 
+            // Never ACK an operation outside this batch, even for a malformed response.
+            let mut expected: HashSet<_> = deltas.iter().map(|d| d.client_op_id).collect();
+            if resp.receipts.is_empty() || resp.receipts.iter().any(|receipt| {
+                receipt.server_seq <= 0 || !expected.remove(&receipt.client_op_id)
+            }) {
+                return Err(SyncError::InvalidData("Invalid sync receipts".into()));
+            }
             let tx = store
                 .db_mut()
                 .transaction_with_behavior(TransactionBehavior::Immediate)
                 .map_err(OfflineError::from)?;
             for receipt in &resp.receipts {
                 tx.execute(
-                    "UPDATE sync_outbox SET acked = 1, server_seq = ?1 WHERE client_op_id = ?2",
+                    "UPDATE sync_outbox SET acked = 1, server_seq = ?1 WHERE client_op_id = ?2 AND acked = 0",
                     params![receipt.server_seq, receipt.client_op_id.to_string()],
                 )
                 .map_err(OfflineError::from)?;
@@ -732,6 +769,78 @@ impl SyncClient {
             total_pushed += resp.receipts.len();
         }
         Ok(total_pushed)
+    }
+
+    /// Discard only a redundant plaintext copy. Keep the original envelope,
+    /// operation identity, blob references and receipt for exact replay.
+    pub fn compact_acked_updates(&mut self, store: &mut Store) -> Result<usize, SyncError> {
+        self.cleanup_after = 0;
+        self.compact_updates(store, usize::MAX)
+    }
+
+    fn compact_updates(&mut self, store: &mut Store, batches: usize) -> Result<usize, SyncError> {
+        let status = self.status(store)?;
+        let amk = self.amk.as_ref().ok_or(SyncError::NotAuthenticated)?;
+        let user_id = Uuid::parse_str(&status.user_id)
+            .map_err(|e| SyncError::InvalidData(e.to_string()))?;
+        let mut removed = 0;
+        let mut after = self.cleanup_after;
+        for _ in 0..batches {
+            let rows = {
+                let mut stmt = store.db().prepare(
+                    "SELECT seq, client_op_id, entity_id, payload_json, encrypted_payload
+                     FROM sync_outbox
+                     WHERE seq > ?1 AND acked=1 AND server_seq > 0 AND server_seq <= ?2
+                       AND entity_type='note' AND key_version=?3 AND crypto_version=?4
+                       AND encrypted_payload IS NOT NULL AND payload_json <> '{}'
+                       AND json_extract(payload_json,'$.op')='note_crdt_update'
+                     ORDER BY seq LIMIT 16"
+                ).map_err(OfflineError::from)?;
+                stmt.query_map(params![after, status.last_server_cursor, status.key_version, CRYPTO_VERSION_V1],
+                    |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?,
+                        row.get::<_, String>(2)?, row.get::<_, String>(3)?, row.get::<_, Vec<u8>>(4)?)))
+                    .map_err(OfflineError::from)?
+                    .collect::<Result<Vec<_>, _>>().map_err(OfflineError::from)?
+            };
+            if rows.is_empty() {
+                self.cleanup_after = 0;
+                return Ok(removed);
+            }
+            // Verify outside the writer lock. Compare again in the UPDATE.
+            let mut verified = Vec::new();
+            for (seq, op, entity, json, envelope) in rows {
+                after = seq;
+                let Ok(client_op_id) = Uuid::parse_str(&op) else { continue };
+                let aad = AadContext {
+                    context: "notes-sync-delta-v1",
+                    key_version: status.key_version,
+                    user_id,
+                    entity_type: "note",
+                    entity_id: to_entity_uuid(&entity),
+                    client_op_id,
+                };
+                if decrypt_envelope(amk.as_bytes(), &envelope, &aad)
+                    .is_ok_and(|plain| plain == json.as_bytes()) {
+                    verified.push((seq, op, entity, json, envelope));
+                }
+            }
+            let tx = store.db_mut().transaction_with_behavior(TransactionBehavior::Immediate)
+                .map_err(OfflineError::from)?;
+            for (seq, op, entity, json, envelope) in verified {
+                removed += tx.execute(
+                    "UPDATE sync_outbox SET payload_json='{}'
+                     WHERE seq=?1 AND client_op_id=?2 AND entity_id=?3 AND payload_json=?4
+                       AND encrypted_payload=?5 AND acked=1 AND key_version=?6 AND crypto_version=?7
+                       AND entity_type='note' AND server_seq BETWEEN 1 AND ?8",
+                    params![seq, op, entity, json, envelope, status.key_version,
+                        CRYPTO_VERSION_V1, status.last_server_cursor],
+                ).map_err(OfflineError::from)?;
+            }
+            tx.commit().map_err(OfflineError::from)?;
+            // Unverifiable rows must not starve later batches.
+            self.cleanup_after = after;
+        }
+        Ok(removed)
     }
 
     fn ensure_blob_uploaded(
@@ -845,6 +954,10 @@ impl SyncClient {
             .ok_or(SyncError::NotAuthenticated)?;
         match transport.refresh(refresh, device_id) {
             Ok(auth) => {
+                if self.owner.as_ref().map(|(_, user, device)| (*user, *device))
+                    != Some((auth.user_id, auth.device_id)) || auth.device_id != device_id {
+                    return Err(SyncError::WrongStore);
+                }
                 self.access_token = Some(auth.access_token);
                 self.refresh_token = Some(auth.refresh_token);
                 let token = self.access_token.as_deref().unwrap();
@@ -868,51 +981,46 @@ impl SyncClient {
         resp: AuthResponse,
         recovery_key: Option<String>,
     ) -> Result<AuthSuccess, SyncError> {
-        let was_enabled: bool = store
-            .db()
-            .query_row("SELECT enabled FROM sync_config WHERE id = 1", [], |row| {
-                row.get::<_, i64>(0).map(|v| v != 0)
-            })
+        let server = canonical_server(server_url)?;
+        let tx = store.db_mut().transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(OfflineError::from)?;
-
-        // Locked Notes chưa đồng bộ được (TD-003): kho có ghi chú khóa phải
-        // giữ local-only cho đến khi hợp đồng sync khóa được chốt.
-        if !was_enabled {
-            let locked_notes: i64 = store
-                .db()
-                .query_row("SELECT COUNT(*) FROM notes WHERE is_locked = 1", [], |row| {
-                    row.get(0)
-                })
-                .map_err(OfflineError::from)?;
-            if locked_notes > 0 {
-                return Err(SyncError::LockedNotesPresent);
-            }
+        let previous = checked_owner(&tx, &server, email)?;
+        let owner = (server.clone(), resp.user_id, resp.device_id);
+        let device: String = tx.query_row("SELECT device_id FROM sync_config WHERE id=1", [], |r| r.get(0))
+            .map_err(OfflineError::from)?;
+        if device != resp.device_id.to_string() || previous.as_ref().is_some_and(|p| p != &owner) {
+            return Err(SyncError::WrongStore);
         }
-
-        let amk_b64 = B64.encode(amk.as_bytes());
-        self.amk = Some(amk);
-        self.access_token = Some(resp.access_token);
-        self.refresh_token = Some(resp.refresh_token.clone());
-        self.last_error = None;
-
-        let tx = store
-            .db_mut()
-            .transaction_with_behavior(TransactionBehavior::Immediate)
+        if tx.query_row("SELECT EXISTS(SELECT 1 FROM notes WHERE is_locked=1)", [], |r| r.get::<_, bool>(0))
+            .map_err(OfflineError::from)? {
+            return Err(SyncError::LockedNotesPresent);
+        }
+        tx.execute("INSERT OR IGNORE INTO sync_owner(id,server,user_id,device_id,needs_seed)
+                    VALUES(1,?1,?2,?3,1)", params![server, resp.user_id.to_string(), device])
             .map_err(OfflineError::from)?;
         tx.execute(
             "UPDATE sync_config SET enabled = 1, server_url = ?1, email = ?2, user_id = ?3, key_version = ?4 WHERE id = 1",
             params![
-                server_url.trim_end_matches('/'),
+                server,
                 email.trim(),
                 resp.user_id.to_string(),
                 i64::from(resp.key_bundle.key_version)
             ],
         )
         .map_err(OfflineError::from)?;
-        if !was_enabled {
+        if tx.query_row("SELECT needs_seed FROM sync_owner WHERE id=1", [], |r| r.get::<_, bool>(0))
+            .map_err(OfflineError::from)? {
             bootstrap_outbox_tx(&tx)?;
+            tx.execute("UPDATE sync_owner SET needs_seed=0", []).map_err(OfflineError::from)?;
         }
         tx.commit().map_err(OfflineError::from)?;
+        let amk_b64 = B64.encode(amk.as_bytes());
+        self.owner = Some(owner);
+        self.amk = Some(amk);
+        self.access_token = Some(resp.access_token);
+        self.refresh_token = Some(resp.refresh_token.clone());
+        self.last_error = None;
+        self.cleanup_after = 0;
 
         let status = self.status(store)?;
         Ok(AuthSuccess {
@@ -1075,6 +1183,7 @@ fn apply_pulled_payload(
         SyncPayload::NoteCrdtUpdate {
             id,
             crdt_state_b64,
+            base_vector_b64,
             updated_at,
             attachments,
         } => {
@@ -1110,17 +1219,31 @@ fn apply_pulled_payload(
                 .map_err(OfflineError::from)?;
 
             if let Some((local_state, _local_rev)) = existing {
-                let doc = Doc::new();
+                let doc = crate::editor::text_doc();
                 {
                     let mut txn = doc.transact_mut();
                     let u_local = Update::decode_v1(&local_state)
                         .map_err(|e| SyncError::InvalidData(e.to_string()))?;
                     txn.apply_update(u_local)
                         .map_err(|e| SyncError::InvalidData(e.to_string()))?;
+                    if let Some(encoded) = base_vector_b64 {
+                        let bytes = B64.decode(encoded)
+                            .map_err(|e| SyncError::InvalidData(e.to_string()))?;
+                        let required = StateVector::decode_v1(&bytes)
+                            .map_err(|e| SyncError::InvalidData(e.to_string()))?;
+                        let local = txn.state_vector();
+                        if required.iter().any(|(client, clock)| local.get(client) < *clock) {
+                            return Err(SyncError::InvalidData("Missing CRDT base".into()));
+                        }
+                    }
                     let u_remote = Update::decode_v1(&remote_state)
                         .map_err(|e| SyncError::InvalidData(e.to_string()))?;
                     txn.apply_update(u_remote)
                         .map_err(|e| SyncError::InvalidData(e.to_string()))?;
+                    let store = ReadTxn::store(&txn);
+                    if store.pending_update().is_some() || store.pending_ds().is_some() {
+                        return Err(SyncError::InvalidData("Incomplete CRDT update".into()));
+                    }
                 }
                 let merged_bytes = encode_state(&doc);
                 let editor = Editor::from_state(&merged_bytes).map_err(OfflineError::from)?;
@@ -1145,6 +1268,9 @@ fn apply_pulled_payload(
                 )
                 .map_err(OfflineError::from)?;
             } else {
+                if base_vector_b64.is_some() {
+                    return Err(SyncError::InvalidData("Missing CRDT note".into()));
+                }
                 let editor = Editor::from_state(&remote_state).map_err(OfflineError::from)?;
                 let (title, snippet, text, checklist, images) =
                     summarize_note_snapshot(editor.snapshot());
@@ -1274,6 +1400,10 @@ fn folder_exists(tx: &Transaction<'_>, id: &str) -> Result<bool, OfflineError> {
 }
 
 fn bootstrap_outbox_tx(tx: &Transaction<'_>) -> Result<(), OfflineError> {
+    let returning: bool = tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sync_outbox) OR last_server_cursor > 0 FROM sync_config WHERE id=1",
+        [], |row| row.get(0),
+    )?;
     let ts = now_ms();
     let folders = {
         let mut stmt = tx.prepare(
@@ -1342,22 +1472,14 @@ fn bootstrap_outbox_tx(tx: &Transaction<'_>) -> Result<(), OfflineError> {
                 created_at,
                 updated_at,
             },
-            &[],
-            ts,
-        )?;
-        insert_outbox_raw(
-            tx,
-            "note",
-            &id,
-            &SyncPayload::NoteCrdtUpdate {
-                id: id.clone(),
-                crdt_state_b64: B64.encode(&crdt_state),
-                updated_at,
-                attachments: atts,
-            },
             &hashes,
             ts,
         )?;
+        // NoteCreate is ignored for existing IDs, so returning devices
+        // must replay offline edits. New attachments need metadata only.
+        if returning || !atts.is_empty() {
+            enqueue_bootstrap_update(tx, &id, &crdt_state, updated_at, atts, &hashes, returning)?;
+        }
         if is_pinned {
             insert_outbox_raw(
                 tx,
@@ -1390,9 +1512,45 @@ fn bootstrap_outbox_tx(tx: &Transaction<'_>) -> Result<(), OfflineError> {
     Ok(())
 }
 
+fn canonical_server(raw: &str) -> Result<String, SyncError> {
+    let url = url::Url::parse(raw.trim()).map_err(|_| SyncError::WrongStore)?;
+    if !matches!(url.scheme(), "http" | "https") || url.host().is_none()
+        || !url.username().is_empty() || url.password().is_some()
+        || url.query().is_some() || url.fragment().is_some() {
+        return Err(SyncError::WrongStore);
+    }
+    Ok(url.as_str().trim_end_matches('/').to_owned())
+}
+
+fn checked_owner(db: &rusqlite::Connection, server: &str, email: &str)
+    -> Result<Option<(String, Uuid, Uuid)>, SyncError> {
+    let server = canonical_server(server)?;
+    let row = db.query_row(
+        "SELECT o.server,o.user_id,o.device_id,c.server_url,c.email,c.user_id,c.device_id
+         FROM sync_owner o JOIN sync_config c ON o.id=c.id WHERE o.id=1", [],
+        |r| Ok((r.get::<_,String>(0)?, r.get::<_,String>(1)?, r.get::<_,String>(2)?,
+            r.get::<_,String>(3)?, r.get::<_,String>(4)?, r.get::<_,String>(5)?, r.get::<_,String>(6)?)),
+    ).optional().map_err(OfflineError::from)?;
+    if let Some((saved, user, device, current, address, uid, did)) = row {
+        if canonical_server(&saved)? != server || canonical_server(&current)? != server ||
+            !address.eq_ignore_ascii_case(email.trim()) || user != uid || device != did {
+            return Err(SyncError::WrongStore);
+        }
+        Ok(Some((server, Uuid::parse_str(&user).map_err(|_| SyncError::WrongStore)?,
+            Uuid::parse_str(&device).map_err(|_| SyncError::WrongStore)?)))
+    } else {
+        let history: bool = db.query_row(
+            "SELECT enabled OR user_id<>'' OR server_url<>'' OR last_server_cursor<>0
+             OR EXISTS(SELECT 1 FROM sync_outbox) FROM sync_config WHERE id=1", [], |r| r.get(0))
+            .map_err(OfflineError::from)?;
+        if history { return Err(SyncError::WrongStore); }
+        Ok(None)
+    }
+}
+
 fn sync_enabled(tx: &Transaction<'_>) -> Result<bool, OfflineError> {
     Ok(tx
-        .query_row("SELECT enabled FROM sync_config WHERE id = 1", [], |row| {
+        .query_row("SELECT enabled OR EXISTS(SELECT 1 FROM sync_owner WHERE needs_seed=0) FROM sync_config WHERE id = 1", [], |row| {
             row.get::<_, i64>(0).map(|v| v != 0)
         })
         .optional()?
@@ -1485,6 +1643,8 @@ pub(crate) fn enqueue_note_create(
     if !sync_enabled(tx)? {
         return Ok(());
     }
+    let attachments = load_note_attachments(tx, id)?;
+    let hashes: Vec<_> = attachments.iter().map(|a| a.plaintext_hash.clone()).collect();
     insert_outbox_raw(
         tx,
         "note",
@@ -1496,9 +1656,30 @@ pub(crate) fn enqueue_note_create(
             created_at,
             updated_at,
         },
-        &[],
+        &hashes,
         updated_at,
-    )
+    )?;
+    if !attachments.is_empty() {
+        enqueue_bootstrap_update(tx, id, crdt_state, updated_at, attachments, &hashes, false)?;
+    }
+    Ok(())
+}
+
+fn enqueue_bootstrap_update(
+    tx: &Transaction<'_>, id: &str, state: &[u8], updated_at: i64,
+    attachments: Vec<SyncAttachmentMeta>, hashes: &[String], returning: bool,
+) -> Result<(), OfflineError> {
+    let (crdt_state_b64, base_vector_b64) = if returning {
+        (B64.encode(state), None)
+    } else {
+        let vector = yrs::encode_state_vector_from_update_v1(state)
+            .map_err(|_| OfflineError::Invalid)?;
+        // An empty yrs v1 update carries only the attachment manifest.
+        (B64.encode([0u8, 0]), Some(B64.encode(vector)))
+    };
+    insert_outbox_raw(tx, "note", id, &SyncPayload::NoteCrdtUpdate {
+        id: id.to_string(), crdt_state_b64, base_vector_b64, updated_at, attachments,
+    }, hashes, updated_at)
 }
 
 pub(crate) fn enqueue_note_move(
@@ -1593,11 +1774,32 @@ pub(crate) fn enqueue_note_crdt(
     id: &str,
     crdt_state: &[u8],
     updated_at: i64,
+    attachment_id: Option<&str>,
 ) -> Result<(), OfflineError> {
     if !sync_enabled(tx)? {
         return Ok(());
     }
-    let atts = load_note_attachments(tx, id)?;
+    let previous: Vec<u8> = tx.query_row(
+        "SELECT crdt_state FROM notes WHERE id=?1", [id], |row| row.get(0),
+    )?;
+    // Concurrent peers may have picked the same numeric layout revision.
+    // Never claim a base containing clocks absent from the proposed state.
+    use yrs::updates::encoder::Encode;
+    let previous_vector = Update::decode_v1(&previous)
+        .map_err(|_| OfflineError::Invalid)?.state_vector();
+    let proposed = Update::decode_v1(crdt_state)
+        .map_err(|_| OfflineError::Invalid)?.state_vector();
+    if previous_vector.iter().any(|(client, clock)| proposed.get(client) < *clock) {
+        return Err(crate::editor::EditorError::StaleRevision.into());
+    }
+    let base = previous_vector.encode_v1();
+    let delta = yrs::diff_updates_v1(crdt_state, &base)
+        .map_err(|_| OfflineError::Invalid)?;
+    let atts = match attachment_id {
+        Some(new_id) => load_note_attachments(tx, id)?.into_iter()
+            .filter(|att| att.id == new_id).collect(),
+        None => Vec::new(),
+    };
     let hashes: Vec<String> = atts.iter().map(|a| a.plaintext_hash.clone()).collect();
     insert_outbox_raw(
         tx,
@@ -1605,7 +1807,8 @@ pub(crate) fn enqueue_note_crdt(
         id,
         &SyncPayload::NoteCrdtUpdate {
             id: id.to_string(),
-            crdt_state_b64: B64.encode(crdt_state),
+            crdt_state_b64: B64.encode(delta),
+            base_vector_b64: Some(B64.encode(base)),
             updated_at,
             attachments: atts,
         },

@@ -14,6 +14,8 @@
 
 ## Tương thích update
 
+**Hiện tại, 21/12/2026.** Giữ `note_crdt_update` với `crdt_state_b64` là update yrs v1. Có `base_vector_b64` khi chỉ gửi chênh lệch, thiếu trường này ở snapshot cũ. Client mới kiểm tra đủ các clock cơ sở và từ chối commit trang nếu còn phụ thuộc chưa giải quyết. Khi hai bên sửa văn bản, dựng nội dung theo Y.Text của ID khối trong layout thắng. Chưa xử lý toàn bộ xung đột cấu trúc. Đã thử reader theo cấu trúc v1, chưa nghiệm thu bản phát hành cũ. Transport và HTTP giữ nguyên.
+
 **P1 dự kiến.** Phiên bản payload mới phân biệt snapshot và update gia tăng. Đọc được lịch sử cũ, kiểm tra khả năng đọc của mọi thiết bị còn hiệu lực trước khi bật ghi mới theo tài khoản. Khi còn client cũ, tiếp tục ghi dạng cũ. Sau chuyển đổi, chặn client không tương thích trước khi tiến cursor. Update thiếu cơ sở phải tải lại cơ sở hoặc dừng trang. Giữ ID thao tác qua retry và kiểm tra áp dụng lặp, đảo thứ tự, hội tụ sau offline.
 
 ## Lịch thích ứng

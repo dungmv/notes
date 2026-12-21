@@ -325,6 +325,12 @@ public sealed partial class MainPage
 
     private void ReloadCurrentNotePreservingSelection()
     {
+        FlushTyping();
+        if (pending is not null || IsComposing)
+        {
+            pendingSyncReload = true;
+            return;
+        }
         if (offline is null || currentNote is null) return;
         pendingSyncReload = false;
         var updatedNote = offline.Call<NoteItem>(new WireObject { ["type"] = "note", ["id"] = currentNote.Id });
@@ -866,7 +872,7 @@ public sealed partial class MainPage
             await syncing;
             if (SyncStatusText.Text != "Đã kết nối E2EE · 0 mục chờ đồng bộ" || !SyncNowButton.IsEnabled ||
                 SyncIndicator.Visibility != Visibility.Collapsed || SyncLastRunText.Visibility != Visibility.Visible ||
-                syncStatus.LastServerCursor < 2)
+                syncStatus.LastServerCursor != 1 || (canInterruptServer && deltasCount != 1))
                 throw new InvalidOperationException($"Đồng bộ thất bại: {SyncStatusText.Text}, cursor={syncStatus?.LastServerCursor}, deltas={deltasCount}");
             passed.Add("WinUI pending outbox, running sync, completion, and last run verified");
 

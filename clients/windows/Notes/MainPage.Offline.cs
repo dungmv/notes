@@ -95,6 +95,7 @@ public sealed partial class MainPage
             return;
         }
         offline = session;
+        session.BeforeCall = FlushTyping;
         dataRoot = root;
         DataRootStatic = root;
         ChecklistSort.IsChecked = offline.Call<bool>(new WireObject { ["type"] = "checklist_sort" });
@@ -123,6 +124,7 @@ public sealed partial class MainPage
 
     internal void CloseSession()
     {
+        FlushTyping();
         ReleaseLibraryCanvas();
         lifetime?.Cancel();
         if (refreshTimer is not null)
@@ -255,6 +257,8 @@ public sealed partial class MainPage
 
     private void SetCurrent(NoteItem? note)
     {
+        FlushTyping();
+        if (pending is not null) return;
         if (note is not null && note.Id == currentNote?.Id && note.Deleted == currentNote.Deleted &&
             note.Locked == currentNote.Locked) return;
         if (currentNote is { } previousNote && CurrentLibrarySelection() is { } previousSelection)
@@ -610,6 +614,7 @@ public sealed partial class MainPage
 
     internal bool TryCloseEditor()
     {
+        FlushTyping();
         if (offline is null) return true;
         if (pending is not null || loadingImage || IsComposing)
         {

@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
+url = "2"
 base64 = "0.22.1"
 notes-crypto = { path = "../notes-crypto" }
 notes-sync = { path = "../notes-sync" }

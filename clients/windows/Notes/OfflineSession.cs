@@ -6,8 +6,7 @@ using Microsoft.Win32.SafeHandles;
 
 namespace Notes;
 
-// The native session needs exclusive access. Open can run on a worker before
-// ownership passes to the UI dispatcher. Calls after that stay on the UI thread.
+// A background edit has exclusive ownership until the dispatcher drains it.
 internal sealed partial class OfflineSession : SafeHandleZeroOrMinusOneIsInvalid
 {
     private const string Library = "notes_ffi.dll";
@@ -20,8 +19,20 @@ internal sealed partial class OfflineSession : SafeHandleZeroOrMinusOneIsInvalid
         return new OfflineSession(native);
     }
 
-    internal T Call<T>(WireObject request) =>
+    internal Action? BeforeCall { get; set; }
+
+    internal T Call<T>(WireObject request)
+    {
+        BeforeCall?.Invoke();
+        return CallExclusive<T>(request);
+    }
+
+    private T CallExclusive<T>(WireObject request) =>
         WireJson.Decode<T>(ReadReply(notes_offline_call(this, WireJson.Encode(request))));
+
+    internal Task<EditorUpdate> BeginTyping(ulong revision, object[] operations) =>
+        Task.Run(() => CallExclusive<EditorUpdate>(new WireObject { ["type"] = "apply",
+            ["batch"] = new WireObject { ["revision"] = revision, ["operations"] = operations, ["external"] = false } }));
 
     internal void Call(WireObject request) => Call<JsonElement>(request);
 

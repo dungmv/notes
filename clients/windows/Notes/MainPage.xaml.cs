@@ -78,8 +78,10 @@ public sealed partial class MainPage : Page
                     blockOrder.Insert(Math.Min(patch.Index, blockOrder.Count), block.Id);
             }
         }
-        if (previousBlock is null || !TryPatchLibraryText(previousBlock, blockData[previousBlock.Id]))
+        if (previousBlock is null || (!AlreadyDisplayed(previousBlock, blockData[previousBlock.Id])
+            && !TryPatchLibraryText(previousBlock, blockData[previousBlock.Id])))
             TryProjectLibraryCanvas();
+        typingPreview = null;
         revision = update.Revision;
         if (update.Patches.Length > 0)
         {
@@ -115,6 +117,7 @@ public sealed partial class MainPage : Page
 
     private void ApplyBatch(object[] operations, bool external = false)
     {
+        FlushTyping();
         var expected = revision;
         if (offline is { } session) Commit(() => session.Apply(expected, operations, external));
     }
@@ -124,6 +127,7 @@ public sealed partial class MainPage : Page
 
     private void History(bool redo)
     {
+        FlushTyping();
         if (IsComposing || ReadOnlyNote || TryLibraryHistory(redo)) return;
         var expected = revision;
         if (offline is { } session) Commit(() => session.History(expected, redo), redo);
@@ -143,6 +147,7 @@ public sealed partial class MainPage : Page
         UpdateEditorCommands();
         Status.Text = message.Length > 0 ? message
             : pending is not null ? "Có thay đổi chưa lưu"
+            : finishTyping is not null ? "Đang lưu…"
             : IsComposing ? "Đang nhập…"
             : libraryLoadError is { } error ? error
             : currentNote is null ? "Chọn hoặc tạo ghi chú."

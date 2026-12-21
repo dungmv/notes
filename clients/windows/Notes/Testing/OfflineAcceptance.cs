@@ -248,15 +248,21 @@ public sealed partial class MainPage
         return (selection!.Anchor.Offset, selection.Active.Offset);
     }
 
-    private Task EnterAcceptanceText(TestField field, string text, bool expectFailure = false)
+    private async Task EnterAcceptanceText(TestField field, string text, bool expectFailure = false)
     {
         var previous = revision;
         RestoreSelection(field, 0, field.Content.Text.Length);
         Require(GetLibraryCanvasSelection(libraryCanvas, out var range), "Read the native selection before editing");
         DispatchLibraryEdit(CanvasCommand.Insert, range.Start, range.End, text);
+        if (finishTyping is not null)
+        {
+            Require(revision == previous && Status.Text == "Đang lưu…", "Preview must not acknowledge a pending edit");
+            for (var attempt = 0; finishTyping is not null && attempt < 200; attempt++)
+                await Task.Delay(10);
+            Require(finishTyping is null, "Timed out waiting for the durable edit");
+        }
         Require(expectFailure ? pending is not null && revision == previous : revision > previous,
             $"Unexpected native write result. State: {Status.Text}.");
-        return Task.CompletedTask;
     }
 
     private static object Replace(TestField field, int start, int end, string text) =>

@@ -1,6 +1,5 @@
 use crate::editor::{
     Batch, Block, BlockKind, Cell, Editor, EditorError, EditorUpdate, Operation, Snapshot,
-    encode_state,
 };
 use locked::LockedSession;
 use notes_crypto::notelock::LockedAttachment;
@@ -640,8 +639,8 @@ impl Store {
         batch: Batch,
     ) -> Result<EditorUpdate, OfflineError> {
         note.editor
-            .apply_committing(batch, |snapshot, doc, update| {
-                self.persist(&note.id, note.lock.as_mut(), snapshot, &encode_state(doc), update, None)
+            .apply_committing(batch, |snapshot, state, update| {
+                self.persist(&note.id, note.lock.as_mut(), snapshot, state, update, None)
             })
     }
 
@@ -754,8 +753,8 @@ impl Store {
         redo: bool,
     ) -> Result<EditorUpdate, OfflineError> {
         note.editor
-            .history_committing(revision, redo, |snapshot, doc, update| {
-                self.persist(&note.id, note.lock.as_mut(), snapshot, &encode_state(doc), update, None)
+            .history_committing(revision, redo, |snapshot, state, update| {
+                self.persist(&note.id, note.lock.as_mut(), snapshot, state, update, None)
             })
     }
 
@@ -796,12 +795,12 @@ impl Store {
                 operations: vec![operation],
                 external: false,
             },
-            |snapshot, doc, update| {
+            |snapshot, state, update| {
                 self.persist(
                     &note.id,
                     note.lock.as_mut(),
                     snapshot,
-                    &encode_state(doc),
+                    state,
                     update,
                     Some((attachment, png)),
                 )
@@ -852,6 +851,7 @@ impl Store {
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let attachment_id = image.as_ref().map(|(image, _)| image.id.clone());
         if let (Some((image, bytes)), Some(path)) = (image, blob) {
             write_blob(&path, bytes)?;
             tx.execute("INSERT INTO attachments(id,note_id,kind,file_name,mime_type,byte_size,content_hash,created_at)
@@ -870,6 +870,8 @@ impl Store {
             }
         }
         let ts = now();
+        // Capture the previous state under the same lock as the revision check.
+        crate::sync::enqueue_note_crdt(&tx, note_id, state, ts, attachment_id.as_deref())?;
         if tx.execute(
             "UPDATE notes SET crdt_state=?1,revision=?2,title=?3,snippet=?4,
             plain_text_cache=?5,has_checklist=?6,has_attachments=?7,updated_at=?8
@@ -892,7 +894,6 @@ impl Store {
         }
         update_tags(&tx, note_id, &text)?;
         reindex(&tx, note_id)?;
-        crate::sync::enqueue_note_crdt(&tx, note_id, state, ts)?;
         tx.commit()?;
         Ok(())
     }
@@ -1307,6 +1308,22 @@ fn migrate(db: &mut Connection) -> Result<(), OfflineError> {
         tx.execute_batch(include_str!("offline/schema-v8.sql"))?;
         tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     }
+    tx.execute_batch(
+        "CREATE INDEX IF NOT EXISTS idx_sync_cleanup ON sync_outbox(seq)
+         WHERE acked=1 AND entity_type='note' AND encrypted_payload IS NOT NULL
+           AND payload_json <> '{}' AND json_extract(payload_json,'$.op')='note_crdt_update';",
+    )?;
+    // Upgrade in place. An unbound store with sync history must not be adopted.
+    tx.execute_batch(
+        "CREATE TABLE IF NOT EXISTS sync_owner(
+            id INTEGER PRIMARY KEY CHECK(id=1), server TEXT NOT NULL, user_id TEXT NOT NULL,
+            device_id TEXT NOT NULL, needs_seed INTEGER NOT NULL, epoch TEXT
+         );
+         INSERT OR IGNORE INTO sync_owner(id,server,user_id,device_id,needs_seed)
+         SELECT 1,server_url,user_id,device_id,1-enabled FROM sync_config
+         WHERE user_id<>'' OR server_url<>'' OR email<>'' OR last_server_cursor<>0
+            OR EXISTS(SELECT 1 FROM sync_outbox) OR EXISTS(SELECT 1 FROM sync_blobs);",
+    )?;
     tx.commit()?;
     Ok(())
 }

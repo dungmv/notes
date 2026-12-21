@@ -12,6 +12,229 @@ use std::sync::{Arc, Mutex};
 use tempfile::tempdir;
 use uuid::Uuid;
 
+#[test]
+fn attachment_bootstrap_and_undo_survive_outbox_cleanup() {
+    let server = Arc::new(MockTransport::new());
+    let a = tempdir().unwrap();
+    let b = tempdir().unwrap();
+    let mut store = Store::open(a.path()).unwrap();
+    let id = store.create_note("inbox").unwrap();
+    let mut note = store.open_note(&id).unwrap();
+    let first = note.snapshot().blocks[0].id.clone();
+    store.paste_image(&mut note, 0, first, 0, 0, TINY_PNG).unwrap();
+    let image = note.snapshot().blocks.iter().find_map(|block| match &block.kind {
+        notes_app::editor::BlockKind::Image { attachment_id } => Some(attachment_id.clone()),
+        _ => None,
+    }).unwrap();
+    let mut writer = SyncClient::with_transport(server.clone());
+    writer.register(&mut store, "https://mock.local", "image@example.com", "pass-123", "A", "windows").unwrap();
+    writer.sync_now(&mut store).unwrap();
+    let mut peer = Store::open(b.path()).unwrap();
+    let mut reader = SyncClient::with_transport(server);
+    reader.login(&mut peer, "https://mock.local", "image@example.com", "pass-123", "B", "macos").unwrap();
+    reader.sync_now(&mut peer).unwrap();
+    let copy = peer.open_note(&id).unwrap();
+    assert_eq!(std::fs::read(peer.image_path(&copy, &image).unwrap()).unwrap(), TINY_PNG);
+    let rev = note.snapshot().revision;
+    let undone = store.history(&mut note, rev, false).unwrap();
+    writer.sync_now(&mut store).unwrap();
+    store.history(&mut note, undone.revision, true).unwrap();
+    writer.sync_now(&mut store).unwrap();
+    reader.sync_now(&mut peer).unwrap();
+    assert_eq!(peer.open_note(&id).unwrap().snapshot(), note.snapshot());
+    assert_eq!(std::fs::read(store.image_path(&note, &image).unwrap()).unwrap(), TINY_PNG);
+}
+
+#[test]
+fn outbox_retains_exact_retry_and_unverified_payloads() {
+    retention_case(35);
+}
+
+#[test]
+#[ignore = "1000 durable edits and retries"]
+fn measure_outbox_retention() {
+    retention_case(1000);
+}
+
+fn retention_case(count: usize) {
+    let server = Arc::new(MockTransport::new());
+    let dir = tempdir().unwrap();
+    let mut store = Store::open(dir.path()).unwrap();
+    let mut client = SyncClient::with_transport(server.clone());
+    client.register(&mut store, "https://mock.local", "retain@example.com", "pass-123", "A", "windows").unwrap();
+    let id = store.create_note("inbox").unwrap();
+    let mut note = store.open_note(&id).unwrap();
+    for _ in 0..count {
+        insert_text(&mut store, &mut note, "a".into());
+    }
+    let db = rusqlite::Connection::open(dir.path().join("notes.sqlite3")).unwrap();
+    let sizes = || db.query_row(
+        "SELECT sum(length(CAST(payload_json AS BLOB))),sum(length(encrypted_payload)) FROM sync_outbox",
+        [], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)),
+    ).unwrap();
+    let pending = || db.query_row(
+        "SELECT client_op_id,encrypted_payload,payload_json FROM sync_outbox WHERE acked=0 ORDER BY seq DESC LIMIT 1",
+        [], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Vec<u8>>(1)?, r.get::<_, String>(2)?)),
+    ).unwrap();
+    server.state.lock().unwrap().drop_last_receipt = true;
+    assert!(client.sync_now(&mut store).is_err());
+    let retry = pending();
+    let before = sizes();
+    assert_eq!(client.compact_acked_updates(&mut store).unwrap(), 0);
+    assert_eq!(pending(), retry);
+    drop(store);
+    let mut store = Store::open(dir.path()).unwrap();
+    // Abort the second cleanup transaction. First batch should stay committed.
+    db.execute_batch("CREATE TRIGGER interrupt_cleanup BEFORE UPDATE OF payload_json ON sync_outbox
+        WHEN NEW.seq > 17 BEGIN SELECT RAISE(ABORT,'interrupted'); END;").unwrap();
+    client.sync_now(&mut store).unwrap();
+    assert!(client.compact_acked_updates(&mut store).is_err());
+    let partial = sizes();
+    assert!(partial.0 < before.0 && partial.1 == before.1);
+    db.execute_batch("DROP TRIGGER interrupt_cleanup;
+        UPDATE sync_outbox SET payload_json=json_set(payload_json,'$.extra',1) WHERE seq=18;").unwrap();
+    drop(store);
+    let mut store = Store::open(dir.path()).unwrap();
+    assert_eq!(client.compact_acked_updates(&mut store).unwrap(), count - 17);
+    assert_eq!(client.compact_acked_updates(&mut store).unwrap(), 0);
+    let after = sizes();
+    eprintln!("outbox bytes (json, envelope) before={before:?} interrupted={partial:?} after={after:?}");
+    assert!(after.0 < partial.0 && after.1 == before.1);
+    let retained: bool = db.query_row(
+        "SELECT payload_json <> '{}' FROM sync_outbox WHERE seq=18", [], |r| r.get(0),
+    ).unwrap();
+    assert!(retained);
+    let envelope: Vec<u8> = db.query_row(
+        "SELECT encrypted_payload FROM sync_outbox WHERE client_op_id=?1 AND acked=1",
+        [&retry.0], |r| r.get(0),
+    ).unwrap();
+    assert_eq!(envelope, retry.1);
+    assert_eq!(server.state.lock().unwrap().deltas.len(), count + 1);
+    assert_eq!(store.open_note(&id).unwrap().snapshot(), note.snapshot());
+}
+
+
+#[test]
+fn incremental_pages_require_their_base_and_replay_once() {
+    let server = Arc::new(MockTransport::new());
+    let a = tempdir().unwrap();
+    let b = tempdir().unwrap();
+    let mut store = Store::open(a.path()).unwrap();
+    let mut peer = Store::open(b.path()).unwrap();
+    let mut writer = SyncClient::with_transport(server.clone());
+    let mut reader = SyncClient::with_transport(server.clone());
+    writer.register(&mut store, "https://mock.local", "edits@example.com", "pass-123", "A", "windows").unwrap();
+    let id = store.create_note("inbox").unwrap();
+    let mut note = store.open_note(&id).unwrap();
+    insert_text(&mut store, &mut note, "base".into());
+    insert_text(&mut store, &mut note, "next".into());
+    // Exercise the legacy reader: no base_vector_b64 field, plain yrs v1 merge.
+    {
+        use base64::{Engine as _, engine::general_purpose::STANDARD};
+        use yrs::{Doc, ReadTxn, StateVector, Transact, Update, updates::decoder::Decode};
+        #[derive(serde::Deserialize)]
+        struct LegacyBody {
+            crdt_state_b64: String,
+        }
+        let db = rusqlite::Connection::open(a.path().join("notes.sqlite3")).unwrap();
+        let mut stmt = db.prepare("SELECT payload_json FROM sync_outbox WHERE entity_id=?1 ORDER BY seq").unwrap();
+        let legacy = Doc::new();
+        for row in stmt.query_map([&id], |r| r.get::<_, String>(0)).unwrap() {
+            let payload: LegacyBody = serde_json::from_str(&row.unwrap()).unwrap();
+            let bytes = STANDARD.decode(payload.crdt_state_b64).unwrap();
+            legacy.transact_mut().apply_update(Update::decode_v1(&bytes).unwrap()).unwrap();
+        }
+        let bytes = legacy.transact().encode_state_as_update_v1(&StateVector::default());
+        assert_eq!(notes_app::editor::Editor::from_state(&bytes).unwrap().snapshot(), note.snapshot());
+    }
+    writer.sync_now(&mut store).unwrap();
+    reader.login(&mut peer, "https://mock.local", "edits@example.com", "pass-123", "B", "macos").unwrap();
+
+    let original = server.state.lock().unwrap().deltas.clone();
+    let last = original.last().unwrap();
+    server.state.lock().unwrap().deltas = vec![last.clone()];
+    assert!(matches!(reader.sync_now(&mut peer), Err(SyncError::InvalidData(_))));
+    assert_eq!(reader.status(&peer).unwrap().last_server_cursor, 0);
+
+    // Deliver the create and second edit without the first, then repair the page.
+    let mut skipped = original.clone();
+    skipped.remove(original.len() - 2);
+    server.state.lock().unwrap().deltas = skipped;
+    assert!(matches!(reader.sync_now(&mut peer), Err(SyncError::InvalidData(_))));
+    let mut duplicate = last.clone();
+    duplicate.server_seq += 1;
+    let mut repaired = original;
+    repaired.push(duplicate);
+    server.state.lock().unwrap().deltas = repaired;
+    reader.sync_now(&mut peer).unwrap();
+    assert_eq!(peer.open_note(&id).unwrap().snapshot(), note.snapshot());
+
+    // Two offline inserts at opposite ends must both survive layout conflict.
+    let mut other = peer.open_note(&id).unwrap();
+    insert_text(&mut store, &mut note, "A".into());
+    let batch = Batch {
+        revision: other.snapshot().revision,
+        operations: vec![Operation::Replace {
+            id: other.snapshot().blocks[0].id.clone(), cell: None,
+            start: 8, end: 8, text: "B".into(),
+        }],
+        external: false,
+    };
+    peer.apply(&mut other, batch).unwrap();
+    writer.sync_now(&mut store).unwrap();
+    reader.sync_now(&mut peer).unwrap();
+    writer.sync_now(&mut store).unwrap();
+    for device in [&store, &peer] {
+        assert_eq!(serde_json::to_value(device.note(&id).unwrap()).unwrap()["title"], "AnextbaseB");
+    }
+}
+
+
+fn insert_text(store: &mut Store, note: &mut notes_app::offline::NoteEditor, text: String) {
+    let batch = Batch {
+        revision: note.snapshot().revision,
+        operations: vec![Operation::Replace {
+            id: note.snapshot().blocks[0].id.clone(),
+            cell: None,
+            start: 0,
+            end: 0,
+            text,
+        }],
+        external: false,
+    };
+    store.apply(note, batch).unwrap();
+}
+
+#[test]
+#[ignore = "release benchmark with 100 durable saves"]
+fn measure_sync_edits() {
+    let server = Arc::new(MockTransport::new());
+    let a = tempdir().unwrap();
+    let b = tempdir().unwrap();
+    let mut store = Store::open(a.path()).unwrap();
+    let id = store.create_note("inbox").unwrap();
+    let mut note = store.open_note(&id).unwrap();
+    insert_text(&mut store, &mut note, "a".repeat(130_000));
+    let mut client = SyncClient::with_transport(server.clone());
+    client.register(&mut store, "https://mock.local", "test@example.com", "pass-123", "A", "windows").unwrap();
+    client.sync_now(&mut store).unwrap();
+    let bootstrap = server.state.lock().unwrap().deltas.len();
+    for _ in 0..100 {
+        insert_text(&mut store, &mut note, "x".into());
+    }
+    client.sync_now(&mut store).unwrap();
+    let bytes: usize = server.state.lock().unwrap().deltas[bootstrap..].iter()
+        .map(|row| row.encrypted_payload_b64.len()).sum();
+    let mut peer = Store::open(b.path()).unwrap();
+    let mut reader = SyncClient::with_transport(server);
+    reader.login(&mut peer, "https://mock.local", "test@example.com", "pass-123", "B", "macos").unwrap();
+    let start = std::time::Instant::now();
+    reader.sync_now(&mut peer).unwrap();
+    eprintln!("bootstrap_rows={bootstrap} b64_bytes={bytes} mean={} replay={:?}", bytes / 100, start.elapsed());
+    assert_eq!(note.snapshot(), peer.open_note(&id).unwrap().snapshot());
+}
+
+
 #[derive(Default)]
 struct ServerState {
     users: HashMap<String, MockUser>,
@@ -20,6 +243,7 @@ struct ServerState {
     blobs: HashMap<String, Vec<u8>>,
     staging: HashMap<String, Vec<u8>>,
     tamper_next_pull: bool,
+    drop_last_receipt: bool,
 }
 
 struct MockUser {
@@ -314,6 +538,10 @@ impl SyncTransport for MockTransport {
                 });
             }
         }
+        if s.drop_last_receipt && deltas.len() < 100 {
+            s.drop_last_receipt = false;
+            return Err(SyncTransportError::Network("lost ACK".into()));
+        }
         Ok(PushSyncResponse { receipts })
     }
 
@@ -562,7 +790,7 @@ fn two_devices_converge_with_offline_edits_blobs_and_recovery() {
         .unwrap();
     let recovery_key = reg.recovery_key.unwrap();
     let res_a = sync_a.sync_now(&mut store_a).unwrap();
-    assert!(res_a.pushed >= 3);
+    assert_eq!(res_a.pushed, 2); // folder and a single snapshot
 
     // Login on B and pull
     let mut sync_b = SyncClient::with_transport(transport.clone());
@@ -577,7 +805,7 @@ fn two_devices_converge_with_offline_edits_blobs_and_recovery() {
         )
         .unwrap();
     let res_b = sync_b.sync_now(&mut store_b).unwrap();
-    assert!(res_b.pulled >= 3);
+    assert_eq!(res_b.pulled, 2);
     assert_eq!(
         serde_json::to_value(store_b.note(&note_id).unwrap()).unwrap()["title"],
         "Ghi chú ban đầu"
@@ -763,7 +991,7 @@ fn live_backend_two_device_e2ee_sync_with_blobs_and_recovery() {
         .unwrap();
     let recovery_key = reg.recovery_key.unwrap();
     let res_a = sync_a.sync_now(&mut store_a).unwrap();
-    assert!(res_a.pushed >= 3);
+    assert!(res_a.pushed >= 2);
 
     let mut sync_b = SyncClient::new();
     sync_b
@@ -777,7 +1005,7 @@ fn live_backend_two_device_e2ee_sync_with_blobs_and_recovery() {
         )
         .unwrap();
     let res_b = sync_b.sync_now(&mut store_b).unwrap();
-    assert!(res_b.pulled >= 3);
+    assert!(res_b.pulled >= 2);
     assert_eq!(
         store_b.open_note(&note_id).unwrap().snapshot().blocks,
         store_a.open_note(&note_id).unwrap().snapshot().blocks

@@ -279,7 +279,8 @@ struct HistoryEntry {
 
 pub struct Editor {
     snapshot: Snapshot,
-    doc: Doc,
+    // The committed bytes are also the rollback point for the next transaction.
+    state: Vec<u8>,
     undo: Vec<HistoryEntry>,
     redo: Vec<HistoryEntry>,
 }
@@ -294,7 +295,7 @@ impl Editor {
             block.write_text(&doc);
         }
         write_layout(&doc, &snapshot)?;
-        Ok(Self::from_parts(snapshot, doc))
+        Ok(Self::from_parts(snapshot, encode_state(&doc)))
     }
 
     fn validate(snapshot: &Snapshot) -> Result<(), EditorError> {
@@ -310,10 +311,10 @@ impl Editor {
         Ok(())
     }
 
-    fn from_parts(snapshot: Snapshot, doc: Doc) -> Self {
+    fn from_parts(snapshot: Snapshot, state: Vec<u8>) -> Self {
         Self {
             snapshot,
-            doc,
+            state,
             undo: Vec::new(),
             redo: Vec::new(),
         }
@@ -321,7 +322,7 @@ impl Editor {
 
     pub fn from_state(state: &[u8]) -> Result<Self, EditorError> {
         let doc = load_doc(state)?;
-        let snapshot = {
+        let mut snapshot = {
             let txn = doc.transact();
             let Some(Out::Any(Any::String(layout))) = txn
                 .get_map("document")
@@ -331,8 +332,18 @@ impl Editor {
             };
             serde_json::from_str::<Snapshot>(&layout).map_err(|_| EditorError::InvalidDocument)?
         };
+        // Concurrent updates can choose one layout while Y.Text contains
+        // changes from both writers. Resolve text by stable block ID.
+        for block in &mut snapshot.blocks {
+            let key = text_key(&block.id, None);
+            if let Ok(content) = block.content_mut(None) {
+                if doc.transact().get_text(key.as_str()).is_some() {
+                    *content = project(&doc, &key);
+                }
+            }
+        }
         Self::validate(&snapshot)?;
-        Ok(Self::from_parts(snapshot, doc))
+        Ok(Self::from_parts(snapshot, state.to_vec()))
     }
 
     pub fn snapshot(&self) -> &Snapshot {
@@ -340,7 +351,7 @@ impl Editor {
     }
 
     pub fn crdt_state(&self) -> Vec<u8> {
-        encode_state(&self.doc)
+        self.state.clone()
     }
 
     pub fn apply(&mut self, batch: Batch) -> Result<EditorUpdate, EditorError> {
@@ -350,18 +361,33 @@ impl Editor {
     pub(crate) fn apply_committing<E: From<EditorError>>(
         &mut self,
         batch: Batch,
-        commit: impl FnOnce(&Snapshot, &Doc, &EditorUpdate) -> Result<(), E>,
+        commit: impl FnOnce(&Snapshot, &[u8], &EditorUpdate) -> Result<(), E>,
     ) -> Result<EditorUpdate, E> {
         self.check_revision(batch.revision)?;
         if batch.operations.is_empty() {
             return Ok(self.unchanged());
         }
+        let edited_index = match batch.operations.as_slice() {
+            [Operation::Replace { id, .. }] => self.snapshot.blocks.iter().position(|b| b.id == *id),
+            _ => None,
+        };
         let (mut staged, doc) = self.stage()?;
         for operation in batch.operations {
             apply_op(&mut staged.blocks, &doc, operation)?;
         }
-        let patches = diff(&self.snapshot.blocks, &staged.blocks);
-        let reverse = diff(&staged.blocks, &self.snapshot.blocks);
+        // A single replacement cannot reorder or insert blocks. Avoid building
+        // two document-wide hash maps for every keystroke.
+        let (patches, reverse) = if let Some(index) = edited_index {
+            let old = &self.snapshot.blocks[index];
+            let new = &staged.blocks[index];
+            if old == new {
+                return Ok(self.unchanged());
+            }
+            let patch = |block: &Block| vec![Patch::Upsert { index, block: block.clone() }];
+            (patch(new), if batch.external { Vec::new() } else { patch(old) })
+        } else {
+            (diff(&self.snapshot.blocks, &staged.blocks), diff(&staged.blocks, &self.snapshot.blocks))
+        };
         let history = if !batch.external && !patches.is_empty() {
             Some(HistoryEntry {
                 order: [
@@ -390,7 +416,7 @@ impl Editor {
         &mut self,
         revision: u64,
         redo: bool,
-        commit: impl FnOnce(&Snapshot, &Doc, &EditorUpdate) -> Result<(), E>,
+        commit: impl FnOnce(&Snapshot, &[u8], &EditorUpdate) -> Result<(), E>,
     ) -> Result<EditorUpdate, E> {
         self.check_revision(revision)?;
         let stack = if redo { &self.redo } else { &self.undo };
@@ -459,7 +485,7 @@ impl Editor {
     }
 
     fn stage(&self) -> Result<(Snapshot, Doc), EditorError> {
-        Ok((self.snapshot.clone(), load_doc(&self.crdt_state())?))
+        Ok((self.snapshot.clone(), load_doc(&self.state)?))
     }
 
     fn publish<E: From<EditorError>>(
@@ -467,7 +493,7 @@ impl Editor {
         mut staged: Snapshot,
         doc: Doc,
         patches: Vec<Patch>,
-        commit: impl FnOnce(&Snapshot, &Doc, &EditorUpdate) -> Result<(), E>,
+        commit: impl FnOnce(&Snapshot, &[u8], &EditorUpdate) -> Result<(), E>,
     ) -> Result<EditorUpdate, E> {
         let base_revision = self.snapshot.revision;
         if patches.is_empty() {
@@ -482,9 +508,10 @@ impl Editor {
             revision: staged.revision,
             patches,
         };
-        commit(&staged, &doc, &update)?;
+        let state = encode_state(&doc);
+        commit(&staged, &state, &update)?;
         self.snapshot = staged;
-        self.doc = doc;
+        self.state = state;
         Ok(update)
     }
 }
@@ -525,7 +552,7 @@ fn write_layout(doc: &Doc, snapshot: &Snapshot) -> Result<(), EditorError> {
     Ok(())
 }
 
-fn text_doc() -> Doc {
+pub(crate) fn text_doc() -> Doc {
     Doc::with_options(Options {
         offset_kind: OffsetKind::Utf16,
         ..Options::default()
@@ -742,8 +769,8 @@ fn apply_op(blocks: &mut Vec<Block>, doc: &Doc, operation: Operation) -> Result<
             if start > end {
                 return Err(EditorError::InvalidRange);
             }
-            utf16_to_byte(&content.text, start)?;
-            utf16_to_byte(&content.text, end)?;
+            let from = utf16_to_byte(&content.text, start)?;
+            let to = if start == end { from } else { utf16_to_byte(&content.text, end)? };
             let key = text_key(&id, cell);
             let target = doc.get_or_insert_text(key.as_str());
             let mut txn = doc.transact_mut();
@@ -759,7 +786,11 @@ fn apply_op(blocks: &mut Vec<Block>, doc: &Doc, operation: Operation) -> Result<
                 target.insert_with_attributes(&mut txn, start, &text, attributes(styles));
             }
             drop(txn);
-            *content = project(doc, &key);
+            if content.marks.is_empty() {
+                content.text.replace_range(from..to, &text);
+            } else {
+                *content = project(doc, &key);
+            }
         }
         Operation::SplitChecklist { id, offset, new_id } => {
             if new_id.is_empty() || blocks.iter().any(|block| block.id == new_id) {

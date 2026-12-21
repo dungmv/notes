@@ -360,6 +360,8 @@ public sealed partial class MainPage
             UpdateEditorCommands();
             return true;
         }
+        FlushTyping();
+        if (pending is not null) return true;
         if (command == CanvasCommand.Shortcut) return HandleLibraryShortcut(text);
         if (command == CanvasCommand.ToggleChecklist)
         {
@@ -562,7 +564,9 @@ public sealed partial class MainPage
             }
             if (operations.Count != 0 && !needsInsertion)
             {
-                CommitLibraryOperations([.. operations], originalSelection, after ?? originalSelection);
+                if (command != CanvasCommand.Insert || text.EndsWith('>') ||
+                    !TryBeginTyping([.. operations], originalSelection, after))
+                    CommitLibraryOperations([.. operations], originalSelection, after ?? originalSelection);
                 if (libraryEditor != 0) SendLibraryMessage(libraryEditor, 0x00B7, 0, 0); // EM_SCROLLCARET
                 if (text.EndsWith('>') && after?.Active is { Cell: null } caret)
                     SuggestLibraryLink(caret);
@@ -654,8 +658,73 @@ public sealed partial class MainPage
         });
     }
 
+    private Action? finishTyping;
+#if DEBUG
+    private bool measureSynchronousTyping;
+#endif
+    private Block? typingPreview;
+
+    private bool AlreadyDisplayed(Block previous, Block current) =>
+        ReferenceEquals(previous, typingPreview) && current.Content is { Marks.Length: 0 } content &&
+        (current with { Content = previous.Content }) == previous && previous.Content?.Text == content.Text;
+
+    private void FlushTyping()
+    {
+        var finish = finishTyping;
+        finishTyping = null;
+        if (finish is not null) Run(finish);
+    }
+
+    // One outstanding write. Paint a plain edit now and reconcile on the UI thread.
+    // Structural edits, marked text and IME commits use the authoritative projection.
+    private bool TryBeginTyping(object[] operations, LibrarySelection? before, LibrarySelection? after)
+    {
+        if (offline is not { } session || currentNote?.Locked != false || IsComposing ||
+            operations is not [WireObject op] || op["type"] is not "replace" ||
+            op["cell"] is not null || op["id"] is not string id || op["text"] is not string text ||
+            op["start"] is not int start || op["end"] is not int end ||
+            !blockData.TryGetValue(id, out var block) || block.Content is not { Marks.Length: 0 } content)
+            return false;
+#if DEBUG
+        if (measureSynchronousTyping ||
+            dataRoot is not null && File.Exists(Path.Combine(dataRoot, "m2-hold-failures"))) return false;
+#endif
+        var preview = block with { Content = content with { Text = content.Text.Remove(start, end - start).Insert(start, text) } };
+        librarySelection = after;
+        if (!TryPatchLibraryText(block, preview)) return false;
+        blockData[id] = typingPreview = preview;
+        var expected = revision;
+        var write = session.BeginTyping(expected, operations);
+        Action finish = () =>
+        {
+            var first = true;
+            Commit(() =>
+            {
+                var initial = first;
+                first = false;
+                var update = initial ? write.GetAwaiter().GetResult() : session.Apply(expected, operations, false);
+                libraryUndo.Push(new LibraryHistory(before, after));
+                libraryRedo.Clear();
+                return update;
+            });
+            typingPreview = null;
+        };
+        finishTyping = finish;
+        Status.Text = "Đang lưu…";
+        _ = CompleteTypingAsync(write, finish);
+        return true;
+    }
+
+    private async Task CompleteTypingAsync(Task<EditorUpdate> write, Action finish)
+    {
+        // FlushTyping observes failures through Commit so retry keeps the original edit.
+        await Task.WhenAny(write);
+        if (ReferenceEquals(finishTyping, finish)) FlushTyping();
+    }
+
     private void CommitLibraryOperations(object[] operations, LibrarySelection? before, LibrarySelection? after)
     {
+        FlushTyping();
 #if DEBUG
         var started = System.Diagnostics.Stopwatch.GetTimestamp();
 #endif
@@ -762,6 +831,17 @@ public sealed partial class MainPage
         }
         try
         {
+            if (Environment.GetCommandLineArgs().Contains("--verify-typing-only"))
+            {
+                foreach (var synchronous in new[] { true, false })
+                {
+                    measureSynchronousTyping = synchronous;
+                    result.Add(synchronous ? "Synchronous" : "Background");
+                    foreach (var bytes in new[] { 1024, 130_000 })
+                        result.Add(await MeasureNativeEditProjection(bytes));
+                }
+                return;
+            }
             CreateNote();
             RequireCanvas(libraryCanvas != 0, "Empty note did not mount the native canvas.");
             var first = blockOrder[0];
@@ -1236,32 +1316,37 @@ public sealed partial class MainPage
         }
     }
 
-    private async Task<string> MeasureNativeEditProjection()
+    private async Task<string> MeasureNativeEditProjection(int bytes = 130_000)
     {
         CreateNote();
         var block = blockOrder[0];
-        const int bytes = 130_000;
         const string phrase = "Đề xuất cho dự án tiếng Việt và thử nghiệm 😀\n";
         var phraseBytes = Encoding.UTF8.GetByteCount(phrase);
         var text = string.Concat(Enumerable.Repeat(phrase, bytes / phraseBytes)) + new string('x', bytes % phraseBytes);
         Apply(new WireObject { ["type"] = "replace", ["id"] = block, ["start"] = 0, ["end"] = 0, ["text"] = text });
         var elapsed = new List<double>();
         var acks = new List<double>();
-        acceptanceAcks = acks;
-        try
+        for (var index = 0; index < 100; index++)
         {
-            for (var index = 0; index < 40; index++)
-            {
-                await Task.Yield();
-                var before = revision;
-                SelectLibraryCanvas(libraryCanvas, librarySpans[0].End, librarySpans[0].End);
-                var started = System.Diagnostics.Stopwatch.GetTimestamp();
-                SendLibraryMessage(libraryEditor, 0x0102, 'a', 0);
-                elapsed.Add(System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds);
-                if (revision != before + 1) throw new InvalidOperationException("Native benchmark edit did not commit.");
-            }
+            await Task.Yield();
+            var before = revision;
+            SelectLibraryCanvas(libraryCanvas, librarySpans[0].End, librarySpans[0].End);
+            var started = System.Diagnostics.Stopwatch.GetTimestamp();
+            SendLibraryMessage(libraryEditor, 0x0102, 'a', 0);
+            elapsed.Add(System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+            FlushTyping();
+            acks.Add(System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+            if (revision != before + 1) throw new InvalidOperationException("Native benchmark edit did not commit.");
         }
-        finally { acceptanceAcks = null; }
+        var entry = currentNote!;
+        History(false);
+        if (blockData[block].Content!.Text != text + new string('a', 99))
+            throw new InvalidOperationException("Undo lost an edit.");
+        History(true);
+        SetCurrent(null);
+        SetCurrent(entry);
+        if (blockData[block].Content!.Text != text + new string('a', 100))
+            throw new InvalidOperationException("Reopened note differs from acknowledged text.");
         return $"Native paragraph ({bytes:N0} UTF-8 bytes), ACK {Summary(acks)}, edit→projection {Summary(elapsed)}";
     }
 

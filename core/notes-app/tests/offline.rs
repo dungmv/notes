@@ -5,6 +5,36 @@ use notes_app::offline::{ALL, INBOX, OfflineError, Store, TRASH, TextMatch, find
 use rusqlite::{Connection, params};
 use std::path::Path;
 
+#[test]
+#[ignore = "release benchmark for local open and durable ACK"]
+fn measure_editor_commits() {
+    for size in [1024, 130_000] {
+        let root = tempfile::tempdir().unwrap();
+        let mut store = Store::open(root.path()).unwrap();
+        let id = store.create_note(INBOX).unwrap();
+        let mut note = store.open_note(&id).unwrap();
+        let block = note.snapshot().blocks[0].id.clone();
+        store.apply(&mut note, batch(0, vec![replace(&block, 0, 0, &"a".repeat(size))])).unwrap();
+        let mut open = Vec::new();
+        let mut ack = Vec::new();
+        for _ in 0..100 {
+            let start = std::time::Instant::now();
+            let reopened = store.open_note(&id).unwrap();
+            open.push(start.elapsed().as_micros());
+            assert_eq!(reopened.snapshot(), note.snapshot());
+            let edit = batch(note.snapshot().revision, vec![replace(&block, 0, 0, "ế")]);
+            let start = std::time::Instant::now();
+            store.apply(&mut note, edit).unwrap();
+            ack.push(start.elapsed().as_micros());
+        }
+        open.sort_unstable();
+        ack.sort_unstable();
+        eprintln!("{size} bytes, microseconds p50/p95 open={}/{} ack={}/{}", open[49], open[94], ack[49], ack[94]);
+        assert_eq!(store.open_note(&id).unwrap().snapshot(), note.snapshot());
+    }
+}
+
+
 fn batch(revision: u64, operations: Vec<Operation>) -> Batch {
     Batch {
         revision,

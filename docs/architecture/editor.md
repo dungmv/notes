@@ -4,6 +4,8 @@
 
 ## Đo và cập nhật gia tăng
 
+**Hiện tại, 21/12/2026.** Rust giữ byte đã commit để dựng phiên sửa kế tiếp, tạo patch trực tiếp cho một phép thay văn bản và tái sử dụng byte ghi DB. WinUI cập nhật Rich Edit trước khi chờ lưu cho thao tác gõ thường không định dạng ở ghi chú không khóa. Một worker giữ quyền gọi phiên trong lúc ghi. Trước thao tác tiếp theo, chuyển ghi chú hoặc đóng cửa sổ, UI chờ kết quả nếu cần. Lỗi giữ bản chờ để thử lại. Khi nhận ACK, chỉ dựng lại nếu kết quả khác bản xem trước. IME, thao tác cấu trúc và macOS vẫn dùng đường lưu đồng bộ. [Số đo và giới hạn](../specs/002-note-editing/task-043-incremental-editor.md#bằng-chứng).
+
 **P1 dự kiến.** Giữ TextKit và Rich Edit. Tách phản hồi nhập native khỏi hàng đợi lưu tuần tự theo revision. Áp patch cho vùng bị đổi, bảo toàn selection, undo và composition. Khi revision lệch, đối soát phần chưa lưu trước khi dựng lại vùng bị ảnh hưởng. Dùng [hợp đồng lưu](storage.md#lưu-thay-đổi-gia-tăng) và [đo FFI](rust-ffi.md#chi-phí-ffi).
 
 Đo từ input tới frame đầu có ký tự, từ thao tác tới ACK bền vững và từ chọn ghi chú tới khi gõ được. Mốc thử nghiệm p95 là 16 ms cho phản hồi (xấp xỉ một frame 60 Hz), 100 ms cho ACK và mở ghi chú thường. [M2](../specs/004-offline-saving-and-recovery/m2-windows-acceptance.md) dùng điểm đo khác, cần đo lại trước khi so sánh.

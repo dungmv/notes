@@ -12,7 +12,9 @@ Kho cũ có chủ xác định được chuyển một lần, kiểm tra số gh
 
 ## Lưu thay đổi gia tăng
 
-**Hiện tại.** [Đường lưu](../../core/notes-app/src/offline.rs) đưa cả trạng thái vào outbox. Bootstrap lặp trạng thái ở hai bản ghi. Sau ACK vẫn còn JSON và envelope.
+**Hiện tại, 21/12/2026.** [Đường lưu](../../core/notes-app/src/offline.rs) giữ snapshot đầy đủ tại SQLite. [Outbox](../../core/notes-app/src/sync.rs) chứa phần chênh lệch yrs v1 so với trạng thái trước commit, vector cơ sở và metadata ảnh mới. Bootstrap đầu tiên gửi một snapshot và gửi riêng manifest nếu có ảnh. Khi đăng nhập lại kho đã sync, vẫn phát đầy đủ để thiết bị khác nhận thay đổi lúc đăng xuất. Layout v1 chứa cả văn bản nên update vẫn tăng theo độ dài ghi chú.
+
+Sau pull thành công, mỗi lượt xét tối đa 16 update đã ACK tới cursor hiện tại. Core đối chiếu nội dung giải mã từ envelope với JSON từng byte trước khi thay JSON bằng `{}`. Giữ nguyên envelope, ID, phiên bản, biên nhận, tham chiếu blob và toàn bộ mục chờ. Khi thiếu bằng chứng hoặc sai khóa, bỏ qua mục đó. Giao dịch so lại dữ liệu trước khi ghi. Mở lại sau gián đoạn có thể xét lại từ đầu. Cơ chế này giảm dữ liệu trùng trong DB, chưa dọn log server hoặc envelope.
 
 **P1 dự kiến.** Dùng snapshot cơ sở một lần khi khởi tạo, sau đó lưu update từ transaction yrs và thay đổi tham chiếu attachment. Lưu checkpoint cục bộ định kỳ theo số byte hoặc thời gian replay đo được. Commit update, revision, trường dẫn xuất, FTS và outbox cùng giao dịch. Đọc lại checkpoint và phần đuôi sau crash. Chỉ thay checkpoint khi đối chiếu dựng lại thành công. Giữ dữ liệu phục vụ undo.
 

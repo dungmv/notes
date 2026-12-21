@@ -16,13 +16,15 @@ services:
       retries: 10
 
   minio:
-    image: rustfs/rustfs:latest
+    image: rustfs/rustfs:1.1.0
     environment:
       RUSTFS_ACCESS_KEY: minioadmin
       RUSTFS_SECRET_KEY: minioadmin
       RUSTFS_ADDRESS: ":9000"
+      RUSTFS_CONSOLE_ADDRESS: ":9001"
     ports:
       - "9000:9000"
+      - "9001:9001"
     volumes:
       - miniodata:/data
 
